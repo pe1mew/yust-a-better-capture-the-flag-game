@@ -1,225 +1,287 @@
 # Game 1 — Functional Foundation
 
-Functional description of the game flow, followed by a logic analysis (issues) and suggested
-solutions. The token security model this builds on lives in
+Functional description of the game flow (v3), the decisions taken so far, and the remaining open
+issues with suggested solutions. The token security model this builds on is in
 [`life-token-design.md`](life-token-design.md); earlier reasoning on cloning and decoys is in
 [`scratchBook_NFC.md`](scratchBook_NFC.md).
 
+**Design principle:** the app enforces **token integrity**: tokens can't be forged, copied to count
+twice, or handed in twice. **Play rules** (which role each team takes, the play area, where the
+issuer and collectors stand) are an **oral agreement** between the teams.
+
 ---
 
-## 1. Functional description (as proposed)
+## 1. Functional description (v3)
 
-### Phase 1 — Game start (the Master)
+### Roles and devices
 
-- The game is started by an **initiator**. The initiator becomes the **Game Master**.
-- The Master runs on either:
-  - a **PC/tablet with an ACR1252U** reader and the game software, or
-  - an **Android phone** with the app.
-- The Master exposes an **NFC interface** that others tap to interact.
+| Role | Team | Device | Does |
+|---|---|---|---|
+| Game Master | — | PC/tablet + ACR1252U + game software, or Android phone + app | Prepares the cards, starts the game, signs up team leaders, makes the final tally |
+| Team leader | Both | Phone + app | Forms the team. In the hunted team the leader is also the **issuer**: writes tokens onto carriers' cards |
+| **Collector** | Both | Phone + app | Hunted: collects the tokens carriers deliver. Hunters: collects the tokens hunters capture |
+| **Carrier** | Hunted | NTAG424 DNA card | Carries one token at a time from the issuer to the hunted collector |
+| **Hunter** | Hunters | Phone + app | Takes tokens off carriers' cards; hands them in to the hunters' collector |
 
-### Phase 2 — Team creation (Team A and Team B)
+### Before the game — card preparation
 
-- A **team leader signs up** with the Game Master by tapping their smartphone (running the app)
-  on the Master's NFC.
+- The cards are **NTAG424 DNA**, so they can't be copied. They are prepared once and reused across
+  games (see N10): the Master (ACR1252U) or a phone with the app replaces the factory keys and
+  protects the token storage on each card.
+
+### Phase 1 — Game start
+
+- The **initiator** starts the game and becomes the **Game Master**.
+- The Master runs on a PC/tablet with an ACR1252U and the game software, or on an Android phone with
+  the app.
+- The Master sets the **game configuration** (see below): game type, end time and, depending on the
+  type, the token budget and the optional distance checks.
+
+### Phase 2 — Team creation (QR)
+
+- Each **team leader signs up** by scanning a **sign-up QR code** shown by the Master. The QR carries
+  the game configuration, so the leader's phone knows the rules and which further sign-ups it may
+  offer (see Sign-up chain).
 - Two teams are created: **A** and **B**.
 
 ### Phase 3 — Team forming and roles
 
-- Each team leader then **forms their team**.
-- A team's **role is set by the first device offered** to the leader after they are assigned the
-  team-leader role:
-  - first device is an **NFC card** → the team is **Hunted**.
-  - first device is a **smartphone** → the team is **Hunters**.
-- **Hunted** team:
-  - A member receives a **token on their NFC card** by tapping the team leader.
-  - A card may hold **one token at a time** (if a token is already on the card, no new one is issued).
-- **Hunters** team:
-  - A hunter **takes the token off a card** when catching a Hunted member.
-  - When a hunter reaches **their own team leader**, tapping (smartphone-to-smartphone) **hands in the
-    captured tokens** — possibly wirelessly over **BLE**.
+- Which role each team plays is an **oral agreement** between the teams. Both teams may take the
+  same role, for example two hunted teams racing each other.
+- Every team leader enrolls **one collector**. The collector doesn't affect the team's role.
+- The team's role is set by the **first card or hunter** enrolled:
+  - an **NFC card** → the team is **Hunted**;
+  - a **hunter's phone** → the team is **Hunters**.
+- Phones join a team by scanning a **QR code** shown on the leader's phone (phone-to-phone NFC is
+  not available on Android). Cards are enrolled by tapping them on the leader's phone.
 
-### Phase 4 — End of game
+**Hunted team**
 
-- The **Hunters' team leader returns the captured tokens to the Master**.
-- **Bypass:** a hunter may also return tokens **directly to the Master**.
+- A carrier with an **empty** card taps it on the issuer's phone and receives **one token**. A card
+  holds at most one token.
+- The carrier transports the token to the team's collector. The collector takes the token off the
+  card and counts it as **delivered**.
+- The carrier, now with an empty card, returns to the issuer for a new token.
 
-### Cross-cutting
+**Hunters team**
 
-- **Phases 1 and 2 may be done with QR codes** instead of NFC taps.
+- A hunter who **catches** a carrier takes the token off the carrier's card with their phone.
+- Hunters hand in captured tokens to their team's collector over **BLE**.
 
----
+### Phase 4 — End and scoring
 
-## 2. Logic analysis — issues
+- The game ends at the **end time** from the sign-up QR. In the limited type the teams may stop
+  earlier, by agreement, once all tokens are used up; no phone can see that on its own.
+- Both collectors hand in their tokens to the Master over **BLE**. **Bypass:** a hunter may hand in
+  directly to the Master.
+- The Master counts every token **once**. Each team scores the tokens its collector collected:
+  - Hunted team: tokens **delivered**: transported to its collector without being captured.
+  - Hunters team: tokens **captured** before they reached the hunted collector.
+- **The team with the most collected tokens wins.**
 
-Grouped by theme. Severity: 🔴 breaks the game / exploitable · 🟠 ambiguous, needs a decision ·
-🟢 minor / polish.
+### Game configuration (in every sign-up QR)
 
-### A. Roles
+| Setting | Value |
+|---|---|
+| Game type | Unlimited tokens + time limit, or limited tokens |
+| End time | Always set |
+| Token budget *N* | Limited type only |
+| Minimum travel time *T_min* | Optional (N3) |
+| Minimum distance *D_min* | Optional, uses GPS (N3) |
+| Master's clock | Reference time, so offline phones agree on the end |
+| Team public keys | To verify any token offline (§4) |
 
-- **🔴 A1 — Roles are set independently per team, so complementarity isn't guaranteed.** If each team's
-  role comes only from "what device the leader taps first," both teams could end up Hunted (two cards)
-  or both Hunters (two phones). Nothing forces exactly one Hunted + one Hunters.
-- **🟠 A2 — "First device tapped" is an implicit, irreversible selector.** An accidental tap locks the
-  team into a role with no stated confirmation or re-assignment path.
+### Sign-up chain
 
-### B. Objective / win condition
+Each sign-up passes the game configuration on, plus a **grant** that says what the new phone is.
 
-- **🔴 B1 — The win condition is undefined.** The plan describes *capturing* tokens but never states
-  what Hunted members *do* with tokens, nor how a winner is decided. There is no flag / drop-off /
-  objective for the Hunted here (unlike the flag variant in `life-token-design.md`). Without a goal,
-  the Hunted team has no productive action beyond "don't get caught."
-- **🟠 B2 — End-state accounting is unspecified.** Presumably: captured tokens = Hunter score,
-  uncaptured tokens = Hunted score. This needs to be stated, and it needs a single authority
-  (the Master) to tally uniquely at the end.
+| Who signs up | How | Receives | May enroll next |
+|---|---|---|---|
+| Team leader | Scans the Master's QR | Configuration + team signing key | One collector, plus cards (→ Hunted) **or** hunters (→ Hunters) |
+| Collector | Scans the leader's QR | Configuration + collector grant | Nobody |
+| Hunter | Scans the leader's QR | Configuration + hunter grant | Nobody |
+| Carrier card | Tapped on the leader's phone | Registered to the team | — |
 
-### C. Token economy / supply
+Each phone takes its behaviour from the configuration and its grant, and refuses anything the game
+type doesn't allow.
 
-- **🔴 C1 — Token supply is unbounded.** A leader issues a new token to any member with an empty card,
-  with no stated budget. If supply is infinite, Hunters can never "win by depletion," and the game
-  reduces to raw throughput. There is no finite resource for Hunters to grind down.
-- **🟠 C2 — Respawn loop undefined.** After a token is taken, the member presumably returns to the
-  leader for a new one. That respawn cost (the walk back) is the Hunters' real lever (see
-  `life-token-design.md` §1), but it isn't stated here.
+### Communication
 
-### D. Anti-cheat (cloning / decoy / forgery / double-hand-in)
+| Link | Transport |
+|---|---|
+| Sign-up: Master → leader; leader → collector, hunters | QR code |
+| Enroll, issue, collect, capture: phone ↔ card | NFC |
+| Hand-in: hunter → hunters' collector; collectors → Master; bypass hunter → Master | BLE |
 
-- **🔴 D1 — Cheap cards are clonable → decoy strategy.** A Hunted member can copy a valid token to a
-  second card, surrender a clone when caught, and keep the original. This is exactly the decoy problem
-  analysed in `life-token-design.md`.
-- **🔴 D2 — Token forgery.** If tokens aren't cryptographically signed, a Hunter (or anyone) could
-  fabricate "captured" tokens to inflate their hand-in count.
-- **🔴 D3 — Double hand-in.** A Hunter can hand in to their leader over BLE *and* use the bypass to
-  hand the **same** token to the Master → counted twice, unless serials are deduped against a shared
-  ledger.
-- **🟠 D4 — Self-reissue.** If a member's own device could write a valid token, members could refill
-  without visiting the leader. (Mitigated only if the signing key lives with the leader/Master, not
-  the member.)
+### Future
 
-### E. Identity / authorization
-
-- **🟠 E1 — Leader sign-up isn't authenticated.** Anyone tapping the Master could claim a leader role.
-  Nothing states the Master approves/creates the leader.
-- **🟠 E2 — QR path is weaker.** A QR for Phase 1/2 can be screenshotted and shared → impersonation /
-  joining the wrong team. Needs one-time / signed QR.
-- **🟠 E3 — Team affiliation on tokens.** Can a Hunter capture *any* card, including (if both teams had
-  cards) their own team's? Tokens need a team tag so only enemy tokens count, and the A/B ↔
-  Hunted/Hunters mapping must be unambiguous (the text mixes "Team B hunter" with role-by-device).
-
-### F. Communication
-
-- **🔴 F1 — Phone-to-phone NFC "tap to hand in" is not available off-the-shelf.** Android Beam
-  (NFC P2P / SNEP) was deprecated in Android 10 and removed; two ordinary phones **cannot** exchange
-  data by tapping over NFC anymore. The hand-in must use **BLE** (as the plan already suggests),
-  **Wi-Fi Direct**, **QR**, or **HCE** (one phone emulates a card, the other reads it).
-- **🟠 F2 — Offline dedup authority.** BLE hand-in to the leader + bypass hand-in to the Master means
-  the same serial can arrive by two routes. A shared, order-independent dedup (first-consume-wins /
-  union of captured serials) is required — see `life-token-design.md` §4.
-
-### G. Device inventory / mechanics
-
-- **🟠 G1 — Hunted members' device set is unclear.** Members carry **cards**, but do they also run the
-  app (for identity/sign-up)? The card is passive; it can't authenticate who is holding it.
-- **🟢 G2 — Card write capability.** The Hunted leader writes tokens to member cards over NFC (phone →
-  NTAG write) — fine. The Hunter reads/wipes a card over NFC — fine. Worth stating explicitly.
-- **🟢 G3 — "One token per card" is only enforceable if the card can't be cloned** or the token is
-  single-consume (ties back to D1).
+- **Electronic flags** as an optional game mode (flag model in `life-token-design.md`).
 
 ---
 
-## 3. Suggested solutions
+## 2. Decisions
 
-Mapped to the issues above.
+### Round 1
 
-### Roles (A)
+| # | Issue | Decision |
+|---|---|---|
+| 1 | No win condition; end-of-game accounting unspecified | A collector per hunted team; carriers transport tokens from the issuer (team leader) to the collector. Winner: the team with the most collected tokens. *(Extended in round 2: both teams get a collector.)* |
+| 2 | Both teams can end up with the same role | Allowed. Roles are an oral agreement between the teams. Electronic flags will be added later as an option. |
+| 3 | Token supply unbounded | Game options: unlimited tokens with a time limit, or a limited number of tokens. |
+| 4 | Cloning/decoy, forgery, double hand-in | Signed tokens with a unique serial; the Master counts each serial once. |
+| 5 | Phone-to-phone NFC not available | QR codes for sign-up; BLE for token exchange between hunter and Master/team leader. |
 
-- **A1 — Assign complementary roles at the Master.** When the two leaders sign up in Phase 2, the
-  Master assigns **first team = Hunted, second = Hunters** (or the Master operator picks). Keep the
-  "first device" idea only as a *confirmation* gesture, not the source of truth.
-- **A2 — Add a confirm + reset step.** Show the chosen role on the leader's app and require an explicit
-  "Confirm role" before the team is locked; allow the Master to reset a mis-set role before play starts.
+### Round 2
 
-### Objective / win condition (B)
-
-- **B1 — State the goal.** Two clean options:
-  1. **Survival scoring (self-contained):** Hunted score = number of tokens **still uncaptured** at
-     end; Hunters score = tokens **captured**. Simple, needs no flags.
-  2. **Flag variant (richer):** reintroduce flags from `life-token-design.md` — Hunted must *deliver*
-     tokens to flags; Hunters deny. Pick one and commit; the rest of the design follows.
-- **B2 — Master is the sole final tally.** At Phase 4 all tokens funnel to the Master, which dedups by
-  **unique serial** and computes the score. This single authority also closes D3.
-
-### Token economy (C)
-
-- **C1 — Give each Hunted team a finite token budget**, issued by the Master to the leader at start
-  (e.g. N signed tokens). The leader distributes from that pool; Hunters win by capturing enough of it.
-  If you want endless play instead, make the **respawn walk** the cost (C2) and score on a timer.
-- **C2 — Make the respawn loop explicit:** taken token ⇒ member must return to leader for a new one.
-  That travel time is the Hunters' reward for a catch.
-
-### Anti-cheat (D) — reuse the token model from `life-token-design.md`
-
-- **D1 + D2 — Signed, serialized, single-consume tokens.**
-  `token = Sign_key(serial, teamID, issuedAt, expiresAt, cardUID)`.
-  - Signed by the **Master** (or a Master-delegated **leader key**) so members/Hunters can't forge.
-  - `serial` is unique; "capture" = record that serial as consumed.
-  - `cardUID` binds the token to the card (raises the bar on copy-paste cloning).
-- **D1 (strong) — Decoy defeated by unique-serial accounting.** Because the Master tallies by serial at
-  the end, a cloned token **cannot count twice**: if a Hunter captures serial `S`, `S` is marked
-  captured, and the member's retained copy of `S` can no longer count as "survived." Handing over a
-  clone is self-defeating. For a **fully offline** guarantee instead, use **NTAG424 DNA** cards so a
-  working clone can't exist at all (`life-token-design.md` Path B).
-- **D3 — Dedup both hand-in routes** at the Master by serial (first-consume-wins). The bypass becomes
-  harmless.
-- **D4 — Keep the signing key off member devices.** Only the leader/Master can mint a valid token, so a
-  member must visit the leader to refill.
-
-### Identity / authorization (E)
-
-- **E1 — Master explicitly creates leaders.** The Master operator approves each leader at sign-up and
-  issues them a signed **leader credential** (and, for Hunted, their token budget).
-- **E2 — One-time / signed QR.** If using QR for Phase 1/2, make each QR a **single-use, signed
-  join-code** bound to a team slot, expiring quickly, so a shared screenshot can't be reused.
-- **E3 — Tag tokens with team + role.** Put `teamID`/role in the signed token and in the leader
-  credential; a Hunter's app only counts **enemy** tokens. Fix the A/B ↔ Hunted/Hunters mapping to a
-  single source (the Master's assignment, per A1).
-
-### Communication (F)
-
-- **F1 — Use BLE for phone-to-phone hand-in** (as proposed). Do **not** rely on NFC P2P between phones
-  (Android Beam is gone). NFC is used only **phone ↔ card** (leader→member issue, Hunter→card capture).
-  If a *tap* feel is wanted between phones, implement **HCE** (hunter phone = reader, leader phone =
-  emulated card) — but BLE is simpler and more robust in the field.
-- **F2 — Shared captured-serial ledger** across leaders and Master, merged by **union** (CRDT-style,
-  *not* a blockchain). Store-and-forward: Hunters → leader (BLE) → Master (end/when in range). A short
-  token **TTL** bounds any partition window.
-
-### Device inventory (G)
-
-- **G1 — State who carries what.** Suggested: every participant runs the app for identity; **Hunted
-  members additionally carry one NFC card** (the token bearer); **Hunters carry only the phone**. The
-  card bears the token; the phone bears the identity.
-- **G2/G3 — Document the NFC operations** (leader writes NTAG, Hunter reads+wipes NTAG) and rely on the
-  single-consume rule for the "one token per card" guarantee.
+| # | Issue | Decision |
+|---|---|---|
+| Scoring | Do the hunters' captured tokens count as their "collected tokens"? | **Yes.** |
+| N1 | Enrolling the collector could turn a hunted team into hunters | **Both teams get a collector.** The hunted collector collects delivered tokens; the hunters' collector collects captured tokens. The collector doesn't set the role. |
+| N2 | A serial could be both collected and captured | Cards are **NTAG424 DNA**, so they can't be copied. **Capture beats collect** stays as the rule. |
+| N3 | Issuer–collector distance not enforced | **As proposed:** fixed spots by oral agreement; optional minimum travel time and/or GPS distance. |
+| N4 | Game end needs a shared clock and an end condition | **End time and game type go in the sign-up QR.** Phones in the chain know how to behave and which further sign-ups are allowed. |
+| N5 | Enforcing a token budget offline | **As proposed:** serial = (team, counter); the Master rejects counters above *N*. |
+| N6 | Hunters camping at the issuer or collector | **Intended** part of the game; no safe zones. |
 
 ---
 
-## 4. Open questions to resolve
+## 3. Open issues
 
-- [ ] **Objective:** survival scoring (B1-1) or flag delivery (B1-2)?
-- [ ] **Token supply:** finite budget per Hunted team (C1) or timer-based endless respawn (C2)?
-- [ ] **Role source of truth:** Master assignment (recommended) vs. first-device gesture.
-- [ ] **Card type:** cheap NTAG215 + serial ledger (needs some sync) vs. NTAG424 DNA (offline-proof).
-- [ ] **Hand-in transport:** BLE only, or BLE + HCE tap for UX.
-- [ ] **QR usage:** keep for Phase 1/2, as single-use signed codes?
+🔴 breaks the game / exploitable · 🟠 needs a decision · 🟢 minor
+
+### N10 🟠 — NTAG424 cards must be prepared before first use
+
+NTAG424 DNA cards ship with **all-zero factory keys**. Left like that, anyone with an NFC phone can
+authenticate, rewrite a used token back onto its card, or change the card's settings.
+
+**Solution:** a one-time preparation step, on the Master's ACR1252U or a phone with the app:
+
+- Replace the factory keys with **card-specific keys**, derived from a card master key and the
+  card's UID.
+- Set the token storage so **writing requires a key**.
+
+This is what the ACR1252U at the Master is for, now that sign-up uses QR codes.
+
+### N11 🟢 — Offline card checks need a key inside the apps
+
+NTAG424 uses AES, a symmetric cipher: to authenticate a card, the issuer, collector and hunter apps
+need the card master key, and that same key can rewrite cards. A player who extracts it from the app
+could put a used token back onto its card.
+
+**Why it's acceptable:** restoring a token never gains anything, because of the Master's rules:
+
+- Captured, then restored and delivered → capture beats collect, so it still counts for the hunters.
+- Delivered, then restored and delivered again → the collector rejects a serial it has already
+  collected, and the Master counts each serial once.
+- Forging a *new* token needs the team signing key, which only the issuer holds (unless its QR is
+  photographed, see N12).
+
+Keep the app private (not on a public store), and re-prepare the cards with a new key if it leaks.
+
+### N12 🟠 — Grants in the sign-up chain must be checkable
+
+A phone's role comes from a QR code. Without checks, anyone could make a QR that turns their phone
+into a collector, for example a second hunted collector right next to the issuer. A photographed QR
+gives a second phone the same role.
+
+**Solution:** the leader's credential is the team signing key it receives from the Master's QR. The
+leader signs its collector's and hunters' grants with that key. Every hand-in carries the grant, and
+the Master counts only hand-ins whose grant verifies against the team keys it created. A photographed
+QR still works on a second phone, but the damage is bounded by the token budget (N5), the fixed spots
+(N3), and the Master counting each serial once.
+
+### N13 🟢 — An accidental first enrollment locks the wrong role
+
+The first card or hunter enrolled sets the team's role, so one wrong tap decides it.
+
+**Solution:** show the role and ask for a confirmation before it locks; let the Master reset a team's
+role before play starts.
+
+### Still open from round 2
+
+- **N7 🟠 — Scores live on a few phones until the end.** Collected and captured tokens sit on
+  collectors' and hunters' phones until hand-in; a dead battery (cold night) or a crashed app loses
+  points. **Solution:** write every event to storage immediately, carry power banks, and optionally
+  mirror a collector's list to the Master over BLE when in range.
+- **N8 🟢 — Taking a token must be atomic (card tearing).** A card pulled away halfway through being
+  emptied can keep its token after it was already counted. **Solution:** empty the card → read it
+  back to confirm it's empty → only then record the token. Same order for collectors and hunters.
+- **N9 🟢 — BLE practicalities.** The device handing in (hunter, collector) advertises and the
+  receiver (collector, Master) connects; that also suits a PC Master, which handles the connecting
+  side much more easily. Check that your phones support BLE peripheral mode; a PC Master needs a
+  Bluetooth LE adapter; use (multi-part) QR codes as a fallback.
 
 ---
 
-## 5. Relationship to the other design notes
+## 4. Token format for Game 1 (NTAG424 DNA)
 
-- **Token format, single-consume, TTL, Paths A/B:** `life-token-design.md`.
+### Keys
+
+| Key | Lifetime | Where it lives | Used for |
+|---|---|---|---|
+| Card keys | Long-lived; cards are reused | On each card, derived from the card master key + UID | Authenticating a card; write access to its token |
+| Card master key | Long-lived | In the app | Deriving card keys (N11) |
+| Team signing key, one per team | One game | Private: that team's leader, from the Master's QR. Public: in every sign-up QR | The issuer signs tokens; the leader signs its collector's and hunters' grants |
+
+The Master creates both teams' signing keys at game start, before it knows which team will be
+hunted, and puts **both public keys in every sign-up QR**. Every phone can then verify any token
+offline, including the other team's.
+
+### Token
+
+```
+token  = Sign_teamKey( v, teamID, counter, issuedAt, cardUID, [gpsPos] )
+serial = (teamID, counter)
+```
+
+- About **90 bytes** with a 64-byte signature (Ed25519 or ECDSA P-256). The NTAG424's memory is fixed
+  files of 32, 256 and 128 bytes; the token fits the 128-byte file. Because the team public keys
+  travel in the sign-up QR, the card doesn't need to carry an issuer credential (that would take about
+  200 bytes, which would still fit the 256-byte file).
+- **`counter`** makes the serial unique and enforces the budget in the limited type (N5). The issuer
+  stores it persistently, so an app restart never reissues a serial.
+- **`cardUID`** binds the token to its card: written onto any other card, it fails the check.
+- **`gpsPos`** only when the minimum-distance check is on (N3).
+
+### Card operations
+
+- **Issue (issuer):** authenticate with the card → check it's enrolled in the team and empty → write
+  the token.
+- **Collect / capture (collector / hunter):** authenticate with the card, which proves it's a genuine
+  card → read the token → check the signature, that `cardUID` matches, and the team rule → empty the
+  card → read it back to confirm (N8) → record the token.
+- **Team rule:** the hunted collector accepts only its own team's tokens; a hunter accepts only the
+  other team's tokens.
+
+### Master final tally
+
+1. Verify each hand-in's grant (N12) and each token's signature.
+2. Drop events after the end time and, in the limited type, counters above *N*.
+3. Any serial handed in by a hunter or the hunters' collector → **captured**, for the hunters' team
+   (capture beats collect).
+4. Remaining serials from the hunted collector → **delivered**, for the hunted team.
+5. Each serial counts once. The team with the most wins.
+
+---
+
+## 5. Open questions
+
+- [ ] **Hand-in point:** hunters hand in to their collector (or, as the bypass, to the Master), and no
+      longer to their team leader. Confirm?
+- [ ] **Parameters:** game duration, token budget *N*, and whether to switch on *T_min* / *D_min*.
+- [ ] **Card preparation:** on the Master's ACR1252U, or in the phone app?
+- [ ] **Card master key:** accept that it lives in the app (N11), with the app kept private?
+- [ ] **N7–N9, N13:** adopt the recommendations?
+
+---
+
+## 6. Relationship to the other design notes
+
+- **Token model, single use, paths A/B:** `life-token-design.md`. Game 1 uses Path B's NTAG424 cards
+  (no network needed during play) and settles everything in the Master's final tally.
 - **Cloning / decoy reasoning:** `scratchBook_NFC.md`.
-- **Not yet written up:** reader choice (ACR122U vs ACR1252U vs RC522/PN532), provisioning tools, and
-  Android `IsoDep` / NTAG424 support were discussed but not documented yet — candidate for a
+- **Not yet written up:** reader choice (ACR122U vs ACR1252U vs RC522/PN532), provisioning tools,
+  and Android `IsoDep` / NTAG424 support were discussed but not documented yet. Candidate for a
   Hardware section.
 
 This document defines the **game flow and rules**; `life-token-design.md` defines the **security**
