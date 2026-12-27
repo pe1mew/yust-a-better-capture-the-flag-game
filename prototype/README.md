@@ -15,7 +15,7 @@ The tests are based on the design notes as they were on that date (`design/game1
 | Write, verify and empty a signed token | `03_token_roundtrip.py` | Passed |
 | Copy a token to a second card | `04_copy_test.py` | Passed: the copy is rejected |
 | Pull the card away during a write | `05_pull_away.py` | No damaged contents in 20 pulls |
-| Replace the factory keys | — | Not done |
+| Replace and restore the factory keys | `06_replace_keys.py` | Passed for key 3 (token file) and key 0 (main key), on card 1 |
 
 ### Token size and speed
 
@@ -44,6 +44,15 @@ The script wrote and emptied a token continuously while the card was pulled away
 
 With 0 out of 20, damage in up to roughly 1 in 7 interruptions can't be ruled out (95% confidence).
 
+### Key replacement
+
+Each key was replaced by a card-specific key (derived from a random test master key and the card UID),
+tested, and put back. While a key was replaced, the new key worked and the factory key was refused.
+With key 3 replaced, reading and writing the token file without a login was refused too.
+
+Beforehand, the script ran on a simulated card with the connection cut before and after every command:
+all 200 runs could be recovered. The real card was not pulled away during a key change.
+
 ## Design points
 
 1. **An error doesn't mean the write failed.** In 6 of 20 pulls the write had succeeded although the
@@ -60,13 +69,19 @@ With 0 out of 20, damage in up to roughly 1 in 7 interruptions can't be ruled ou
    "all zeros" doesn't recognise a new card as empty.
 4. **Unprepared cards are open to anyone.** Both cards accepted the public factory key for writing
    (key 3), and card 1 also for the main key (key 0). Card-specific keys (N10) are needed before the
-   login proves anything about the card.
+   login proves anything about the card. Replace both: key 0 controls who may access the token file.
 5. **Handle dropouts as normal.** Losing the card for a moment is common. On a PC, close the old
    connection before opening a new one: closing it late resets the card.
+6. **Preparing cards (N10) works with the ACR1252U.**
+   - Replace key 3 first and key 0 last, so the known main key still gives access if something goes
+     wrong halfway. The card checks a checksum on every new key except key 0.
+   - Give replaced keys their own version number, so the app can see whether a card is prepared. Don't
+     assume factory keys have version 0: card 1 reports version 1 for all five.
+   - Keep a backup of the card master key. Without it, prepared cards can't be changed or prepared again.
 
 ## Not tested
 
-- Replacing the factory keys and confirming that writing without the new key fails.
+- Pulling the card away during a key change.
 - Android phones: NTAG424 access, speed and behaviour when the card moves.
 - BLE hand-in and QR sign-up.
 - Whether the cards are genuine NXP chips (the originality signature can be checked).
@@ -87,7 +102,10 @@ python3 prototype/01_inspect.py
 ```
 
 - `01` and `02` don't change the card's contents. `03`, `04` and `05` **overwrite file 3** and leave it
-  empty. No script changes keys or access settings.
+  empty. None of these change keys or access settings.
+- `06_replace_keys.py` **replaces a key** and puts the factory key back: `check` (read-only), `run 3`,
+  `run 0`, and `restore` after an interruption. It saves the new keys in `keys/`, which git ignores.
+  Losing that file while a key is replaced can lock the card for good.
 - `04_copy_test.py` runs in three stages: `issue` with card 1, `copy` with card 2, `finish` with card 1.
 - `05_pull_away.py` tells you when to pull the card and when to put it back.
 - `03`, `04` and `05` save non-empty file contents or a backup to `backups/`, which git ignores because
