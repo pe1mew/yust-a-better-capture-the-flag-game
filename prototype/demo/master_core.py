@@ -11,15 +11,13 @@ import sys
 import time
 from pathlib import Path
 
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import ec, utils
+from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 PROTOTYPE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROTOTYPE))
 
-import handin  # noqa: E402
+import messages  # noqa: E402
 from ntag424 import CardError, _cmac  # noqa: E402
 
 KeyCard = importlib.import_module("06_replace_keys").KeyCard
@@ -36,7 +34,8 @@ FACTORY_CONTENTS = b"\x00\x7E" + bytes(126)  # as found on new cards
 FIELDS = struct.Struct(">BBII7sii")
 TOKEN_VERSION = 2
 TOKEN_SIZE = FIELDS.size + 64
-TEAM = 1
+TEAM = 1  # the hunted team, whose tokens are on the cards
+HUNTER_TEAM = 2
 
 
 def key_versions(card):
@@ -94,24 +93,69 @@ class Master:
     def public_key(self):
         return self._signing_key().public_key().public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)
 
-    def handin_key(self):
-        """Key pair that phones encrypt their hand-in for. Added later, so older key files lack it."""
+    def _key(self, name):
+        """A P-256 key pair from the key file, made when first needed: older files lack some."""
         self._need_keys()
-        if "handin_key" not in self.state:
+        if name not in self.state:
             key = ec.generate_private_key(ec.SECP256R1())
-            self.state["handin_key"] = f"{key.private_numbers().private_value:064x}"
+            self.state[name] = f"{key.private_numbers().private_value:064x}"
             self._save()
-        return ec.derive_private_key(int(self.state["handin_key"], 16), ec.SECP256R1())
+        return ec.derive_private_key(int(self.state[name], 16), ec.SECP256R1())
+
+    def master_key(self):
+        """Phones encrypt their messages for this key."""
+        return self._key("handin_key")
+
+    def _grant_key(self, team):
+        """A team's own key signs the grants of its members. In the real game its leader has it."""
+        return self._key("team_signing_key" if team == TEAM else "hunter_team_key")
 
     def card_key(self, uid, key_no):
         return _cmac(bytes.fromhex(self.state["card_master_key"]), b"\x01" + uid + bytes([key_no]))
 
-    def setup_text(self):
-        """Contents of the setup QR: what the phone needs for cards, tokens and handing in."""
+    def setup_text(self, role):
+        """Contents of a setup QR for one new phone, with a new one-time invite.
+
+        Only the newest unused invite of each role is valid, so an older photographed QR is worthless.
+        """
         self._need_keys()
-        return json.dumps({"ctfdemo": 2, "team": TEAM, "pub": self.public_key().hex(),
-                           "hik": handin.public_bytes(self.handin_key()).hex(),
+        invites = self.state.setdefault("invites", {})
+        for code in [c for c, i in invites.items() if i["phone"] is None and i["role"] == role]:
+            del invites[code]
+        code = os.urandom(messages.INVITE_SIZE).hex()
+        invites[code] = {"role": role, "phone": None}
+        self._save()
+        return json.dumps({"ctfdemo": 3, "role": role, "team": TEAM, "pub": self.public_key().hex(),
+                           "mk": messages.public_bytes(self.master_key()).hex(), "inv": code,
                            "cmk": self.state["card_master_key"]}, separators=(",", ":"))
+
+    # --- grants -------------------------------------------------------------------------------
+
+    def join(self, invite, phone):
+        """Use an invite and return the phone's signed grant, or None if the invite is not valid.
+
+        The same phone may ask again with the same invite: it may have missed the answer.
+        """
+        self._need_keys()
+        entry = self.state.get("invites", {}).get(invite.hex())
+        if entry is None or entry["phone"] not in (None, phone.hex()):
+            return None
+        if entry["phone"] is None:
+            role = entry["role"]
+            team = TEAM if role == messages.COLLECTOR else HUNTER_TEAM
+            fields = messages.GRANT_FIELDS.pack(messages.GRANT_VERSION, team, role, int(time.time()), phone)
+            entry["grant"] = (fields + messages.sign(self._grant_key(team), messages.grant_text(fields))).hex()
+            entry["phone"] = phone.hex()
+            self._save()
+        return bytes.fromhex(entry["grant"])
+
+    def grant_valid(self, grant):
+        """Checks the signature only, not a list of phones: a Master that never saw it could do this."""
+        fields = grant[:messages.GRANT_FIELDS.size]
+        version, team, role, _, _ = messages.GRANT_FIELDS.unpack(fields)
+        return ((version, team, role) in ((1, TEAM, messages.COLLECTOR), (1, HUNTER_TEAM, messages.HUNTER))
+                and messages.signature_valid(self._grant_key(team).public_key(),
+                                             grant[messages.GRANT_FIELDS.size:], messages.grant_text(fields)))
 
     # --- cards --------------------------------------------------------------------------------
 
@@ -228,44 +272,47 @@ class Master:
 
     # --- hand-in ------------------------------------------------------------------------------
 
-    def received(self):
-        return self.state.get("received", {}) if self.state else {}
+    def score(self):
+        """Number of tokens (delivered, captured)."""
+        roles = [t.get("role") for t in (self.state or {}).get("received", {}).values()]
+        return roles.count(messages.COLLECTOR), roles.count(messages.HUNTER)
 
-    def count_tokens(self, phone, tokens):
-        """Count handed-in tokens, each number once. Returns a (team, counter, status) per token."""
+    def count_tokens(self, team, role, phone, tokens):
+        """Count handed-in tokens, each number once. Returns a (team, counter, status) per token.
+
+        Capture beats collect: a hunter's hand-in replaces an earlier one by a collector.
+        """
         self._need_keys()
         received = self.state.setdefault("received", {})
         results = []
         for token in tokens:
-            _, team, counter = struct.unpack(">BBI", token[:6])
-            serial = f"{team}-{counter}"
-            if not self._token_valid(token):
-                status = handin.REFUSED
-            elif serial not in received:
-                received[serial] = {"token": token.hex(), "phone": phone.hex(), "at": int(time.time())}
-                status = handin.COUNTED
-            elif received[serial]["phone"] == phone.hex():
-                status = handin.COUNTED  # the phone repeats itself because it missed the receipt
+            _, token_team, counter = struct.unpack(">BBI", token[:6])
+            serial = f"{token_team}-{counter}"
+            earlier = received.get(serial)
+            own_token = token_team == team
+            if not self._token_valid(token) or own_token != (role == messages.COLLECTOR):
+                status = messages.REFUSED
+            elif earlier is None or (role == messages.HUNTER and earlier.get("role") != messages.HUNTER):
+                received[serial] = {"token": token.hex(), "phone": phone.hex(), "role": role,
+                                    "at": int(time.time())}
+                status = messages.COUNTED
+            elif earlier["phone"] == phone.hex():
+                status = messages.COUNTED  # the phone repeats itself because it missed the answer
             else:
-                status = handin.ALREADY_COUNTED
-            results.append((team, counter, status))
+                status = messages.ALREADY_COUNTED
+            results.append((token_team, counter, status))
         self._save()
         return results
 
     def _token_valid(self, token):
         version, team, counter, *_ = FIELDS.unpack(token[:FIELDS.size])
-        r, s = int.from_bytes(token[FIELDS.size:-32]), int.from_bytes(token[-32:])
-        try:
-            self._signing_key().public_key().verify(utils.encode_dss_signature(r, s), token[:FIELDS.size],
-                                                    ec.ECDSA(hashes.SHA256()))
-        except InvalidSignature:
+        if not messages.signature_valid(self._signing_key().public_key(), token[FIELDS.size:], token[:FIELDS.size]):
             return False
         return version == TOKEN_VERSION and team == TEAM and 0 < counter <= self.state["counter"]
 
     def _sign_token(self, uid, counter):
         fields = FIELDS.pack(TOKEN_VERSION, TEAM, counter, int(time.time()), uid, 0, 0)
-        r, s = utils.decode_dss_signature(self._signing_key().sign(fields, ec.ECDSA(hashes.SHA256())))
-        return fields + r.to_bytes(32) + s.to_bytes(32)
+        return fields + messages.sign(self._signing_key(), fields)
 
     def show(self, card):
         versions = key_versions(card)

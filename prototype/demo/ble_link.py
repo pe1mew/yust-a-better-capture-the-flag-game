@@ -1,7 +1,7 @@
-"""Bluetooth side of the Master: find a phone that offers a hand-in, and connect to it.
+"""Bluetooth side of the Master: find a phone that has a message for it, and connect.
 
-Talks to BlueZ, the Bluetooth service of Linux, over D-Bus. No pairing is needed: the hand-in is
-encrypted by the app itself.
+Talks to BlueZ, the Bluetooth service of Linux, over D-Bus. No pairing is needed: the messages
+are encrypted by the app itself.
 """
 import struct
 import time
@@ -14,7 +14,7 @@ from gi.repository import Gio, GLib  # noqa: E402
 SERVICE = "7c9e0001-5a1d-4c3b-9f27-c7fde3000001"
 SELECT = "7c9e0002-5a1d-4c3b-9f27-c7fde3000001"
 DATA = "7c9e0003-5a1d-4c3b-9f27-c7fde3000001"
-RECEIPT = "7c9e0004-5a1d-4c3b-9f27-c7fde3000001"
+ANSWER = "7c9e0004-5a1d-4c3b-9f27-c7fde3000001"
 BLUEZ = "org.bluez"
 
 
@@ -43,15 +43,15 @@ class Bluez:
     def objects(self):
         return self.call("/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")[0]
 
-    def find_phone(self, seconds):
-        """Path of the nearest phone that offers a hand-in now, or None."""
+    def find_phone(self, seconds, stopped=lambda: False):
+        """Path of the nearest phone with a message for us, or None. Gives up early when stopped()."""
         adapter = "org.bluez.Adapter1"
         filters = {"UUIDs": GLib.Variant("as", [SERVICE]), "Transport": GLib.Variant("s", "le")}
         self.call(self.adapter, adapter, "SetDiscoveryFilter", GLib.Variant("(a{sv})", (filters,)))
         self.call(self.adapter, adapter, "StartDiscovery")
         try:
             deadline = time.monotonic() + seconds
-            while time.monotonic() < deadline:
+            while time.monotonic() < deadline and not stopped():
                 # RSSI is only there for devices that are heard now, not for remembered ones.
                 found = [(d["RSSI"], path) for path, i in self.objects().items()
                          if (d := i.get("org.bluez.Device1")) and "RSSI" in d and SERVICE in d.get("UUIDs", [])]
@@ -86,11 +86,11 @@ class PhoneLink:
             found = {i["org.bluez.GattCharacteristic1"]["UUID"]: (path, i["org.bluez.GattCharacteristic1"])
                      for path, i in objects.items()
                      if path.startswith(self.path + "/") and "org.bluez.GattCharacteristic1" in i}
-            if not {SELECT, DATA, RECEIPT} <= found.keys():
-                raise BleError("the phone does not offer a hand-in")
+            if not {SELECT, DATA, ANSWER} <= found.keys():
+                raise BleError("this is not a phone with the demo app")
             self.paths = {uuid: path for uuid, (path, _) in found.items()}
             # A write can carry the connection's MTU minus 3; 23 is the minimum MTU.
-            self.receipt_size = min(found[RECEIPT][1].get("MTU", 23) - 3, 500)
+            self.answer_size = min(found[ANSWER][1].get("MTU", 23) - 3, 500)
             return self
         except BleError:
             self.__exit__()
@@ -116,5 +116,5 @@ class PhoneLink:
         return bytes(self.bluez.call(self.paths[DATA], "org.bluez.GattCharacteristic1", "ReadValue",
                                      GLib.Variant("(a{sv})", ({},)))[0])
 
-    def write_receipt(self, data):
-        self._write(RECEIPT, data)
+    def write_answer(self, data):
+        self._write(ANSWER, data)

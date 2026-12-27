@@ -1,10 +1,13 @@
 # Demo protocol
 
-What a phone app must do to work with the demo Master: read the setup QR, take tokens off cards, and
-hand them in over Bluetooth LE. The Android app follows this, and an iPhone app can be built from it.
+Setup version 3. Version 2 had no grants and is no longer accepted.
+
+What a phone app must do to work with the demo Master: read the setup QR, join the game, take
+tokens off cards, and hand them in over Bluetooth LE. The Android app follows this, and an iPhone app can be built from it.
 
 [`tests/examples.json`](tests/examples.json) has a worked example of every step, made with throwaway
-keys. A new app should reproduce those values before it is tried on real cards.
+keys. A new app should reproduce those values before it is tried on real cards. Signatures are random by
+nature: a new app should verify the ones in the examples, and use them to rebuild the messages.
 
 All numbers are big-endian unless stated otherwise. `||` joins bytes.
 
@@ -14,13 +17,17 @@ JSON text, with keys in hex:
 
 | Field | Meaning |
 |---|---|
-| `ctfdemo` | Setup version: 2. Refuse anything else |
-| `team` | Team whose tokens this phone accepts |
-| `pub` | Team public key (P-256, 65 bytes, starts with `04`), to verify tokens |
-| `hik` | Master's hand-in public key (same format), to encrypt hand-ins |
+| `ctfdemo` | Setup version: 3. Refuse anything else |
+| `role` | 1 = collector, 2 = hunter |
+| `team` | Team whose tokens this phone takes off cards |
+| `pub` | That team's public key (P-256, 65 bytes, starts with `04`), to verify tokens |
+| `mk` | Master's public key (same format), to encrypt messages |
+| `inv` | One-time invite (16 bytes) |
 | `cmk` | Card master key (16 bytes) |
 
-If `pub` differs from the previous setup, this is another Master: forget all stored tokens.
+- Every QR is for one phone. After scanning, the phone joins (section 4) and only then takes tokens.
+- If `pub` differs from the previous setup, this is another Master: forget all stored tokens.
+- Scanning another QR of the same Master replaces the grant, but keeps tokens that are not handed in yet.
 
 ## 2. Cards
 
@@ -57,52 +64,96 @@ NTAG424 DNA, application `D2760000850101`, file 3 (128 bytes, encrypted communic
 
 If the connection breaks, ask the player to tap the same card again and start at step 1.
 
-## 3. Hand-in over Bluetooth LE
+## 3. Messages over Bluetooth LE
 
-The phone offers the service (peripheral), and the Master connects to it (central). No pairing.
-The phone advertises the service only while the player is handing in.
+Joining and handing in work the same way: the phone offers one message, and the Master fetches it and
+writes back an answer.
+
+The phone offers the service (peripheral), and the Master connects to it (central). No pairing. The phone
+advertises the service only while it has a message for the Master.
 
 | UUID | Use | Access |
 |---|---|---|
 | `7c9e0001-5a1d-4c3b-9f27-c7fde3000001` | Service | – |
 | `7c9e0002-…` (rest the same) | Select a part of the message: part number, 2 bytes | Write with response |
 | `7c9e0003-…` | The selected part, at most 500 bytes; empty after the last one | Read |
-| `7c9e0004-…` | Part of the receipt | Write with response |
+| `7c9e0004-…` | Part of the answer | Write with response |
 
 Reads can come in pieces with a growing offset. Every new connection starts from the beginning.
 
 ### Message, from phone to Master
 
-The phone makes a new P-256 key pair for every hand-in.
+The phone has one lasting P-256 key pair, the **phone key**, kept in secure storage. For every message it
+also makes a new pair, the **message key**.
 
-- *shared* = ECDH(new private key, `hik`), the 32-byte x coordinate
-- *keys* = HKDF-SHA256(*shared*, no salt, info = `"ctfdemo-handin-1"` || new public key || `hik`),
-  64 bytes: the first 32 for the tokens, the last 32 for the receipt
-- *plain* = `01` || phone ID (8 random bytes, made once) || number of tokens (2 bytes) || tokens
-- *body* = new public key (65 bytes) || AES-256-GCM(tokens key, *plain*, additional data = new public key)
+- *shared* = ECDH(private message key, `mk`), the 32-byte x coordinate
+- *keys* = HKDF-SHA256(*shared*, no salt, info = `"ctfdemo-keys-2"` || public message key || `mk`),
+  64 bytes: the first 32 for the message, the last 32 for the answer
+- *signature* = ECDSA P-256 with SHA-256, made with the phone key, over
+  `"ctfdemo-message-2"` || public message key || `mk` || *content*; as *r* || *s*
+- *body* = public message key (65 bytes) || AES-256-GCM(message AES key, *content* || *signature*,
+  additional data = public message key)
 - Message = length of *body* (4 bytes) || *body*, cut into parts of 500 bytes
 
 GCM uses a nonce of 12 zero bytes and appends its 16-byte tag. That is safe only because every key
-encrypts a single message: **never reuse a key pair for different contents.**
+encrypts a single message: **never use a message key twice.**
 
-### Receipt, from Master to phone
+### Answer, from Master to phone
 
-- *plain* = `01` || number of tokens (2 bytes) || per token: team (1), counter (4), status (1)
-- Encrypted with AES-256-GCM and the receipt key, without additional data
-- Every part starts with its part number and the total number of parts (2 bytes each)
+Encrypted with AES-256-GCM and the answer AES key, without additional data. Every part starts with its part
+number and the total number of parts (2 bytes each). The phone stores the result **before** it confirms
+the last write. Without a complete, valid answer it changes nothing and tries again with a new message.
+
+## 4. Joining
+
+- *content* = `03` || invite (16) || public phone key (65)
+- *answer* = `03` || status (1) || grant, if the status is 1
+
+| Status | Meaning |
+|---|---|
+| 1 | Joined; the grant follows |
+| 2 | The invite was used by another phone, or replaced by a newer one. Ask for a new QR |
+
+The same phone may repeat a request with the same invite and gets the same grant.
+
+### Grant (136 bytes)
+
+| Bytes | Field |
+|---|---|
+| 0 | Grant version: 1 |
+| 1 | Team of this phone: 1 for collectors, 2 for hunters |
+| 2 | Role: 1 = collector, 2 = hunter |
+| 3–6 | Issue time, Unix seconds |
+| 7–71 | Public phone key |
+| 72–135 | Signature of the team key over `"ctfdemo-grant-1"` || bytes 0–71, as *r* || *s* |
+
+The phone checks that the role is the one from the QR and that the key is its own. In the demo the Master
+holds both team keys; in the real game each team leader would hold one.
+
+## 5. Handing in
+
+- *content* = `02` || grant (136) || number of tokens (2) || tokens
+- *answer* = `02` || number of tokens (2) || per token: team (1), counter (4), status (1)
 
 | Status | Meaning |
 |---|---|
 | 1 | Counted. Also given when the same phone hands the token in again |
 | 2 | Already counted from another phone |
-| 3 | Refused: not a valid token |
+| 3 | Refused: not a valid token, or not one this role may hand in |
 
-The receipt must list exactly the tokens that were sent, in the same order. The phone removes the
-tokens **only after a valid receipt**, and stores that before it confirms the last write. Without a
-receipt it keeps everything and hands in again with a new key pair; the Master counts each number once.
+The answer must list exactly the tokens that were sent, in the same order. The phone then removes them,
+whatever their status.
+
+The Master checks the grant's signature, that the message is signed by the phone key in the grant, and
+every token. A collector may only hand in tokens of its own team, and a hunter only those of the other
+team. Each token number counts once, and **capture beats collect**: a token from a hunter counts as captured,
+also when a collector had handed it in earlier.
 
 ## Limits of this demo
 
-- The Master doesn't check who hands in. Signed roles (N12 in the design) are not part of this.
-- Anyone with a photo of the setup QR has the card master key.
+- The setup QR contains the card master key. A photo of it can't be used to join after the invite is used,
+  but whoever has the key can still open, empty and rewrite cards. Sending the key along with the grant
+  instead would solve that.
+- Grants can't be withdrawn and don't expire.
 - A pending token whose card never comes back is not handed in.
+- Someone who gets hold of the Master's private key can read messages recorded earlier.

@@ -11,7 +11,7 @@ gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import GdkPixbuf, GLib, Gtk  # noqa: E402
 from smartcard.Exceptions import SmartcardException  # noqa: E402
 
-import handin  # noqa: E402
+import messages  # noqa: E402
 from ble_link import BleError, Bluez, PhoneLink  # noqa: E402
 from master_core import CardError, KeyCard, Master  # noqa: E402
 
@@ -34,7 +34,8 @@ class Window(Gtk.Window):
         self.buttons = {}
         for index, (name, label, action) in enumerate([
             ("create", "1. Create keys", self.create_keys),
-            ("qr", "2. Show setup QR", self.show_qr),
+            ("hunter", "2. Add a hunter's phone", lambda: self.add_phone(messages.HUNTER)),
+            ("collector", "2. Add a collector's phone", lambda: self.add_phone(messages.COLLECTOR)),
             ("onboard", "3. Onboard card", lambda: self.with_card("Onboard", self.master.onboard)),
             ("load", "4. Load token", lambda: self.with_card("Load token", self.master.load_token)),
             ("receive", "5. Receive tokens", self.receive_tokens),
@@ -57,8 +58,9 @@ class Window(Gtk.Window):
     def update(self, busy=False):
         have_keys = self.master.state is not None
         count = len(self.master.state["cards"]) if have_keys else 0
+        delivered, captured = self.master.score()
         self.keys_label.set_text(f"Keys are ready. Cards onboarded: {count}. "
-                                 f"Tokens received: {len(self.master.received())}" if have_keys
+                                 f"Tokens delivered: {delivered}, captured: {captured}" if have_keys
                                  else "No keys yet. Start with step 1.")
         for name, button in self.buttons.items():
             button.set_sensitive(not busy and (not have_keys if name == "create" else have_keys))
@@ -88,24 +90,46 @@ class Window(Gtk.Window):
             self.say(f"STOPPED: {exc}")
         self.update()
 
-    def show_qr(self):
+    def add_phone(self, role):
+        """Show a setup QR for one phone, and let that phone join while the QR is on screen."""
         try:
             import segno
         except ImportError:
             self.say("The QR package is missing: sudo apt install python3-segno")
             return
+        name = messages.ROLES[role]
         image = io.BytesIO()
-        segno.make(self.master.setup_text(), error="m", micro=False).save(image, kind="png", scale=6, border=4)
+        segno.make(self.master.setup_text(role), error="m", micro=False).save(image, kind="png", scale=5, border=4)
         loader = GdkPixbuf.PixbufLoader()
         loader.write(image.getvalue())
         loader.close()
-        dialog = Gtk.Dialog(title="Scan with the demo app", transient_for=self, modal=True)
+        dialog = Gtk.Dialog(title=f"Add a {name}", transient_for=self, modal=True)
         dialog.add_button("Close", Gtk.ResponseType.CLOSE)
         area = dialog.get_content_area()
         area.add(Gtk.Image.new_from_pixbuf(loader.get_pixbuf()))
-        area.add(Gtk.Label(label="This QR contains the card master key. Demo use only.", margin=8))
+        area.add(Gtk.Label(label=f"Scan this with the demo app to join as {name}.\n"
+                                 "It works for one phone, and closes when that phone has joined.", margin=8))
         area.show_all()
+        closed = threading.Event()
+
+        def work():
+            self.say(f"--- Add a {name}: waiting for the phone to scan the QR")
+            bluez = Bluez()
+            while not closed.is_set():
+                path = bluez.find_phone(PHONE_WAIT, closed.is_set)
+                if path is None:
+                    continue
+                try:
+                    if self.exchange(bluez, path)[:2] == ("join", name):
+                        GLib.idle_add(dialog.response, Gtk.ResponseType.CLOSE)
+                        return
+                except (BleError, messages.MessageError) as exc:
+                    self.say(f"Phone could not join yet: {exc}")
+            self.say("Closed before a phone joined")
+
+        self.in_background(work)
         dialog.run()
+        closed.set()
         dialog.destroy()
 
     def reset_card(self):
@@ -113,6 +137,24 @@ class Window(Gtk.Window):
                     "The card gets its factory keys back, and any token on it is removed. "
                     "You can onboard it again later."):
             self.with_card("Restore to factory", self.master.reset)
+
+    def exchange(self, bluez, path):
+        """Handle one message from a phone and log what happened."""
+        self.say("Phone found, connecting")
+        start = time.monotonic()
+        with PhoneLink(bluez, path) as link:
+            outcome = messages.receive(self.master, link)
+        seconds = time.monotonic() - start
+        if outcome[0] == "join":
+            self.say(f"Phone joined as {outcome[1]}, grant sent ({seconds:.1f} s)" if outcome[1]
+                     else "REFUSED to join: this QR was already used or replaced by a newer one")
+            return outcome
+        words = {messages.COUNTED: "counted", messages.ALREADY_COUNTED: "already counted earlier",
+                 messages.REFUSED: "REFUSED"}
+        self.say(f"Hand-in by a {outcome[1]}, grant and signature valid ({seconds:.1f} s)")
+        for team, counter, status in outcome[2]:
+            self.say(f"  token {counter} of team {team}: {words[status]}")
+        return outcome
 
     def receive_tokens(self):
         self.say(f"--- Receive tokens: tap 'Hand in tokens' on the phone (waiting {PHONE_WAIT} seconds)")
@@ -122,15 +164,7 @@ class Window(Gtk.Window):
             path = bluez.find_phone(PHONE_WAIT)
             if path is None:
                 raise BleError("no phone found that wants to hand in")
-            self.say("Phone found, connecting")
-            start = time.monotonic()
-            with PhoneLink(bluez, path) as link:
-                results = handin.receive(self.master, link)
-            words = {handin.COUNTED: "counted", handin.ALREADY_COUNTED: "already counted from another phone",
-                     handin.REFUSED: "REFUSED, not valid"}
-            for team, counter, status in results:
-                self.say(f"Token {counter} of team {team}: {words[status]}")
-            self.say(f"Hand-in complete in {time.monotonic() - start:.1f} seconds, receipt sent")
+            self.exchange(bluez, path)
 
         self.in_background(work)
 
@@ -141,9 +175,9 @@ class Window(Gtk.Window):
         def guarded():
             try:
                 work()
-            except (BleError, handin.HandInError) as exc:
+            except (BleError, messages.MessageError) as exc:
                 self.say(f"STOPPED: {exc}")
-                self.say("If the phone still shows tokens to hand in, just try again")
+                self.say("The phone keeps its tokens until they are counted, so just try again")
             except Exception as exc:  # a crash here would leave the buttons disabled
                 self.say(f"ERROR: {type(exc).__name__}: {exc}")
             finally:

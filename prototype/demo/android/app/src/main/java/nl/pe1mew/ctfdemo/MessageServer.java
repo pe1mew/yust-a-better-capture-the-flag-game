@@ -22,36 +22,36 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Offers one hand-in over Bluetooth LE. The Master connects, reads the parts and writes the receipt. */
+/** Offers one message over Bluetooth LE. The Master connects, reads the parts and writes the answer. */
 @SuppressLint("MissingPermission")  // MainActivity asks for permission before it creates this
-final class HandInServer {
+final class MessageServer {
     interface Listener {
         void connected();
-        /** Must store the results before it returns: the Master is told right after. */
-        void finished(Map<String, Integer> results);
+        /** Must store the result before it returns: the Master is told right after. */
+        void finished(byte[] answer) throws GeneralSecurityException;
         void failed(String reason);
     }
 
     static final UUID SERVICE = UUID.fromString("7c9e0001-5a1d-4c3b-9f27-c7fde3000001");
     static final UUID SELECT = UUID.fromString("7c9e0002-5a1d-4c3b-9f27-c7fde3000001");
     static final UUID DATA = UUID.fromString("7c9e0003-5a1d-4c3b-9f27-c7fde3000001");
-    static final UUID RECEIPT = UUID.fromString("7c9e0004-5a1d-4c3b-9f27-c7fde3000001");
+    static final UUID ANSWER = UUID.fromString("7c9e0004-5a1d-4c3b-9f27-c7fde3000001");
     private static final String TAG = "ctfdemo";
 
     private static final class Session {
         int chunk;
-        HandIn.Receipt receipt;
+        Exchange.Answer answer;
     }
 
-    private final HandIn handIn;
+    private final Exchange exchange;
     private final Listener listener;
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
     private BluetoothGattServer server;
     private BluetoothLeAdvertiser advertiser;
     private volatile boolean done;
 
-    HandInServer(HandIn handIn, Listener listener) {
-        this.handIn = handIn;
+    MessageServer(Exchange exchange, Listener listener) {
+        this.exchange = exchange;
         this.listener = listener;
     }
 
@@ -69,7 +69,7 @@ final class HandInServer {
                 BluetoothGattCharacteristic.PROPERTY_WRITE, BluetoothGattCharacteristic.PERMISSION_WRITE));
         service.addCharacteristic(new BluetoothGattCharacteristic(DATA,
                 BluetoothGattCharacteristic.PROPERTY_READ, BluetoothGattCharacteristic.PERMISSION_READ));
-        service.addCharacteristic(new BluetoothGattCharacteristic(RECEIPT,
+        service.addCharacteristic(new BluetoothGattCharacteristic(ANSWER,
                 BluetoothGattCharacteristic.PROPERTY_WRITE, BluetoothGattCharacteristic.PERMISSION_WRITE));
         server.addService(service);  // continues in onServiceAdded
     }
@@ -130,7 +130,7 @@ final class HandInServer {
         private Session session(BluetoothDevice device) {
             return sessions.computeIfAbsent(device.getAddress(), address -> {
                 Session session = new Session();
-                session.receipt = handIn.new Receipt();
+                session.answer = exchange.new Answer();
                 return session;
             });
         }
@@ -140,7 +140,7 @@ final class HandInServer {
                 BluetoothGattCharacteristic characteristic, boolean prepared, boolean answer, int offset,
                 byte[] value) {
             int status = BluetoothGatt.GATT_SUCCESS;
-            Map<String, Integer> results = null;
+            byte[] result = null;
             if (prepared || offset != 0) {
                 status = BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED;
             } else if (SELECT.equals(characteristic.getUuid()) && value.length == 2) {
@@ -148,15 +148,15 @@ final class HandInServer {
                 if (session(device).chunk == 0) {
                     listener.connected();
                 }
-            } else if (RECEIPT.equals(characteristic.getUuid()) && !done) {
+            } else if (ANSWER.equals(characteristic.getUuid()) && !done) {
                 try {
-                    results = session(device).receipt.add(value);
-                    if (results != null) {
-                        listener.finished(results);
+                    result = session(device).answer.add(value);
+                    if (result != null) {
+                        listener.finished(result);
                         done = true;  // only now: if saving failed, the Master may try again
                     }
                 } catch (GeneralSecurityException | RuntimeException e) {
-                    Log.w(TAG, "receipt refused", e);
+                    Log.w(TAG, "answer refused", e);
                     status = BluetoothGatt.GATT_FAILURE;
                 }
             } else {
@@ -176,7 +176,7 @@ final class HandInServer {
                 return;
             }
             byte[] value = DATA.equals(characteristic.getUuid())
-                    ? handIn.chunk(session(device).chunk) : new byte[0];
+                    ? exchange.chunk(session(device).chunk) : new byte[0];
             // Long values are read in several requests, each with a higher offset.
             if (offset > value.length) {
                 current.sendResponse(device, id, BluetoothGatt.GATT_INVALID_OFFSET, offset, null);

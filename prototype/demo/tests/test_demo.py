@@ -15,8 +15,8 @@ sys.path[:0] = [str(DEMO), str(DEMO / "tests")]
 
 from smartcard.Exceptions import SmartcardException  # noqa: E402
 
-import handin  # noqa: E402
 import master_core as core  # noqa: E402
+import messages  # noqa: E402
 from sim_card import FACTORY_FILE, SimCard  # noqa: E402
 
 JDK = Path(sys.argv[1]) if len(sys.argv) > 1 else None
@@ -34,7 +34,8 @@ class Phone:
     def __init__(self, folder):
         tool = lambda name: str(JDK / "bin" / name) if JDK else name  # noqa: E731
         app = DEMO / "android/app/src/main/java/nl/pe1mew/ctfdemo"
-        sources = [app / "Ntag424.java", app / "Capture.java", app / "HandIn.java", DEMO / "tests/PhoneRunner.java"]
+        sources = [app / f"{name}.java" for name in ("Ntag424", "Capture", "Exchange", "Identity")]
+        sources.append(DEMO / "tests/PhoneRunner.java")
         subprocess.run([tool("javac"), "-d", folder, *map(str, sources)], check=True)
         self.process = subprocess.Popen([tool("java"), "-cp", folder, "PhoneRunner"], text=True,
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE)
@@ -50,11 +51,18 @@ class Phone:
         self._say(text)
         return self.process.stdout.readline().strip()
 
-    def hand_in(self, master, phone_id="0102030405060708", keys="", **link):
-        """One hand-in over a simulated Bluetooth connection."""
-        self._say(f"handin {json.loads(master.setup_text())['hik']} {phone_id} {keys}".strip())
+    def join(self, master, role, setup=None, **link):
+        """Join over a simulated Bluetooth connection. True if the Master accepted the phone."""
+        setup = json.loads(setup or master.setup_text(role))
+        self._say(f"join {setup['mk']} {setup['inv']} {role}")
         self._say("connect")
-        return handin.receive(master, SimLink(self, **link))
+        return messages.receive(master, SimLink(self, **link))[1] is not None
+
+    def hand_in(self, master, **link):
+        """Hand in over a simulated connection. Returns the status per token."""
+        self._say(f"handin {messages.public_bytes(master.master_key()).hex()}")
+        self._say("connect")
+        return [r[2] for r in messages.receive(master, SimLink(self, **link))[2]]
 
     def tap(self, setup_text, chip):
         setup = json.loads(setup_text)
@@ -72,8 +80,8 @@ class Phone:
 class SimLink:
     """Bluetooth connection that can break before or after any request."""
 
-    def __init__(self, phone, cut=None, after=False, receipt_size=20):
-        self.phone, self.cut, self.after, self.receipt_size = phone, cut, after, receipt_size
+    def __init__(self, phone, cut=None, after=False, answer_size=20):
+        self.phone, self.cut, self.after, self.answer_size = phone, cut, after, answer_size
         self.count, self.answer = 0, ""
 
     def _request(self, text):
@@ -88,10 +96,10 @@ class SimLink:
     def read_chunk(self, number):
         return bytes.fromhex(self._request(f"chunk {number}")[1:])
 
-    def write_receipt(self, data):
-        self.answer = self._request(f"receipt {data.hex()}")
+    def write_answer(self, data):
+        self.answer = self._request(f"answer {data.hex()}")
         if self.answer.startswith("bad"):
-            raise handin.HandInError(self.answer)
+            raise messages.MessageError(self.answer)
 
 
 def expect(label, ok, detail=""):
@@ -120,62 +128,115 @@ def interrupted(chip, action, cut, after):
         chip.cut = None
 
 
-def test_hand_in(new_master, phone):
-    def tokens(master, count):
-        phone.reset()
-        for _ in range(count):
-            master.state["counter"] += 1
-            phone._say("token " + master._sign_token(bytes(7), master.state["counter"]).hex())
+def give_tokens(phone, master, count):
+    """Put new, valid tokens of the hunted team on the phone."""
+    for _ in range(count):
+        master.state["counter"] += 1
+        phone._say("token " + master._sign_token(bytes(7), master.state["counter"]).hex())
 
-    master = new_master("handin")
-    tokens(master, 12)
-    results = phone.hand_in(master)
-    expect("12 tokens handed in and counted", [r[2] for r in results] == [handin.COUNTED] * 12
-           and len(master.received()) == 12)
-    stored = [bytes.fromhex(t["token"]) for t in master.received().values()]
+
+def fails(func, *args, **options):
+    try:
+        func(*args, **options)
+    except messages.MessageError as exc:
+        return str(exc)
+    return ""
+
+
+def test_joining(new_master, phone):
+    hunter, collector = messages.HUNTER, messages.COLLECTOR
+    master = new_master("joining")
+    qr = master.setup_text(hunter)
     phone.reset()
-    phone._say(f"token {stored[0].hex()}")
-    expect("same token from another phone is not counted again",
-           phone.hand_in(master, "0909090909090909")[0][2] == handin.ALREADY_COUNTED and len(master.received()) == 12)
+    expect("a phone joins and gets its grant", phone.join(master, hunter, qr) and phone.ask("grant") != "none")
+    phone.reset()
+    expect("a used QR is refused for a second phone", not phone.join(master, hunter, qr)
+           and phone.ask("grant") == "none")
+    old = master.setup_text(hunter)
+    master.setup_text(hunter)
+    expect("an older QR that was replaced is refused", not phone.join(master, hunter, old))
+    changed = json.loads(master.setup_text(collector))
+    changed["role"] = hunter
+    expect("a QR can't be changed to another role",
+           "not for this phone" in fails(phone.join, master, hunter, json.dumps(changed)))
+
+    runs = 0
+    for after in (False, True):
+        for cut in range(1, 50):
+            phone.reset()
+            qr = master.setup_text(hunter)
+            try:
+                phone.join(master, hunter, qr, cut=cut, after=after)
+                break
+            except ConnectionError:
+                runs += 1
+            if not (phone.join(master, hunter, qr) and master.grant_valid(bytes.fromhex(phone.ask("grant")))):
+                expect(f"joining cut at {cut}, after={after}", False)
+    expect(f"joining recovers from {runs} interruptions with the same QR", runs > 10)
+
+
+def test_hand_in(new_master, phone):
+    hunter, collector = messages.HUNTER, messages.COLLECTOR
+    counted, already, refused = messages.COUNTED, messages.ALREADY_COUNTED, messages.REFUSED
+    master = new_master("handin")
+
+    def new_phone(role, tokens=()):
+        phone.reset()
+        phone.join(master, role)
+        for token in tokens:
+            phone._say(f"token {token.hex()}")
+
+    new_phone(collector)
+    give_tokens(phone, master, 12)
+    expect("a collector hands in 12 tokens: delivered", phone.hand_in(master) == [counted] * 12
+           and master.score() == (12, 0))
+    stored = [bytes.fromhex(t["token"]) for t in master.state["received"].values()]
+    new_phone(collector, stored[:1])
+    expect("a second collector can't count the same token", phone.hand_in(master) == [already]
+           and master.score() == (12, 0))
+    new_phone(hunter, stored[:1])
+    expect("capture beats collect", phone.hand_in(master) == [counted] and master.score() == (11, 1))
+    new_phone(collector, stored[:1])
+    expect("collect doesn't beat capture", phone.hand_in(master) == [already] and master.score() == (11, 1))
     forged = bytearray(stored[1])
     forged[5] = 200
-    phone.reset()
-    phone._say(f"token {forged.hex()}")
-    expect("forged token refused", phone.hand_in(master)[0][2] == handin.REFUSED and len(master.received()) == 12)
+    new_phone(hunter, [bytes(forged)])
+    expect("forged token refused", phone.hand_in(master) == [refused] and master.score() == (11, 1))
 
-    tokens(master, 1)
+    new_phone(hunter)
+    stolen = phone.ask("grant")
+    phone.reset()
+    phone.ask(f"grant {stolen}")
+    give_tokens(phone, master, 1)
+    expect("a stolen grant is useless without the phone's key", "not signed" in fails(phone.hand_in, master))
+    fields = bytearray.fromhex(stolen)
+    fields[7:72] = bytes.fromhex(phone.ask("key"))
+    phone.ask(f"grant {fields.hex()}")
+    expect("a changed grant is refused", "no valid grant" in fails(phone.hand_in, master))
     stranger = new_master("stranger")
-    phone._say(f"handin {json.loads(master.setup_text())['hik']} 0102030405060708")
+    phone.join(stranger, hunter)
+    expect("a grant from another Master is refused", "no valid grant" in fails(phone.hand_in, master))
+    phone._say(f"handin {messages.public_bytes(master.master_key()).hex()}")
     phone._say("connect")
-    expect("another Master can't read the hand-in", "decrypted" in refuses_hand_in(stranger, SimLink(phone)))
-    expect("a made-up receipt is refused", phone.ask("receipt 00000001" + "00" * 40).startswith("bad"))
+    expect("another Master can't read the hand-in", "decrypted" in fails(messages.receive, stranger, SimLink(phone)))
+    expect("a made-up receipt is refused", phone.ask("answer 00000001" + "00" * 40).startswith("bad"))
 
     runs = 0
     for after in (False, True):
         for cut in range(1, 100):
-            tokens(master, 12)
-            before = len(master.received())
+            new_phone(hunter)
+            give_tokens(phone, master, 12)
+            before = master.score()[1]
             try:
                 phone.hand_in(master, cut=cut, after=after)
                 break
             except ConnectionError:
                 runs += 1
-            if phone.ask("count") == "0":  # the phone has the receipt; only the Master missed that
-                if len(master.received()) != before + 12:
-                    expect(f"hand-in cut at {cut}, after={after}", False, "phone dropped uncounted tokens")
-                continue
-            results = phone.hand_in(master)
-            if [r[2] for r in results] != [handin.COUNTED] * 12 or len(master.received()) != before + 12:
-                expect(f"hand-in cut at {cut}, after={after}", False, str(results))
+            # If the phone has the receipt, only the Master missed that, and there is nothing to repeat.
+            ok = phone.ask("count") == "0" or phone.hand_in(master) == [counted] * 12
+            if not ok or master.score()[1] != before + 12:
+                expect(f"hand-in cut at {cut}, after={after}", False)
     expect(f"hand-in recovers from {runs} interruptions and counts every token once", runs > 10)
-
-
-def refuses_hand_in(master, link):
-    try:
-        handin.receive(master, link)
-    except handin.HandInError as exc:
-        return str(exc)
-    return ""
 
 
 def test_examples(phone, folder):
@@ -186,21 +247,21 @@ def test_examples(phone, folder):
     path.write_text(json.dumps(examples["master"]))
     master = core.Master(path, say=lambda text: None)
     token = bytes.fromhex(examples["token"])
-    ok = (master.setup_text() == examples["setup_qr"]
-          and all(master.card_key(token[10:17], n).hex() == k for n, k in enumerate(examples["card_keys"]))
-          and master._token_valid(token))
-    phone.reset()
-    phone._say(f"token {token.hex()}")
-    keys = examples["hand_in"]["phone_private_key"] + " " + examples["hand_in"]["phone_public_key"]
-    phone._say(f"handin {json.loads(master.setup_text())['hik']} {examples['hand_in']['phone_id']} {keys}")
-    phone._say("connect")
-    ok = ok and phone.ask("chunk 0")[1:] == examples["hand_in"]["message"]
-    link = SimLink(phone, receipt_size=500)
-    sent = []
-    write, link.write_receipt = link.write_receipt, lambda data: (sent.append(data), write(data))
-    handin.receive(master, link)
-    expect("worked examples match both sides", ok and sent[0].hex() == examples["hand_in"]["receipt"]
-           and link.answer.startswith("done"))
+    setup = json.loads(examples["setup_qr"])
+    expect("examples: keys, token and grant", master.public_key().hex() == setup["pub"]
+           and messages.public_bytes(master.master_key()).hex() == setup["mk"]
+           and all(master.card_key(token[10:17], n).hex() == k for n, k in enumerate(examples["card_keys"]))
+           and master._token_valid(token) and master.grant_valid(bytes.fromhex(examples["grant"])))
+    for name in ("join", "hand_in"):
+        e = examples[name]
+        phone._say(f"fixed {setup['mk']} {e['content']} {e['signature']} {e['message_private_key']} "
+                   f"{e['message_public_key']}")
+        same = phone.ask("chunk 0")[1:] == e["message"]
+        message = messages.Message(master.master_key(), bytes.fromhex(e["message"])[4:])
+        answer = (b"\0\0\0\1" + message.seal_answer(bytes.fromhex(e["answer_plain"]))).hex()
+        expect(f"examples: {name} matches both sides", same and answer == e["answer"]
+               and message.content.hex() == e["content"]
+               and message.signed_by(bytes.fromhex(examples["phone_public_key"])))
 
 
 def main(folder):
@@ -213,38 +274,38 @@ def main(folder):
     chip = SimCard()
     expect("existing keys are not overwritten", refuses(master.create_keys))
     expect("token refused on a new card", refuses(master.load_token, tap(chip)))
-    line = phone.tap(master.setup_text(), chip)
+    line = phone.tap(master.setup_text(messages.HUNTER), chip)
     expect("phone refuses a new card", line.startswith("refused"), line)
 
     master.onboard(tap(chip))
     expect("all five keys are replaced and different", len(set(chip.keys)) == 5 and bytes(16) not in chip.keys)
     expect("factory contents are cleared", chip.file == core.EMPTY)
-    line = phone.tap(master.setup_text(), chip)
+    line = phone.tap(master.setup_text(messages.HUNTER), chip)
     expect("phone refuses an empty card", line.startswith("refused This card is empty"), line)
 
     master.load_token(tap(chip))
     saved = chip.file
     expect("second token on a full card refused", refuses(master.load_token, tap(chip)))
-    line = phone.tap(master.setup_text(), chip)
+    line = phone.tap(master.setup_text(messages.HUNTER), chip)
     expect("phone takes and verifies the token", line.startswith("ok") and chip.file == core.EMPTY, line)
     chip.file = saved
-    line = phone.tap(master.setup_text(), chip)
+    line = phone.tap(master.setup_text(messages.HUNTER), chip)
     expect("same token put back is refused", line.startswith("refused This token was already"), line)
 
     chip.file = core.EMPTY
     master.load_token(tap(chip))
     good = chip.file
     chip.file = good[:5] + bytes([good[5] ^ 1]) + good[6:]
-    line = phone.tap(master.setup_text(), chip)
+    line = phone.tap(master.setup_text(messages.HUNTER), chip)
     expect("changed token refused and left on the card",
            line.startswith("refused The signature") and chip.file != core.EMPTY, line)
     other = SimCard("04AABBCCDDEEFF")
     master.onboard(tap(other))
     other.file = good
-    line = phone.tap(master.setup_text(), other)
+    line = phone.tap(master.setup_text(messages.HUNTER), other)
     expect("token copied to another card refused", line.startswith("refused The token was copied"), line)
     stranger = new_master("b")
-    line = phone.tap(stranger.setup_text(), chip)
+    line = phone.tap(stranger.setup_text(messages.HUNTER), chip)
     expect("card of another Master refused", line.startswith("refused This card belongs"), line)
     chip.file = good
     master.reset(tap(chip))
@@ -288,18 +349,19 @@ def main(folder):
             master.load_token(tap(chip))
             phone.reset()
             chip.cut, chip.cut_after = chip.count + cut, after
-            first = phone.tap(master.setup_text(), chip)
+            first = phone.tap(master.setup_text(messages.HUNTER), chip)
             reached, chip.cut = chip.count >= chip.cut, None
             if not reached:
                 break
             runs += 1
-            second = phone.tap(master.setup_text(), chip)
+            second = phone.tap(master.setup_text(messages.HUNTER), chip)
             if not (first.startswith("again") and second.startswith("ok") and second.endswith("collected 1")
                     and chip.file == core.EMPTY):
                 expect(f"phone cut at {cut}, after={after}", False, f"{first} / {second}")
             master.state["cards"].clear()
     expect(f"phone recovers from {runs} interruptions and counts the token once", runs > 10)
 
+    test_joining(new_master, phone)
     test_hand_in(new_master, phone)
     test_examples(phone, folder)
     print("ALL PASSED")

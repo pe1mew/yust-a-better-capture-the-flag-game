@@ -17,9 +17,15 @@ Run on 27 December 2026 with an ACR1252U, one NTAG424 DNA card and a Samsung Gal
 - An emptied card was refused on the next tap.
 - The phone handed in two tokens from two cards over Bluetooth. The Master counted both and the phone
   got its receipt, about 3.5 s after pressing the button.
+- With signed grants added, the phone joined as a hunter over Bluetooth and handed in four tokens in two
+  goes. The Master checked the grant and counted them as captured.
 
 Points for the design:
 
+- **Signed grants (N12) work without scanning a QR back.** The sign-up QR holds a one-time invite, and the
+  phone sends its public key over Bluetooth. A photographed QR is refused once it has been used, and a
+  copied grant is useless without the phone's own key. Here the Master issues the grants; a team leader's
+  phone could do the same with the team key.
 - **NFC can be off right after scanning a QR.** The phone blocked NFC briefly when the camera closed and
   ignored the app's request without an error, so Android's own tag screen took the first taps. The app
   now asks again after a second and catches taps that would go to Android. Players who scan a sign-up
@@ -32,19 +38,21 @@ Points for the design:
   risking a failed login.
 - **P-256 instead of Ed25519** for signatures: every Android version supports it, at the same size.
 
-Not tested on a phone: other models, copied or forged tokens, walking away during a hand-in (these last two
+Not tested on a phone: the collector role (only in simulation), other models, copied or forged tokens, walking away during a hand-in (these last two
 only in simulation), a large hand-in, and two phones handing in at once.
 
 ## Demo steps
 
 1. Start the Master with the reader connected: `python3 prototype/demo/master_app.py`
-2. **Create keys** (once), then **Show setup QR** and scan it with the app.
+2. **Create keys** (once). Click **Add a hunter's phone** or **Add a collector's phone** and scan the QR with the
+   app. With Bluetooth on at both sides the phone joins by itself, and the QR closes. Each QR is for one phone.
 3. Put a card on the reader: **Onboard card**, then **Load token**.
 4. Hold the card against the phone. The app checks the card and the token, takes the token and
    empties the card.
 5. Tap the card again: the app says it is empty. Load a new token to repeat.
-6. Tap **Hand in tokens** in the app and click **Receive tokens** in the Master, with Bluetooth on at both
-   sides. The Master checks and counts the tokens, and the app removes them when it has the receipt.
+6. Tap **Hand in tokens** in the app and click **Receive tokens** in the Master. The Master checks the phone's
+   grant and the tokens, and the app removes them when it has the receipt. Tokens from a hunter count as
+   captured, those from a collector as delivered.
 7. **Restore card to factory** when you are done with a card. It can be onboarded again later.
 
 If the connection breaks, repeat the same step with the same card. Both sides continue where they
@@ -58,7 +66,9 @@ stopped, and a token is never issued or counted twice.
 | Card keys | On each card | Access to the card |
 | Team signing key (P-256) | Master only | Signing tokens |
 | Team public key | Setup QR | Verifying tokens in the app |
-| Hand-in key (P-256) | Private: Master. Public: setup QR | Encrypting hand-ins and receipts |
+| Hunters' team key (P-256) | Master only | Signing the grants of hunters |
+| Master key pair (P-256) | Private: Master. Public: setup QR | Encrypting messages and answers |
+| Phone key (P-256) | Phone only, in Android's key storage | Proving that a grant belongs to this phone |
 
 - The Master's secrets are in `prototype/keys/demo-master.json`, which git ignores. **Back it up while
   cards are onboarded:** without it they can't be changed or restored to factory settings.

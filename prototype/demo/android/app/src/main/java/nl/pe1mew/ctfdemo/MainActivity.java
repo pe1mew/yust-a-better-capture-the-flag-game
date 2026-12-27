@@ -28,12 +28,12 @@ import com.google.zxing.integration.android.IntentResult;
 import org.json.JSONObject;
 
 import java.io.IOException;
-import java.security.SecureRandom;
+import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/** One screen: scan the Master's setup QR, tap cards to take their token, and hand the tokens in. */
+/** One screen: scan the Master's setup QR, join, tap cards to take their token, and hand the tokens in. */
 public class MainActivity extends Activity implements NfcAdapter.ReaderCallback {
     private static final int GREEN = Color.rgb(27, 120, 55), RED = Color.rgb(180, 40, 30),
             ORANGE = Color.rgb(170, 95, 0), GREY = Color.rgb(80, 80, 80);
@@ -44,9 +44,11 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
     private volatile Capture capture;
     private volatile byte[] masterKey;
     private Button handInButton;
-    private HandInServer server;
+    private volatile MessageServer server;
+    private volatile byte[] invite;
+    private volatile int role;
     private static final int ASK_BLUETOOTH = 7;
-    private static final long HAND_IN_TIMEOUT_MS = 120_000;
+    private static final long TIMEOUT_MS = 120_000;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -83,9 +85,9 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
         handInButton = new Button(this);
         handInButton.setOnClickListener(v -> {
             if (server == null) {
-                startHandIn();
+                talkToMaster();
             } else {
-                stopHandIn();
+                stopTalking();
                 showReady();
             }
         });
@@ -123,8 +125,10 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
             show(ORANGE, "NFC is off", "Switch on NFC in the phone's settings.");
         } else if (capture == null) {
             show(GREY, "Not set up", "Scan the setup QR shown by the Master.");
+        } else if (grant() == null) {
+            show(ORANGE, "Not joined yet", "Stay close to the Master and press \"Join the game\".");
         } else {
-            show(GREY, "Tap a card", "Hold the card against the back of the phone.");
+            show(GREY, "Tap a card", roleName() + ": hold a card against the back of the phone.");
         }
     }
 
@@ -136,51 +140,58 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
             count.setText("Tokens collected: " + saved.getInt("count", 0)
                     + "\nStill to hand in: " + tokensToHandIn().size()
                     + "\nHanded in: " + saved.getInt("handed", 0));
-            handInButton.setText(server == null ? "Hand in tokens" : "Stop handing in");
+            handInButton.setText(server != null ? "Stop"
+                    : masterKey != null && grant() == null ? "Join the game" : "Hand in tokens");
         });
     }
 
     /** Use a setup QR. Changes nothing if it is not valid. */
     private void apply(String text) throws Exception {
         JSONObject setup = new JSONObject(text);
-        if (setup.getInt("ctfdemo") != 2) {
+        if (setup.getInt("ctfdemo") != 3) {
             throw new IllegalArgumentException("unknown setup version");
         }
-        byte[] key = Ntag424.hex(setup.getString("hik"));
+        int newRole = setup.getInt("role");
+        byte[] key = Ntag424.hex(setup.getString("mk")), code = Ntag424.hex(setup.getString("inv"));
         Capture.decodeKey(key);
+        if ((newRole != Exchange.HUNTER && newRole != Exchange.COLLECTOR) || code.length != 16) {
+            throw new IllegalArgumentException("unknown role or invite");
+        }
         capture = new Capture(Ntag424.hex(setup.getString("cmk")), Ntag424.hex(setup.getString("pub")),
                 setup.getInt("team"));
         masterKey = key;
+        invite = code;
+        role = newRole;
+    }
+
+    private String roleName() {
+        return role == Exchange.HUNTER ? "Hunter" : "Collector";
+    }
+
+    private byte[] grant() {
+        String text = saved.getString("grant", null);
+        return text == null ? null : Ntag424.hex(text);
     }
 
     private List<byte[]> tokensToHandIn() {
         List<byte[]> tokens = new ArrayList<>();
         for (Map.Entry<String, ?> entry : saved.getAll().entrySet()) {
-            if (entry.getKey().startsWith("token-") && tokens.size() < HandIn.MAX_TOKENS) {
+            if (entry.getKey().startsWith("token-") && tokens.size() < Exchange.MAX_TOKENS) {
                 tokens.add(Ntag424.hex((String) entry.getValue()));
             }
         }
         return tokens;
     }
 
-    private byte[] phoneId() {
-        String id = saved.getString("phone", null);
-        if (id == null) {
-            byte[] random = new byte[8];
-            new SecureRandom().nextBytes(random);
-            id = Ntag424.hex(random);
-            saved.edit().putString("phone", id).commit();
-        }
-        return Ntag424.hex(id);
-    }
-
-    private void startHandIn() {
-        List<byte[]> tokens = tokensToHandIn();
+    /** Join the game if this phone has no grant yet, and otherwise hand in the tokens. */
+    private void talkToMaster() {
         if (masterKey == null) {
             show(ORANGE, "Not set up", "Scan the setup QR shown by the Master first.");
             return;
         }
-        if (tokens.isEmpty()) {
+        List<byte[]> tokens = tokensToHandIn();
+        byte[] grant = grant();
+        if (grant != null && tokens.isEmpty()) {
             show(GREY, "Nothing to hand in", "Tap a card with a token first.");
             return;
         }
@@ -196,27 +207,33 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
             show(ORANGE, "Bluetooth is off", "Switch on Bluetooth and try again.");
             return;
         }
+        stopTalking();
         try {
-            HandIn handIn = new HandIn(masterKey, phoneId(), tokens);
-            HandInServer started = new HandInServer(handIn, new HandInListener());
+            Identity phone = new KeystoreIdentity();
+            byte[] content = grant == null ? Exchange.joinRequest(invite, phone.publicKey())
+                    : Exchange.handIn(grant, tokens);
+            MessageServer started = new MessageServer(new Exchange(masterKey, content, phone),
+                    grant == null ? new JoinListener(phone.publicKey()) : new HandInListener(tokens));
             server = started;
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            show(ORANGE, "Handing in\u2026", "Click \"Receive tokens\" on the Master and stay close to it.");
+            show(ORANGE, grant == null ? "Joining\u2026" : "Handing in\u2026", grant == null
+                    ? "Stay close to the Master and leave the QR on its screen."
+                    : "Click \"Receive tokens\" on the Master and stay close to it.");
             started.start(this);
-            status.postDelayed(handInTimeout, HAND_IN_TIMEOUT_MS);
+            status.postDelayed(timeout, TIMEOUT_MS);
         } catch (Exception e) {
-            stopHandIn();
+            stopTalking();
             show(RED, "Error", String.valueOf(e.getMessage()));
         }
     }
 
-    private final Runnable handInTimeout = () -> {
-        stopHandIn();
-        show(ORANGE, "Not handed in", "The Master did not answer. Your tokens are still on this phone.");
+    private final Runnable timeout = () -> {
+        stopTalking();
+        show(ORANGE, "No answer", "The Master did not answer. Nothing is lost, so try again.");
     };
 
-    private void stopHandIn() {
-        status.removeCallbacks(handInTimeout);
+    private void stopTalking() {
+        status.removeCallbacks(timeout);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (server != null) {
             server.stop();
@@ -224,21 +241,69 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
         }
     }
 
-    private final class HandInListener implements HandInServer.Listener {
+    private abstract class TalkListener implements MessageServer.Listener {
         @Override
         public void connected() {
-            show(ORANGE, "Handing in\u2026", "Connected to the Master.");
+            show(ORANGE, "Connected\u2026", "Stay close to the Master.");
+        }
+
+        /** A little later, so that the Master still gets our reply before Bluetooth closes. */
+        void finish(int color, String title, String text) {
+            runOnUiThread(() -> status.postDelayed(() -> {
+                stopTalking();
+                show(color, title, text);
+            }, 500));
         }
 
         @Override
-        public void finished(Map<String, Integer> results) {
+        public void failed(String reason) {
+            runOnUiThread(() -> {
+                stopTalking();
+                show(RED, "Bluetooth problem", reason + "\nNothing is lost, so try again.");
+            });
+        }
+    }
+
+    private final class JoinListener extends TalkListener {
+        private final byte[] phoneKey;
+
+        JoinListener(byte[] phoneKey) {
+            this.phoneKey = phoneKey;
+        }
+
+        @Override
+        public void finished(byte[] answer) throws GeneralSecurityException {
+            byte[] grant = Exchange.readGrant(answer, phoneKey, role);
+            if (grant == null) {
+                finish(RED, "Not accepted", "This QR was already used, or a newer one has replaced it. "
+                        + "Ask for a new QR.");
+                return;
+            }
+            if (!saved.edit().putString("grant", Ntag424.hex(grant)).commit()) {
+                throw new IllegalStateException("could not save the grant");  // the Master will retry
+            }
+            finish(GREEN, "You are a " + roleName().toLowerCase(java.util.Locale.ROOT),
+                    "Hold a card against the back of the phone to take its token.");
+        }
+    }
+
+    private final class HandInListener extends TalkListener {
+        private final List<byte[]> tokens;
+
+        HandInListener(List<byte[]> tokens) {
+            this.tokens = tokens;
+        }
+
+        @Override
+        public void finished(byte[] answer) throws GeneralSecurityException {
+            Map<String, Integer> results = Exchange.readReceipt(answer, tokens);
             int counted = 0, already = 0, refused = 0;
             SharedPreferences.Editor edit = saved.edit();
             for (Map.Entry<String, Integer> result : results.entrySet()) {
                 edit.remove("token-" + result.getKey());
                 switch (result.getValue()) {
-                    case HandIn.COUNTED: counted++; break;
-                    case HandIn.ALREADY_COUNTED: already++; break;
+                    case Exchange.COUNTED: counted++; break;
+                    case Exchange.ALREADY_COUNTED: already++; break;
                     default: refused++;
                 }
             }
@@ -246,23 +311,10 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
             if (!edit.commit()) {
                 throw new IllegalStateException("could not save the receipt");  // the Master will retry
             }
-            String text = counted + " counted by the Master"
-                    + (already > 0 ? "\n" + already + " already handed in by another phone" : "")
-                    + (refused > 0 ? "\n" + refused + " refused as not valid" : "");
-            boolean problems = already + refused > 0;
-            // A little later, so that the Master still gets our answer before Bluetooth closes.
-            runOnUiThread(() -> status.postDelayed(() -> {
-                stopHandIn();
-                show(problems ? ORANGE : GREEN, "Tokens handed in", text);
-            }, 500));
-        }
-
-        @Override
-        public void failed(String reason) {
-            runOnUiThread(() -> {
-                stopHandIn();
-                show(RED, "Not handed in", reason + "\nYour tokens are still on this phone.");
-            });
+            finish(already + refused > 0 ? ORANGE : GREEN, "Tokens handed in",
+                    counted + " counted by the Master"
+                            + (already > 0 ? "\n" + already + " already counted earlier" : "")
+                            + (refused > 0 ? "\n" + refused + " refused" : ""));
         }
     }
 
@@ -273,16 +325,16 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
         }
         for (int result : results) {
             if (result != PackageManager.PERMISSION_GRANTED) {
-                show(ORANGE, "No permission", "Handing in needs the permission for nearby devices.");
+                show(ORANGE, "No permission", "Talking to the Master needs the permission for nearby devices.");
                 return;
             }
         }
-        startHandIn();
+        talkToMaster();
     }
 
     @Override
     protected void onDestroy() {
-        stopHandIn();
+        stopTalking();
         super.onDestroy();
     }
 
@@ -304,8 +356,9 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
             if (!master.equals(saved.getString("master", master))) {
                 edit.clear();  // another Master numbers its tokens from 1 again
             }
-            edit.putString("setup", text).putString("master", master).commit();
-            showReady();
+            // The old grant may be for another role. Tokens that were not handed in yet are kept.
+            edit.putString("setup", text).putString("master", master).remove("grant").commit();
+            talkToMaster();
         } catch (Exception e) {
             show(RED, "Wrong QR", "This is not a setup QR from the demo Master.");
         }
@@ -356,7 +409,10 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
     @Override
     public void onTagDiscovered(Tag tag) {
         Capture current = capture;
-        if (current == null) {
+        if (server != null) {
+            return;  // busy with the Master; the card stays as it is
+        }
+        if (current == null || grant() == null) {
             showReady();
             return;
         }

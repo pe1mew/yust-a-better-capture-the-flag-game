@@ -7,15 +7,17 @@ import java.util.Map;
 import java.util.Set;
 
 import nl.pe1mew.ctfdemo.Capture;
-import nl.pe1mew.ctfdemo.HandIn;
+import nl.pe1mew.ctfdemo.Exchange;
+import nl.pe1mew.ctfdemo.Identity;
 import nl.pe1mew.ctfdemo.Ntag424;
 
 /**
  * Runs the app's real card code on a PC. test_demo.py plays the card over a pipe.
  * In:  "tap masterKey publicKey team uid". Out: "apdu ..." (answered with hex or "cut"), "ok ...",
  * "refused ...", "again ..." or "error ...".
- * For the hand-in: "handin masterKey phoneId [private public]" prepares a message, "connect" starts a
- * connection, "chunk n" returns a part, and "receipt hex" delivers one: "more", "done ..." or "bad ...".
+ * For the Master: "newphone" makes a new key, "join masterKey invite role" and "handin masterKey" prepare
+ * a message, "connect" starts a connection, "chunk n" returns a part, and "answer hex" delivers one:
+ * "more", "done ..." or "bad ...". "key", "grant [hex]" and "count" show or set what the phone has.
  */
 public class PhoneRunner {
     static class MemoryStore implements Capture.Store {
@@ -33,6 +35,27 @@ public class PhoneRunner {
         }
     }
 
+    static class MemoryIdentity implements Identity {
+        private final java.security.KeyPair pair;
+
+        MemoryIdentity() throws java.security.GeneralSecurityException {
+            java.security.KeyPairGenerator generator = java.security.KeyPairGenerator.getInstance("EC");
+            generator.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"));
+            pair = generator.generateKeyPair();
+        }
+
+        public byte[] publicKey() {
+            return Exchange.encode((java.security.interfaces.ECPublicKey) pair.getPublic());
+        }
+
+        public byte[] sign(byte[] data) throws java.security.GeneralSecurityException {
+            java.security.Signature signature = java.security.Signature.getInstance("SHA256withECDSA");
+            signature.initSign(pair.getPrivate());
+            signature.update(data);
+            return Exchange.rawSignature(signature.sign());
+        }
+    }
+
     private static java.security.KeyPair keys(String secret, String point) throws Exception {
         java.security.AlgorithmParameters curve = java.security.AlgorithmParameters.getInstance("EC");
         curve.init(new java.security.spec.ECGenParameterSpec("secp256r1"));
@@ -47,41 +70,75 @@ public class PhoneRunner {
     public static void main(String[] args) throws Exception {
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
         MemoryStore store = new MemoryStore();
-        HandIn handIn = null;
-        HandIn.Receipt receipt = null;
+        MemoryIdentity phone = new MemoryIdentity();
+        byte[] grant = null, content = null;
+        int role = 0;
+        java.util.List<byte[]> tokens = null;
+        Exchange exchange = null;
+        Exchange.Answer answer = null;
         String line;
         while ((line = in.readLine()) != null) {
             String[] p = line.split(" ");
             if (p[0].equals("newphone")) {
                 store = new MemoryStore();
+                phone = new MemoryIdentity();
+                grant = null;
                 continue;
             }
             switch (p[0]) {
                 case "token":
                     store.toHandIn.put(Capture.serial(Ntag424.hex(p[1])), Ntag424.hex(p[1]));
                     continue;
+                case "join":
+                    role = Integer.parseInt(p[3]);
+                    content = Exchange.joinRequest(Ntag424.hex(p[2]), phone.publicKey());
+                    exchange = new Exchange(Ntag424.hex(p[1]), content, phone);
+                    continue;
                 case "handin":
-                    java.util.List<byte[]> tokens = new java.util.ArrayList<>(store.toHandIn.values());
-                    handIn = p.length > 3
-                            ? new HandIn(Ntag424.hex(p[1]), Ntag424.hex(p[2]), tokens, keys(p[3], p[4]))
-                            : new HandIn(Ntag424.hex(p[1]), Ntag424.hex(p[2]), tokens);
+                    tokens = new java.util.ArrayList<>(store.toHandIn.values());
+                    content = Exchange.handIn(grant, tokens);
+                    exchange = new Exchange(Ntag424.hex(p[1]), content, phone);
+                    continue;
+                case "fixed":  // masterKey content signature secret point: rebuild a worked example
+                    exchange = new Exchange(Ntag424.hex(p[1]), Ntag424.hex(p[2]), new Identity() {
+                        public byte[] publicKey() { return null; }
+                        public byte[] sign(byte[] data) { return Ntag424.hex(p[3]); }
+                    }, keys(p[4], p[5]));
+                    continue;
+                case "content":
+                    System.out.println("=" + Ntag424.hex(content));
+                    continue;
+                case "key":
+                    System.out.println(Ntag424.hex(phone.publicKey()));
+                    continue;
+                case "grant":
+                    if (p.length > 1) {
+                        grant = Ntag424.hex(p[1]);
+                    }
+                    System.out.println(grant == null ? "none" : Ntag424.hex(grant));
                     continue;
                 case "count":
                     System.out.println(store.toHandIn.size());
                     continue;
                 case "connect":
-                    receipt = handIn.new Receipt();
+                    answer = exchange.new Answer();
                     continue;
                 case "chunk":
-                    System.out.println("=" + Ntag424.hex(handIn.chunk(Integer.parseInt(p[1]))));
+                    System.out.println("=" + Ntag424.hex(exchange.chunk(Integer.parseInt(p[1]))));
                     continue;
-                case "receipt":
+                case "answer":
                     try {
-                        Map<String, Integer> results = receipt.add(Ntag424.hex(p[1]));
-                        if (results != null) {
+                        byte[] plain = answer.add(Ntag424.hex(p[1]));
+                        if (plain == null) {
+                            System.out.println("more");
+                        } else if (plain[0] == 3) {
+                            grant = Exchange.readGrant(plain, phone.publicKey(), role);
+                            System.out.println(grant == null ? "done refused" : "done joined");
+                        } else {
+                            Map<String, Integer> results = Exchange.readReceipt(plain, tokens);
                             store.toHandIn.keySet().removeAll(results.keySet());
+                            System.out.println("done " + results);
                         }
-                        System.out.println(results == null ? "more" : "done " + results + " left " + store.toHandIn.size());
                     } catch (java.security.GeneralSecurityException e) {
                         System.out.println("bad " + e.getMessage());
                     }

@@ -91,7 +91,7 @@ all 200 runs could be recovered. The real card was not pulled away during a key 
 
 - Pulling the card away during a key change.
 - Android phones other than the one used in the demo.
-- Signed grants in the sign-up QR.
+- Grants issued by a team leader's phone; in the demo the Master issues them.
 
 ## Running the tests
 
