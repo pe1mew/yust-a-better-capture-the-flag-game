@@ -6,6 +6,9 @@ cards, tested on Linux on 27 December 2026.
 The tests are based on the design notes as they were on that date (`design/game1.md`, v3). The
 [design points](#design-points) below are input for the design, not decisions.
 
+The [end-to-end demo](demo/README.md) builds on these tests: a Linux Master with a window and an Android
+app that takes tokens off cards.
+
 ## Results
 
 | Test | Script | Result |
@@ -17,13 +20,18 @@ The tests are based on the design notes as they were on that date (`design/game1
 | Pull the card away during a write | `05_pull_away.py` | No damaged contents in 20 pulls |
 | Replace and restore the factory keys | `06_replace_keys.py` | Passed for key 3 (token file) and key 0 (main key), on card 1 |
 
+### Cards
+
+Ten NTAG424 DNA cards were checked: all have a valid NXP originality signature. Six MIFARE Classic 1K
+cards are not suitable, because their security is broken; they are useful as wrong cards in tests.
+
 ### Token size and speed
 
 - The test token is 89 bytes: 25 bytes of fields (including 8 for a GPS position) and a 64-byte
   Ed25519 signature. With a length byte it uses 90 of the 128 bytes in file 3.
 - Issue (log in, read, write): 75 ms. Capture (log in, read, verify, empty, confirm empty): 96 ms.
 - These are single measurements with the card lying still, without the time to detect the card.
-  Phones have not been measured.
+  For a phone, see the [demo](demo/README.md).
 
 ### Copy test
 
@@ -82,9 +90,8 @@ all 200 runs could be recovered. The real card was not pulled away during a key 
 ## Not tested
 
 - Pulling the card away during a key change.
-- Android phones: NTAG424 access, speed and behaviour when the card moves.
-- BLE hand-in and QR sign-up.
-- Whether the cards are genuine NXP chips (the originality signature can be checked).
+- Android phones other than the one used in the demo.
+- BLE hand-in and signed grants in the sign-up QR.
 
 ## Running the tests
 
@@ -113,4 +120,6 @@ python3 prototype/01_inspect.py
 - `reader_sound.py off` switches off the reader's beeps. The driver blocks this by default: set
   `ifdDriverOptions` to `0x0001` in `/etc/libccid_Info.plist` and restart `pcscd` first. The reader
   remembers the setting, so the driver option can be set back to `0x0000` afterwards.
+- `card_inventory.py A1 A2 ...` lists labelled cards without changing them, and checks NXP's originality
+  signature on NTAG424 DNA cards. The list goes in `inventory/`, which git ignores.
 - `ntag424.py` holds the shared card code: login and encrypted read and write.

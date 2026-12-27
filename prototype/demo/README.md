@@ -1,0 +1,76 @@
+# End-to-end demo
+
+The Linux Master creates the keys, onboards NTAG424 DNA cards and loads a signed token. An Android app
+takes the token off the card and verifies it, without a network.
+
+This tests the technique; it doesn't decide the design. See the [prototype README](../README.md) for
+the earlier card tests.
+
+## Results
+
+Run on 27 December 2026 with an ACR1252U, one NTAG424 DNA card and a Samsung Galaxy S23 (Android 17):
+
+- Onboarding, loading tokens and restoring to factory settings work on a real card.
+- The phone captured and verified tokens without using a network. From detecting the card to finishing
+  took about 0.2 s (two captures: 0.25 s and 0.19 s, read from the phone's log).
+- An emptied card was refused on the next tap.
+
+Points for the design:
+
+- **NFC can be off right after scanning a QR.** The phone blocked NFC briefly when the camera closed and
+  ignored the app's request without an error, so Android's own tag screen took the first taps. The app
+  now asks again after a second and catches taps that would go to Android. Players who scan a sign-up
+  QR and tap a card straight after would run into the same thing.
+- **All five card keys need replacing** (see Keys below), not only the main key and the write key.
+- **Key versions can be read without a login**, so an app can see whether a card is prepared without
+  risking a failed login.
+- **P-256 instead of Ed25519** for signatures: every Android version supports it, at the same size.
+
+Not tested on a phone: other models, cards pulled away on purpose, and copied or forged tokens (these are
+covered by the simulated tests only).
+
+## Demo steps
+
+1. Start the Master with the reader connected: `python3 prototype/demo/master_app.py`
+2. **Create keys** (once), then **Show setup QR** and scan it with the app.
+3. Put a card on the reader: **Onboard card**, then **Load token**.
+4. Hold the card against the phone. The app checks the card and the token, takes the token and
+   empties the card.
+5. Tap the card again: the app says it is empty. Load a new token to repeat.
+6. **Restore card to factory** when you are done with a card. It can be onboarded again later.
+
+If the connection breaks, repeat the same step with the same card. Both sides continue where they
+stopped, and a token is never issued or counted twice.
+
+## Keys
+
+| Key | Where | Used for |
+|---|---|---|
+| Card master key | Master and app | Deriving five keys per card from its UID |
+| Card keys | On each card | Access to the card |
+| Team signing key (P-256) | Master only | Signing tokens |
+| Team public key | Setup QR | Verifying tokens in the app |
+
+- The Master's secrets are in `prototype/keys/demo-master.json`, which git ignores. **Back it up while
+  cards are onboarded:** without it they can't be changed or restored to factory settings.
+- The setup QR contains the card master key. Anyone who photographs it can open, empty and rewrite the
+  cards, but can't sign new tokens.
+- Onboarding replaces all five card keys. Key 2 can also read the token file, so replacing only
+  keys 0 and 3 would leave tokens readable with the factory key.
+
+## Setup
+
+Linux Master: `sudo apt install python3-segno` on top of the packages in the prototype README.
+
+Android app: needs a JDK (17 or newer) and the Android SDK (platform 36). In `prototype/demo/android`,
+with `JAVA_HOME` and `ANDROID_HOME` set and the phone connected with USB debugging on:
+
+```bash
+./gradlew installDebug
+```
+
+## Tests
+
+`tests/test_demo.py [path to a JDK]` runs without a reader, card or phone. It lets the Master's code and
+the app's card code work on the same simulated card, cuts the connection before and after every
+command, and tries changed, copied and repeated tokens.
