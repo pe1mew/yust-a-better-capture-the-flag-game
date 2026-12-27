@@ -7,7 +7,7 @@ The tests are based on the design notes as they were on that date (`design/game1
 [design points](#design-points) below are input for the design, not decisions.
 
 The [end-to-end demo](demo/README.md) builds on these tests: a Linux Master with a window and an Android
-app that takes tokens off cards.
+app that takes tokens off cards and hands them in over Bluetooth.
 
 ## Results
 
@@ -91,7 +91,7 @@ all 200 runs could be recovered. The real card was not pulled away during a key 
 
 - Pulling the card away during a key change.
 - Android phones other than the one used in the demo.
-- BLE hand-in and signed grants in the sign-up QR.
+- Signed grants in the sign-up QR.
 
 ## Running the tests
 

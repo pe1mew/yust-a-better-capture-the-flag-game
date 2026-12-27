@@ -1,7 +1,8 @@
 # End-to-end demo
 
 The Linux Master creates the keys, onboards NTAG424 DNA cards and loads a signed token. An Android app
-takes the token off the card and verifies it, without a network.
+takes the token off the card, verifies it, and hands it in to the Master over Bluetooth. No network is
+needed. [PROTOCOL.md](PROTOCOL.md) describes the formats, for building an app on another platform.
 
 This tests the technique; it doesn't decide the design. See the [prototype README](../README.md) for
 the earlier card tests.
@@ -14,6 +15,8 @@ Run on 27 December 2026 with an ACR1252U, one NTAG424 DNA card and a Samsung Gal
 - The phone captured and verified tokens without using a network. From detecting the card to finishing
   took about 0.2 s (two captures: 0.25 s and 0.19 s, read from the phone's log).
 - An emptied card was refused on the next tap.
+- The phone handed in two tokens from two cards over Bluetooth. The Master counted both and the phone
+  got its receipt, about 3.5 s after pressing the button.
 
 Points for the design:
 
@@ -21,13 +24,16 @@ Points for the design:
   ignored the app's request without an error, so Android's own tag screen took the first taps. The app
   now asks again after a second and catches taps that would go to Android. Players who scan a sign-up
   QR and tap a card straight after would run into the same thing.
+- **Tell the player when the card is done.** Android beeps when it notices a card, before anything is read.
+  In one series, 5 of 6 taps lost contact partway. The app now switches that beep off, and vibrates when
+  it has finished with the card.
 - **All five card keys need replacing** (see Keys below), not only the main key and the write key.
 - **Key versions can be read without a login**, so an app can see whether a card is prepared without
   risking a failed login.
 - **P-256 instead of Ed25519** for signatures: every Android version supports it, at the same size.
 
-Not tested on a phone: other models, cards pulled away on purpose, and copied or forged tokens (these are
-covered by the simulated tests only).
+Not tested on a phone: other models, copied or forged tokens, walking away during a hand-in (these last two
+only in simulation), a large hand-in, and two phones handing in at once.
 
 ## Demo steps
 
@@ -37,7 +43,9 @@ covered by the simulated tests only).
 4. Hold the card against the phone. The app checks the card and the token, takes the token and
    empties the card.
 5. Tap the card again: the app says it is empty. Load a new token to repeat.
-6. **Restore card to factory** when you are done with a card. It can be onboarded again later.
+6. Tap **Hand in tokens** in the app and click **Receive tokens** in the Master, with Bluetooth on at both
+   sides. The Master checks and counts the tokens, and the app removes them when it has the receipt.
+7. **Restore card to factory** when you are done with a card. It can be onboarded again later.
 
 If the connection breaks, repeat the same step with the same card. Both sides continue where they
 stopped, and a token is never issued or counted twice.
@@ -50,6 +58,7 @@ stopped, and a token is never issued or counted twice.
 | Card keys | On each card | Access to the card |
 | Team signing key (P-256) | Master only | Signing tokens |
 | Team public key | Setup QR | Verifying tokens in the app |
+| Hand-in key (P-256) | Private: Master. Public: setup QR | Encrypting hand-ins and receipts |
 
 - The Master's secrets are in `prototype/keys/demo-master.json`, which git ignores. **Back it up while
   cards are onboarded:** without it they can't be changed or restored to factory settings.
@@ -73,4 +82,5 @@ with `JAVA_HOME` and `ANDROID_HOME` set and the phone connected with USB debuggi
 
 `tests/test_demo.py [path to a JDK]` runs without a reader, card or phone. It lets the Master's code and
 the app's card code work on the same simulated card, cuts the connection before and after every
-command, and tries changed, copied and repeated tokens.
+command, and tries changed, copied and repeated tokens. It does the same for the hand-in, and checks both
+sides against the worked examples in `tests/examples.json`.

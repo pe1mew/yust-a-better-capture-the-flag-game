@@ -15,6 +15,7 @@ sys.path[:0] = [str(DEMO), str(DEMO / "tests")]
 
 from smartcard.Exceptions import SmartcardException  # noqa: E402
 
+import handin  # noqa: E402
 import master_core as core  # noqa: E402
 from sim_card import FACTORY_FILE, SimCard  # noqa: E402
 
@@ -32,8 +33,8 @@ def tap(chip):
 class Phone:
     def __init__(self, folder):
         tool = lambda name: str(JDK / "bin" / name) if JDK else name  # noqa: E731
-        sources = [*(DEMO / "android/app/src/main/java/nl/pe1mew/ctfdemo").glob("[NC]*.java"),
-                   DEMO / "tests/PhoneRunner.java"]
+        app = DEMO / "android/app/src/main/java/nl/pe1mew/ctfdemo"
+        sources = [app / "Ntag424.java", app / "Capture.java", app / "HandIn.java", DEMO / "tests/PhoneRunner.java"]
         subprocess.run([tool("javac"), "-d", folder, *map(str, sources)], check=True)
         self.process = subprocess.Popen([tool("java"), "-cp", folder, "PhoneRunner"], text=True,
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE)
@@ -44,6 +45,16 @@ class Phone:
 
     def reset(self):
         self._say("newphone")
+
+    def ask(self, text):
+        self._say(text)
+        return self.process.stdout.readline().strip()
+
+    def hand_in(self, master, phone_id="0102030405060708", keys="", **link):
+        """One hand-in over a simulated Bluetooth connection."""
+        self._say(f"handin {json.loads(master.setup_text())['hik']} {phone_id} {keys}".strip())
+        self._say("connect")
+        return handin.receive(master, SimLink(self, **link))
 
     def tap(self, setup_text, chip):
         setup = json.loads(setup_text)
@@ -56,6 +67,31 @@ class Phone:
             except SmartcardException:
                 self._say("cut")
         return line
+
+
+class SimLink:
+    """Bluetooth connection that can break before or after any request."""
+
+    def __init__(self, phone, cut=None, after=False, receipt_size=20):
+        self.phone, self.cut, self.after, self.receipt_size = phone, cut, after, receipt_size
+        self.count, self.answer = 0, ""
+
+    def _request(self, text):
+        self.count += 1
+        if self.count == self.cut and not self.after:
+            raise ConnectionError
+        answer = self.phone.ask(text)
+        if self.count == self.cut:
+            raise ConnectionError
+        return answer
+
+    def read_chunk(self, number):
+        return bytes.fromhex(self._request(f"chunk {number}")[1:])
+
+    def write_receipt(self, data):
+        self.answer = self._request(f"receipt {data.hex()}")
+        if self.answer.startswith("bad"):
+            raise handin.HandInError(self.answer)
 
 
 def expect(label, ok, detail=""):
@@ -82,6 +118,89 @@ def interrupted(chip, action, cut, after):
         return True
     finally:
         chip.cut = None
+
+
+def test_hand_in(new_master, phone):
+    def tokens(master, count):
+        phone.reset()
+        for _ in range(count):
+            master.state["counter"] += 1
+            phone._say("token " + master._sign_token(bytes(7), master.state["counter"]).hex())
+
+    master = new_master("handin")
+    tokens(master, 12)
+    results = phone.hand_in(master)
+    expect("12 tokens handed in and counted", [r[2] for r in results] == [handin.COUNTED] * 12
+           and len(master.received()) == 12)
+    stored = [bytes.fromhex(t["token"]) for t in master.received().values()]
+    phone.reset()
+    phone._say(f"token {stored[0].hex()}")
+    expect("same token from another phone is not counted again",
+           phone.hand_in(master, "0909090909090909")[0][2] == handin.ALREADY_COUNTED and len(master.received()) == 12)
+    forged = bytearray(stored[1])
+    forged[5] = 200
+    phone.reset()
+    phone._say(f"token {forged.hex()}")
+    expect("forged token refused", phone.hand_in(master)[0][2] == handin.REFUSED and len(master.received()) == 12)
+
+    tokens(master, 1)
+    stranger = new_master("stranger")
+    phone._say(f"handin {json.loads(master.setup_text())['hik']} 0102030405060708")
+    phone._say("connect")
+    expect("another Master can't read the hand-in", "decrypted" in refuses_hand_in(stranger, SimLink(phone)))
+    expect("a made-up receipt is refused", phone.ask("receipt 00000001" + "00" * 40).startswith("bad"))
+
+    runs = 0
+    for after in (False, True):
+        for cut in range(1, 100):
+            tokens(master, 12)
+            before = len(master.received())
+            try:
+                phone.hand_in(master, cut=cut, after=after)
+                break
+            except ConnectionError:
+                runs += 1
+            if phone.ask("count") == "0":  # the phone has the receipt; only the Master missed that
+                if len(master.received()) != before + 12:
+                    expect(f"hand-in cut at {cut}, after={after}", False, "phone dropped uncounted tokens")
+                continue
+            results = phone.hand_in(master)
+            if [r[2] for r in results] != [handin.COUNTED] * 12 or len(master.received()) != before + 12:
+                expect(f"hand-in cut at {cut}, after={after}", False, str(results))
+    expect(f"hand-in recovers from {runs} interruptions and counts every token once", runs > 10)
+
+
+def refuses_hand_in(master, link):
+    try:
+        handin.receive(master, link)
+    except handin.HandInError as exc:
+        return str(exc)
+    return ""
+
+
+def test_examples(phone, folder):
+    """The worked examples in examples.json must match both the Master's and the app's code."""
+    examples = json.loads((DEMO / "tests/examples.json").read_text())
+    path = Path(folder) / "examples" / "keys.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(examples["master"]))
+    master = core.Master(path, say=lambda text: None)
+    token = bytes.fromhex(examples["token"])
+    ok = (master.setup_text() == examples["setup_qr"]
+          and all(master.card_key(token[10:17], n).hex() == k for n, k in enumerate(examples["card_keys"]))
+          and master._token_valid(token))
+    phone.reset()
+    phone._say(f"token {token.hex()}")
+    keys = examples["hand_in"]["phone_private_key"] + " " + examples["hand_in"]["phone_public_key"]
+    phone._say(f"handin {json.loads(master.setup_text())['hik']} {examples['hand_in']['phone_id']} {keys}")
+    phone._say("connect")
+    ok = ok and phone.ask("chunk 0")[1:] == examples["hand_in"]["message"]
+    link = SimLink(phone, receipt_size=500)
+    sent = []
+    write, link.write_receipt = link.write_receipt, lambda data: (sent.append(data), write(data))
+    handin.receive(master, link)
+    expect("worked examples match both sides", ok and sent[0].hex() == examples["hand_in"]["receipt"]
+           and link.answer.startswith("done"))
 
 
 def main(folder):
@@ -180,6 +299,9 @@ def main(folder):
                 expect(f"phone cut at {cut}, after={after}", False, f"{first} / {second}")
             master.state["cards"].clear()
     expect(f"phone recovers from {runs} interruptions and counts the token once", runs > 10)
+
+    test_hand_in(new_master, phone)
+    test_examples(phone, folder)
     print("ALL PASSED")
 
 

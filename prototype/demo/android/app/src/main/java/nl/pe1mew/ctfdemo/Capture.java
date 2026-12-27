@@ -21,8 +21,8 @@ public final class Capture {
         byte[] pending(String uid);
         void setPending(String uid, byte[] token);
         boolean isCollected(String serial);
-        /** Records the token and drops the pending entry in one step. */
-        void collect(String serial, String uid);
+        /** Keeps the token for the hand-in and drops the pending entry, in one step. */
+        void collect(String serial, String uid, byte[] token);
     }
 
     public interface Steps {
@@ -31,8 +31,16 @@ public final class Capture {
 
     /** The token or card was refused; the message is meant for the player. */
     public static final class Refused extends Exception {
+        /** Not a problem: the card just has no token on it. */
+        public final boolean emptyCard;
+
         Refused(String message) {
+            this(message, false);
+        }
+
+        Refused(String message, boolean emptyCard) {
             super(message);
+            this.emptyCard = emptyCard;
         }
     }
 
@@ -77,11 +85,11 @@ public final class Capture {
         byte[] pending = store.pending(uidText);
         if (contents[0] == 0) {
             if (pending == null) {
-                throw new Refused("This card is empty");
+                throw new Refused("This card is empty", true);
             }
             // An earlier tap emptied the card, but the connection broke before we heard so.
             steps.step("Card was already emptied by the previous tap");
-            store.collect(serial(pending), uidText);
+            store.collect(serial(pending), uidText, pending);
             return describe(pending);
         }
         int length = contents[0] & 0xFF;
@@ -101,7 +109,7 @@ public final class Capture {
             throw new IOException("the card is not empty yet");
         }
         steps.step("Card is empty");
-        store.collect(serial(token), uidText);
+        store.collect(serial(token), uidText, token);
         return describe(token);
     }
 
@@ -126,7 +134,7 @@ public final class Capture {
         }
     }
 
-    static String serial(byte[] token) {
+    public static String serial(byte[] token) {
         return (token[1] & 0xFF) + "-" + (ByteBuffer.wrap(token).getInt(2) & 0xFFFFFFFFL);
     }
 
@@ -145,7 +153,7 @@ public final class Capture {
                 new byte[]{2, (byte) s.length}, s);
     }
 
-    private static PublicKey decodeKey(byte[] point) throws GeneralSecurityException {
+    static PublicKey decodeKey(byte[] point) throws GeneralSecurityException {
         if (point.length != 65 || point[0] != 4) {
             throw new GeneralSecurityException("team key has the wrong format");
         }

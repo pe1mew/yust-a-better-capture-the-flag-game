@@ -2,15 +2,21 @@ package nl.pe1mew.ctfdemo;
 
 import android.app.Activity;
 import android.app.PendingIntent;
+import android.bluetooth.BluetoothManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.nfc.NfcAdapter;
 import android.nfc.Tag;
 import android.nfc.tech.IsoDep;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -22,8 +28,12 @@ import com.google.zxing.integration.android.IntentResult;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
-/** One screen: scan the Master's setup QR, then tap cards to take their token. */
+/** One screen: scan the Master's setup QR, tap cards to take their token, and hand the tokens in. */
 public class MainActivity extends Activity implements NfcAdapter.ReaderCallback {
     private static final int GREEN = Color.rgb(27, 120, 55), RED = Color.rgb(180, 40, 30),
             ORANGE = Color.rgb(170, 95, 0), GREY = Color.rgb(80, 80, 80);
@@ -32,6 +42,11 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
     private SharedPreferences saved;
     private NfcAdapter nfc;
     private volatile Capture capture;
+    private volatile byte[] masterKey;
+    private Button handInButton;
+    private HandInServer server;
+    private static final int ASK_BLUETOOTH = 7;
+    private static final long HAND_IN_TIMEOUT_MS = 120_000;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -65,7 +80,20 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
         page.addView(status);
         page.addView(details);
         page.addView(count);
-        page.addView(scan);
+        handInButton = new Button(this);
+        handInButton.setOnClickListener(v -> {
+            if (server == null) {
+                startHandIn();
+            } else {
+                stopHandIn();
+                showReady();
+            }
+        });
+        page.addView(handInButton);
+        LinearLayout.LayoutParams below = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        below.topMargin = space;  // keep the buttons apart, so that nobody presses the wrong one
+        page.addView(scan, below);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(page);
         // Recent Android versions draw apps behind the status bar unless they make room for it.
@@ -74,12 +102,13 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
                     insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
             return insets;
         });
+        scroll.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);  // dark icons on our light page
         setContentView(scroll);
 
         String setup = saved.getString("setup", null);
         if (setup != null) {
             try {
-                capture = parse(setup);
+                apply(setup);
             } catch (Exception e) {
                 saved.edit().remove("setup").commit();
             }
@@ -104,17 +133,157 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
             status.setBackgroundColor(color);
             status.setText(title);
             details.setText(text);
-            count.setText("Tokens collected: " + saved.getInt("count", 0));
+            count.setText("Tokens collected: " + saved.getInt("count", 0)
+                    + "\nStill to hand in: " + tokensToHandIn().size()
+                    + "\nHanded in: " + saved.getInt("handed", 0));
+            handInButton.setText(server == null ? "Hand in tokens" : "Stop handing in");
         });
     }
 
-    private static Capture parse(String text) throws Exception {
+    /** Use a setup QR. Changes nothing if it is not valid. */
+    private void apply(String text) throws Exception {
         JSONObject setup = new JSONObject(text);
-        if (setup.getInt("ctfdemo") != 1) {
+        if (setup.getInt("ctfdemo") != 2) {
             throw new IllegalArgumentException("unknown setup version");
         }
-        return new Capture(Ntag424.hex(setup.getString("cmk")), Ntag424.hex(setup.getString("pub")),
+        byte[] key = Ntag424.hex(setup.getString("hik"));
+        Capture.decodeKey(key);
+        capture = new Capture(Ntag424.hex(setup.getString("cmk")), Ntag424.hex(setup.getString("pub")),
                 setup.getInt("team"));
+        masterKey = key;
+    }
+
+    private List<byte[]> tokensToHandIn() {
+        List<byte[]> tokens = new ArrayList<>();
+        for (Map.Entry<String, ?> entry : saved.getAll().entrySet()) {
+            if (entry.getKey().startsWith("token-") && tokens.size() < HandIn.MAX_TOKENS) {
+                tokens.add(Ntag424.hex((String) entry.getValue()));
+            }
+        }
+        return tokens;
+    }
+
+    private byte[] phoneId() {
+        String id = saved.getString("phone", null);
+        if (id == null) {
+            byte[] random = new byte[8];
+            new SecureRandom().nextBytes(random);
+            id = Ntag424.hex(random);
+            saved.edit().putString("phone", id).commit();
+        }
+        return Ntag424.hex(id);
+    }
+
+    private void startHandIn() {
+        List<byte[]> tokens = tokensToHandIn();
+        if (masterKey == null) {
+            show(ORANGE, "Not set up", "Scan the setup QR shown by the Master first.");
+            return;
+        }
+        if (tokens.isEmpty()) {
+            show(GREY, "Nothing to hand in", "Tap a card with a token first.");
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 31 && (checkSelfPermission("android.permission.BLUETOOTH_ADVERTISE")
+                != PackageManager.PERMISSION_GRANTED || checkSelfPermission("android.permission.BLUETOOTH_CONNECT")
+                != PackageManager.PERMISSION_GRANTED)) {
+            requestPermissions(new String[]{"android.permission.BLUETOOTH_ADVERTISE",
+                    "android.permission.BLUETOOTH_CONNECT"}, ASK_BLUETOOTH);
+            return;
+        }
+        BluetoothManager bluetooth = getSystemService(BluetoothManager.class);
+        if (bluetooth == null || bluetooth.getAdapter() == null || !bluetooth.getAdapter().isEnabled()) {
+            show(ORANGE, "Bluetooth is off", "Switch on Bluetooth and try again.");
+            return;
+        }
+        try {
+            HandIn handIn = new HandIn(masterKey, phoneId(), tokens);
+            HandInServer started = new HandInServer(handIn, new HandInListener());
+            server = started;
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            show(ORANGE, "Handing in\u2026", "Click \"Receive tokens\" on the Master and stay close to it.");
+            started.start(this);
+            status.postDelayed(handInTimeout, HAND_IN_TIMEOUT_MS);
+        } catch (Exception e) {
+            stopHandIn();
+            show(RED, "Error", String.valueOf(e.getMessage()));
+        }
+    }
+
+    private final Runnable handInTimeout = () -> {
+        stopHandIn();
+        show(ORANGE, "Not handed in", "The Master did not answer. Your tokens are still on this phone.");
+    };
+
+    private void stopHandIn() {
+        status.removeCallbacks(handInTimeout);
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (server != null) {
+            server.stop();
+            server = null;
+        }
+    }
+
+    private final class HandInListener implements HandInServer.Listener {
+        @Override
+        public void connected() {
+            show(ORANGE, "Handing in\u2026", "Connected to the Master.");
+        }
+
+        @Override
+        public void finished(Map<String, Integer> results) {
+            int counted = 0, already = 0, refused = 0;
+            SharedPreferences.Editor edit = saved.edit();
+            for (Map.Entry<String, Integer> result : results.entrySet()) {
+                edit.remove("token-" + result.getKey());
+                switch (result.getValue()) {
+                    case HandIn.COUNTED: counted++; break;
+                    case HandIn.ALREADY_COUNTED: already++; break;
+                    default: refused++;
+                }
+            }
+            edit.putInt("handed", saved.getInt("handed", 0) + counted);
+            if (!edit.commit()) {
+                throw new IllegalStateException("could not save the receipt");  // the Master will retry
+            }
+            String text = counted + " counted by the Master"
+                    + (already > 0 ? "\n" + already + " already handed in by another phone" : "")
+                    + (refused > 0 ? "\n" + refused + " refused as not valid" : "");
+            boolean problems = already + refused > 0;
+            // A little later, so that the Master still gets our answer before Bluetooth closes.
+            runOnUiThread(() -> status.postDelayed(() -> {
+                stopHandIn();
+                show(problems ? ORANGE : GREEN, "Tokens handed in", text);
+            }, 500));
+        }
+
+        @Override
+        public void failed(String reason) {
+            runOnUiThread(() -> {
+                stopHandIn();
+                show(RED, "Not handed in", reason + "\nYour tokens are still on this phone.");
+            });
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        if (request != ASK_BLUETOOTH || results.length == 0) {
+            return;
+        }
+        for (int result : results) {
+            if (result != PackageManager.PERMISSION_GRANTED) {
+                show(ORANGE, "No permission", "Handing in needs the permission for nearby devices.");
+                return;
+            }
+        }
+        startHandIn();
+    }
+
+    @Override
+    protected void onDestroy() {
+        stopHandIn();
+        super.onDestroy();
     }
 
     @Override
@@ -129,12 +298,13 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
             return;  // cancelled
         }
         try {
-            Capture scanned = parse(text);
-            if (!text.equals(saved.getString("setup", null))) {
-                // Another Master numbers its tokens from 1 again, so start with a clean list.
-                saved.edit().clear().putString("setup", text).commit();
+            apply(text);
+            String master = new JSONObject(text).getString("pub");
+            SharedPreferences.Editor edit = saved.edit();
+            if (!master.equals(saved.getString("master", master))) {
+                edit.clear();  // another Master numbers its tokens from 1 again
             }
-            capture = scanned;
+            edit.putString("setup", text).putString("master", master).commit();
             showReady();
         } catch (Exception e) {
             show(RED, "Wrong QR", "This is not a setup QR from the demo Master.");
@@ -166,7 +336,10 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
 
     private void startReading() {
         nfc.enableReaderMode(this, this,
-                NfcAdapter.FLAG_READER_NFC_A | NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK, null);
+                NfcAdapter.FLAG_READER_NFC_A | NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK
+                        // Android's beep comes when a card is noticed, and players then take it away
+                        // too early. The app vibrates when it is done instead.
+                        | NfcAdapter.FLAG_READER_NO_PLATFORM_SOUNDS, null);
     }
 
     @Override
@@ -189,24 +362,41 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
         }
         IsoDep iso = IsoDep.get(tag);
         if (iso == null) {
+            vibrate(false);
             show(RED, "Wrong card", "This is not an NTAG424 game card.");
             return;
         }
+        show(ORANGE, "Reading\u2026", "Hold the card still until the phone vibrates.");
+        SavedStore store = new SavedStore();
         StringBuilder log = new StringBuilder();
         long start = System.nanoTime();
         try {
             iso.connect();
             iso.setTimeout(2000);
-            String token = current.run(iso::transceive, tag.getId(), new SavedStore(),
+            String token = current.run(iso::transceive, tag.getId(), store,
                     text -> log.append("✓ ").append(text).append('\n'));
             long ms = (System.nanoTime() - start) / 1_000_000;
+            vibrate(true);
             show(GREEN, "Token captured", log + "\n" + token + "\n\nTime: " + ms + " ms");
         } catch (Capture.Refused e) {
-            show(RED, "Refused", log + "\n" + e.getMessage());
+            vibrate(false);
+            if (e.emptyCard) {
+                show(GREY, "Empty card", "There is no token on this card.");
+            } else {
+                show(RED, "Refused", log + "\n" + e.getMessage());
+            }
         } catch (IOException | SecurityException e) {
             // Android throws a SecurityException when the card was swapped or tapped again.
-            show(ORANGE, "Tap again", log + "\nThe connection broke. Hold the same card still.");
+            vibrate(false);
+            if (store.pending(Ntag424.hex(tag.getId())) != null) {
+                show(RED, "Tap this card again!", "The token is only half taken. Hold the SAME card against "
+                        + "the phone until it vibrates.");
+            } else {
+                show(ORANGE, "Card moved too early", "Nothing was taken. Hold the card still until the phone "
+                        + "vibrates.");
+            }
         } catch (Exception e) {
+            vibrate(false);
             show(RED, "Error", log + "\n" + e.getMessage());
         } finally {
             try {
@@ -214,6 +404,15 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
             } catch (IOException | SecurityException ignored) {
                 // The card is already gone.
             }
+        }
+    }
+
+    /** One long buzz when a token was taken, two short ones for anything else. */
+    private void vibrate(boolean captured) {
+        Vibrator vibrator = getSystemService(Vibrator.class);
+        if (vibrator != null) {
+            vibrator.vibrate(captured ? VibrationEffect.createOneShot(400, VibrationEffect.DEFAULT_AMPLITUDE)
+                    : VibrationEffect.createWaveform(new long[]{0, 80, 100, 80}, -1));
         }
     }
 
@@ -236,10 +435,10 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
         }
 
         @Override
-        public void collect(String serial, String uid) {
+        public void collect(String serial, String uid, byte[] token) {
             int total = saved.getInt("count", 0) + (isCollected(serial) ? 0 : 1);
             check(saved.edit().putBoolean("collected-" + serial, true).putInt("count", total)
-                    .remove("pending-" + uid).commit());
+                    .putString("token-" + serial, Ntag424.hex(token)).remove("pending-" + uid).commit());
         }
 
         private void check(boolean stored) {

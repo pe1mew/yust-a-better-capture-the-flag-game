@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Demo Master: create keys, onboard cards, load tokens and show the setup QR for the phone."""
+"""Demo Master: create keys, onboard cards, load tokens, and receive captured tokens from phones."""
 import io
 import threading
 import time
@@ -11,9 +11,12 @@ gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import GdkPixbuf, GLib, Gtk  # noqa: E402
 from smartcard.Exceptions import SmartcardException  # noqa: E402
 
+import handin  # noqa: E402
+from ble_link import BleError, Bluez, PhoneLink  # noqa: E402
 from master_core import CardError, KeyCard, Master  # noqa: E402
 
 CARD_WAIT = 20  # seconds to wait for a card after pressing a button
+PHONE_WAIT = 60  # seconds to wait for a phone that hands in
 
 
 class Window(Gtk.Window):
@@ -34,6 +37,7 @@ class Window(Gtk.Window):
             ("qr", "2. Show setup QR", self.show_qr),
             ("onboard", "3. Onboard card", lambda: self.with_card("Onboard", self.master.onboard)),
             ("load", "4. Load token", lambda: self.with_card("Load token", self.master.load_token)),
+            ("receive", "5. Receive tokens", self.receive_tokens),
             ("show", "Read card", lambda: self.with_card("Read card", self.master.show)),
             ("reset", "Restore card to factory", self.reset_card),
         ]):
@@ -53,7 +57,8 @@ class Window(Gtk.Window):
     def update(self, busy=False):
         have_keys = self.master.state is not None
         count = len(self.master.state["cards"]) if have_keys else 0
-        self.keys_label.set_text(f"Keys are ready. Cards onboarded: {count}" if have_keys
+        self.keys_label.set_text(f"Keys are ready. Cards onboarded: {count}. "
+                                 f"Tokens received: {len(self.master.received())}" if have_keys
                                  else "No keys yet. Start with step 1.")
         for name, button in self.buttons.items():
             button.set_sensitive(not busy and (not have_keys if name == "create" else have_keys))
@@ -90,7 +95,7 @@ class Window(Gtk.Window):
             self.say("The QR package is missing: sudo apt install python3-segno")
             return
         image = io.BytesIO()
-        segno.make(self.master.setup_text(), error="m", micro=False).save(image, kind="png", scale=7, border=4)
+        segno.make(self.master.setup_text(), error="m", micro=False).save(image, kind="png", scale=6, border=4)
         loader = GdkPixbuf.PixbufLoader()
         loader.write(image.getvalue())
         loader.close()
@@ -109,9 +114,44 @@ class Window(Gtk.Window):
                     "You can onboard it again later."):
             self.with_card("Restore to factory", self.master.reset)
 
-    def with_card(self, name, action):
-        """Run a card action in the background, so the window keeps responding."""
+    def receive_tokens(self):
+        self.say(f"--- Receive tokens: tap 'Hand in tokens' on the phone (waiting {PHONE_WAIT} seconds)")
+
+        def work():
+            bluez = Bluez()
+            path = bluez.find_phone(PHONE_WAIT)
+            if path is None:
+                raise BleError("no phone found that wants to hand in")
+            self.say("Phone found, connecting")
+            start = time.monotonic()
+            with PhoneLink(bluez, path) as link:
+                results = handin.receive(self.master, link)
+            words = {handin.COUNTED: "counted", handin.ALREADY_COUNTED: "already counted from another phone",
+                     handin.REFUSED: "REFUSED, not valid"}
+            for team, counter, status in results:
+                self.say(f"Token {counter} of team {team}: {words[status]}")
+            self.say(f"Hand-in complete in {time.monotonic() - start:.1f} seconds, receipt sent")
+
+        self.in_background(work)
+
+    def in_background(self, work):
+        """Run a slow action in a thread, so the window keeps responding."""
         self.update(busy=True)
+
+        def guarded():
+            try:
+                work()
+            except (BleError, handin.HandInError) as exc:
+                self.say(f"STOPPED: {exc}")
+                self.say("If the phone still shows tokens to hand in, just try again")
+            except Exception as exc:  # a crash here would leave the buttons disabled
+                self.say(f"ERROR: {type(exc).__name__}: {exc}")
+            finally:
+                GLib.idle_add(self.update)
+
+        threading.Thread(target=guarded, daemon=True).start()
+
+    def with_card(self, name, action):
         self.say(f"--- {name}: put the card on the reader and leave it there")
 
         def work():
@@ -124,14 +164,11 @@ class Window(Gtk.Window):
                 self.say(f"STOPPED: {exc}")
             except SmartcardException:
                 self.say("CONNECTION LOST: put the card back and press the same button again")
-            except Exception as exc:  # a crash here would leave the buttons disabled
-                self.say(f"ERROR: {type(exc).__name__}: {exc}")
             finally:
                 if card:
                     card.close()
-                GLib.idle_add(self.update)
 
-        threading.Thread(target=work, daemon=True).start()
+        self.in_background(work)
 
 
 if __name__ == "__main__":

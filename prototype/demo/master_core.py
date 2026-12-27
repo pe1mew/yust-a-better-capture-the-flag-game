@@ -11,6 +11,7 @@ import sys
 import time
 from pathlib import Path
 
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec, utils
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
@@ -18,6 +19,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 PROTOTYPE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROTOTYPE))
 
+import handin  # noqa: E402
 from ntag424 import CardError, _cmac  # noqa: E402
 
 KeyCard = importlib.import_module("06_replace_keys").KeyCard
@@ -92,13 +94,23 @@ class Master:
     def public_key(self):
         return self._signing_key().public_key().public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)
 
+    def handin_key(self):
+        """Key pair that phones encrypt their hand-in for. Added later, so older key files lack it."""
+        self._need_keys()
+        if "handin_key" not in self.state:
+            key = ec.generate_private_key(ec.SECP256R1())
+            self.state["handin_key"] = f"{key.private_numbers().private_value:064x}"
+            self._save()
+        return ec.derive_private_key(int(self.state["handin_key"], 16), ec.SECP256R1())
+
     def card_key(self, uid, key_no):
         return _cmac(bytes.fromhex(self.state["card_master_key"]), b"\x01" + uid + bytes([key_no]))
 
     def setup_text(self):
-        """Contents of the setup QR: what the phone needs to open cards and verify tokens."""
+        """Contents of the setup QR: what the phone needs for cards, tokens and handing in."""
         self._need_keys()
-        return json.dumps({"ctfdemo": 1, "team": TEAM, "pub": self.public_key().hex(),
+        return json.dumps({"ctfdemo": 2, "team": TEAM, "pub": self.public_key().hex(),
+                           "hik": handin.public_bytes(self.handin_key()).hex(),
                            "cmk": self.state["card_master_key"]}, separators=(",", ":"))
 
     # --- cards --------------------------------------------------------------------------------
@@ -213,6 +225,42 @@ class Master:
         del self.state["pending"][uid]
         self._save()
         self.say(f"Token loaded: {describe_token(pending)}")
+
+    # --- hand-in ------------------------------------------------------------------------------
+
+    def received(self):
+        return self.state.get("received", {}) if self.state else {}
+
+    def count_tokens(self, phone, tokens):
+        """Count handed-in tokens, each number once. Returns a (team, counter, status) per token."""
+        self._need_keys()
+        received = self.state.setdefault("received", {})
+        results = []
+        for token in tokens:
+            _, team, counter = struct.unpack(">BBI", token[:6])
+            serial = f"{team}-{counter}"
+            if not self._token_valid(token):
+                status = handin.REFUSED
+            elif serial not in received:
+                received[serial] = {"token": token.hex(), "phone": phone.hex(), "at": int(time.time())}
+                status = handin.COUNTED
+            elif received[serial]["phone"] == phone.hex():
+                status = handin.COUNTED  # the phone repeats itself because it missed the receipt
+            else:
+                status = handin.ALREADY_COUNTED
+            results.append((team, counter, status))
+        self._save()
+        return results
+
+    def _token_valid(self, token):
+        version, team, counter, *_ = FIELDS.unpack(token[:FIELDS.size])
+        r, s = int.from_bytes(token[FIELDS.size:-32]), int.from_bytes(token[-32:])
+        try:
+            self._signing_key().public_key().verify(utils.encode_dss_signature(r, s), token[:FIELDS.size],
+                                                    ec.ECDSA(hashes.SHA256()))
+        except InvalidSignature:
+            return False
+        return version == TOKEN_VERSION and team == TEAM and 0 < counter <= self.state["counter"]
 
     def _sign_token(self, uid, counter):
         fields = FIELDS.pack(TOKEN_VERSION, TEAM, counter, int(time.time()), uid, 0, 0)
