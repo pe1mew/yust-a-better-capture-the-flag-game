@@ -17,7 +17,8 @@ sys.path[:0] = [str(DEMO), str(DEMO / "tests")]
 
 from smartcard.Exceptions import SmartcardException  # noqa: E402
 
-import master_core as core  # noqa: E402
+import master_core as core  # noqa: E402  (first: it makes the other modules findable)
+import fallback_tag  # noqa: E402
 import messages  # noqa: E402
 from sim_card import FACTORY_FILE, SimCard, SimTag  # noqa: E402
 
@@ -476,6 +477,31 @@ def test_refusals(new_master, phone):
            and sent[0][16:] != sent[1][16:])
 
 
+def test_tag_example(master, phone, examples):
+    """The pages in the example, written by the Master and read by the app."""
+    example, token = examples["ntag215"], bytes.fromhex(examples["token"])
+    tag = SimTag(examples["card_uid"])
+    used = slice(4 * fallback_tag.FIRST, 4 * (fallback_tag.FIRST + fallback_tag.COUNT))
+    tag.memory[used] = bytes(4 * fallback_tag.COUNT)
+    fallback_tag.prepare(tap(tag), core.TEAM)
+    empty = tag.memory[used].hex()
+    fallback_tag.write_token(tap(tag), token)
+    expect("examples: NTAG215 pages are what the Master writes",
+           (empty, tag.memory[used].hex()) == (example["empty"], example["with_token"]))
+    phone.reset()
+    seen = []
+    for name in ("empty", "with_receipt", "with_token"):
+        tag.memory[used] = bytes.fromhex(example[name])
+        seen.append(phone.check(tag))
+    line = phone.tap(master, tag)
+    expect("examples: NTAG215 pages are what the app reads", line.startswith("ok Team 1, token number 7")
+           and seen == ["Team A, empty", "Team A, empty", "Team A, carries a token"], line)
+    tag.memory[used] = bytes.fromhex(example["with_receipt"])
+    line = phone.tap(master, tag)
+    expect("examples: a receipt on an NTAG215 stays there", line.startswith("refused This card is empty")
+           and tag.memory[used].hex() == example["with_receipt"], line)
+
+
 def test_examples(phone, folder):
     """The worked examples in examples.json must match both the Master's and the app's code."""
     examples = json.loads((DEMO / "tests/examples.json").read_text())
@@ -490,6 +516,7 @@ def test_examples(phone, folder):
            and master.token_file_key().hex() == examples["token_file_key"]
            and all(master.card_key(token[10:17], n).hex() == k for n, k in enumerate(examples["card_keys"]))
            and master._token_valid(token) and master.grant_valid(bytes.fromhex(examples["grant"])))
+    test_tag_example(master, phone, examples)
     for name in ("join", "hand_in"):
         e = examples[name]
         phone._say(f"fixed {setup['mk']} {e['content']} {e['signature']} {e['message_private_key']} "

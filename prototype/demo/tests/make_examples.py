@@ -17,7 +17,8 @@ sys.path.insert(0, str(DEMO))
 from cryptography.hazmat.primitives.asymmetric import ec  # noqa: E402
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM  # noqa: E402
 
-import master_core as core  # noqa: E402
+import master_core as core  # noqa: E402  (first: it makes the other modules findable)
+import fallback_tag  # noqa: E402
 import messages as m  # noqa: E402
 
 NOW = 1798372800
@@ -54,6 +55,11 @@ def exchange(master, name, phone, content, answer):
     }
 
 
+def tag_pages(record):
+    marker = bytes([len(record), 0, 0, 0])
+    return (b"CF\x01" + bytes([core.TEAM]) + marker + record.ljust(4 * fallback_tag.BODY_PAGES, b"\0")).hex()
+
+
 def main():
     state = {"card_master_key": secret("card")[:32], "team_signing_key": secret("team"),
              "hunter_team_key": secret("hunters"), "handin_key": secret("handin"), "counter": 7,
@@ -83,6 +89,10 @@ def main():
             "card_file": (bytes([len(token)]) + token).ljust(core.FILE_SIZE, b"\0").hex(),
             "flag_public_key": flag.hex(), "receipt": receipt.hex(),
             "card_file_with_receipt": (bytes([len(receipt)]) + receipt).ljust(core.FILE_SIZE, b"\0").hex(),
+            "ntag215": {
+                "note": "Pages 63 to 87 of a tag with the same UID. A broken write can leave page 64 all zeros.",
+                "empty": tag_pages(b""), "with_token": tag_pages(token), "with_receipt": tag_pages(receipt),
+            },
             "phone_private_key": secret("phone"), "phone_public_key": public.hex(), "grant": grant.hex(),
             "join": exchange(master, "join message", phone, bytes([m.JOIN]) + invite + public,
                              bytes([m.JOIN, m.JOINED]) + grant + master.token_file_key()),

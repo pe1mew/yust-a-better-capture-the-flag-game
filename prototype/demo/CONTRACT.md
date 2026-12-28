@@ -93,6 +93,9 @@ Show any other value as unknown. A card with a flag's receipt has status 1.
 - **C9** A failed update of the public status is not an error. The next game app that reads the card corrects it.
 - **C10** Read key versions before logging in, and don't repeat a refused login: the card counts failures.
 - **C11** The Master replaces key 0 last when onboarding, and restores it first.
+- **C12** One tap, one action. After a finished tap, an app ignores the same card until it has been away for 1.5
+  seconds: a phone can lose a card that is held still and find it again. After a failed tap, or when the player asks to
+  check a card, it answers at once.
 
 ## 3. Keys
 
@@ -153,8 +156,8 @@ neither is checking the signature. The layout, 90 bytes, is a proposal until the
   know, and shows an unknown public status as unknown.
 - A change to any table here means a new version, an update of PROTOCOL.md, and new worked examples in
   [`tests/examples.json`](tests/examples.json).
-- An app conforms when it reproduces the worked examples and keeps T1–T10 and C1–C11, also when the connection is
-  cut at any command.
+- An app conforms when it reproduces the worked examples and keeps T1–T10, C1–C12 and, for the NTAG215, F1–F4, also when
+  the connection is cut at any command.
 
 ## 7. Fallback card: NTAG215
 
@@ -174,7 +177,9 @@ The length byte means the same as in the token file of section 2.
 ### What holds, and what doesn't
 
 - T1–T10 hold, except T9: anyone with an NFC app can read the token on this card.
-- C1, C2, C4, C6, C10 and C11 hold, as far as they apply. The length is the public status too, so C8 and C9 aren't needed.
+- C1, C2, C4, C6 and C12 hold.
+- C7 and C8 hold, but without the public status: the length is the public status too. So C9 isn't needed.
+- C10 and C11 are about keys, which this card doesn't have.
 - **C3 doesn't hold.** Anyone can read, copy, change or erase what is on it. A forged, changed or copied token is
   still refused, but one that was only *read* can be claimed as captured with a modified app.
 - C5: the Master puts back what was on the pages that the game uses.
@@ -187,3 +192,20 @@ The length byte means the same as in the token file of section 2.
 - **F3** When taking, write only the marker. Never write the marker of a tag with a token for any other reason: if that
   breaks off, the token is gone.
 - **F4** Never write pages 0 to 3 or 130 and up. Refuse a tag with locks or a password.
+
+A worked example is in `tests/examples.json`, under `ntag215`.
+
+## 8. Another kind of card
+
+A card can be added next to these two if it meets all of these:
+
+- **K1** Android and iPhone can both read and write it.
+- **K2** It has a fixed UID of 7 bytes, because a token is made for one UID (T3).
+- **K3** It has room for at least 100 bytes that the game may change: a token or receipt with its length, and the team.
+- **K4** Emptying it takes a single write, and if that breaks off, the card holds the old token, or counts as empty. Test
+  this with real pulls, aimed at that one write.
+- **K5** An app can tell what kind of card it is without a command that breaks the connection.
+- **K6** The Master can put back what was on it, and nothing in the game can lock it for good.
+
+It then gets its own section here, like section 7, with its layout and the guarantees that don't hold, and a worked
+example. The token stays the same. An app that doesn't know the new kind refuses it.
