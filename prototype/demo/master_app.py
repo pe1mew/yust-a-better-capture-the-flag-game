@@ -47,6 +47,10 @@ class Window(Gtk.Window):
             grid.attach(button, index % 2, index // 2, 1, 1)
             self.buttons[name] = button
 
+        fallback = Gtk.CheckButton(label="Allow NTAG215 fallback cards (cheaper, less safe)")
+        fallback.connect("toggled", lambda box: setattr(self.master, "allow_fallback", box.get_active()))
+        box.pack_start(fallback, False, False, 0)
+
         self.log = Gtk.TextView(editable=False, cursor_visible=False, monospace=True,
                                 wrap_mode=Gtk.WrapMode.WORD_CHAR, margin=6)
         scroll = Gtk.ScrolledWindow()

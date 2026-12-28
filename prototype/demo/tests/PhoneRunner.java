@@ -7,10 +7,13 @@ import java.util.Map;
 import java.util.Set;
 
 import nl.pe1mew.ctfdemo.Capture;
-import nl.pe1mew.ctfdemo.CardStatus;
 import nl.pe1mew.ctfdemo.Exchange;
+import nl.pe1mew.ctfdemo.GameCard;
 import nl.pe1mew.ctfdemo.Identity;
+import nl.pe1mew.ctfdemo.Ntag215Card;
 import nl.pe1mew.ctfdemo.Ntag424;
+import nl.pe1mew.ctfdemo.Ntag424Card;
+import nl.pe1mew.ctfdemo.TapGuard;
 
 /**
  * Runs the app's real card code on a PC. test_demo.py plays the card over a pipe.
@@ -88,6 +91,18 @@ public class PhoneRunner {
                 continue;
             }
             switch (p[0]) {
+                case "guard": {  // uid@found@lost for every time a card is found; prints which are new taps
+                    TapGuard guard = new TapGuard();
+                    StringBuilder taps = new StringBuilder();
+                    for (int i = 1; i < p.length; i++) {
+                        String[] found = p[i].split("@");
+                        boolean held = guard.stillThere(found[0], Long.parseLong(found[1]));
+                        taps.append(held ? "held " : "tap ");
+                        guard.seen(found[0], Long.parseLong(found[2]));
+                    }
+                    System.out.println(taps.toString().trim());
+                    continue;
+                }
                 case "token":
                     store.toHandIn.put(Capture.serial(Ntag424.hex(p[1])), Ntag424.hex(p[1]));
                     continue;
@@ -167,9 +182,11 @@ public class PhoneRunner {
                 }
                 return Ntag424.hex(reply);
             };
-            if (p[0].equals("check")) {
+            // "tap215" and "check215" do the same with a fallback card.
+            GameCard card = p[0].endsWith("215") ? new Ntag215Card(link) : new Ntag424Card(link);
+            if (p[0].startsWith("check")) {
                 try {
-                    System.out.println(CardStatus.read(new Ntag424(link)).describe());
+                    System.out.println(card.status().describe());
                 } catch (IOException e) {
                     System.out.println("again");
                 }
@@ -178,7 +195,7 @@ public class PhoneRunner {
             String result;
             try {
                 Capture capture = new Capture(Ntag424.hex(p[1]), Ntag424.hex(p[2]), Integer.parseInt(p[3]));
-                result = "ok " + capture.run(link, Ntag424.hex(p[4]), store, s -> { }).replace('\n', ' ');
+                result = "ok " + capture.run(card, Ntag424.hex(p[4]), store, s -> { }).replace('\n', ' ');
             } catch (Capture.Refused e) {
                 result = "refused " + e.getMessage();
             } catch (IOException e) {

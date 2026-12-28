@@ -47,7 +47,6 @@ public final class Capture {
     }
 
     static final int ONBOARDED = 0x42;
-    static final int FILE_NO = 3, FILE_SIZE = 128;
     static final int FIELDS_SIZE = 25, TOKEN_SIZE = FIELDS_SIZE + 64;
     static final int RECEIPT_SIZE = 26 + 64;
 
@@ -65,26 +64,16 @@ public final class Capture {
     }
 
     /** Returns a description of the captured token. An IOException means: tap the card again. */
-    public String run(Ntag424.Link link, byte[] uid, Store store, Steps steps)
+    public String run(GameCard card, byte[] uid, Store store, Steps steps)
             throws IOException, GeneralSecurityException, Ntag424.CardException, Refused {
         String uidText = Ntag424.hex(uid);
-        Ntag424 card = new Ntag424(link);
-        CardStatus shown = CardStatus.read(card);
+        CardStatus shown = card.status();
         if (!shown.gameCard) {
             throw new Refused("This card is not onboarded");
         }
-        byte[] key = Ntag424.cmac(tokenFileKey, Ntag424.join(new byte[]{1}, uid, new byte[]{3}));
-        try {
-            card.login(3, key);
-        } catch (Ntag424.CardException e) {
-            if (e.status == 0x91AE) {
-                throw new Refused("This card belongs to another game");
-            }
-            throw e;
-        }
-        steps.step("Card is genuine");
+        steps.step(card.open(tokenFileKey, uid));
 
-        byte[] contents = card.read(FILE_NO, FILE_SIZE);
+        byte[] contents = card.contents();
         byte[] pending = store.pending(uidText);
         int length = contents[0] & 0xFF;
         if (length == RECEIPT_SIZE && pending != null && serial(pending).equals(receiptSerial(contents))) {
@@ -94,13 +83,13 @@ public final class Capture {
         }
         if (length == 0 || length == RECEIPT_SIZE) {  // a flag's receipt stays on the card for the issuer
             if (pending == null) {
-                shown.markEmpty(card);
+                card.markEmpty(shown);
                 throw new Refused("This card is empty", true);
             }
             // An earlier tap emptied the card, but the connection broke before we heard so.
             steps.step("Card was already emptied by the previous tap");
             store.collect(serial(pending), uidText, pending);
-            shown.markEmpty(card);
+            card.markEmpty(shown);
             return describe(pending);
         }
         if (length != TOKEN_SIZE) {
@@ -114,13 +103,10 @@ public final class Capture {
         }
 
         store.setPending(uidText, token);
-        card.write(FILE_NO, new byte[FILE_SIZE]);
-        if (!Arrays.equals(card.read(FILE_NO, FILE_SIZE), new byte[FILE_SIZE])) {
-            throw new IOException("the card is not empty yet");
-        }
+        card.empty();
         steps.step("Card is empty");
         store.collect(serial(token), uidText, token);
-        shown.markEmpty(card);
+        card.markEmpty(shown);
         return describe(token);
     }
 

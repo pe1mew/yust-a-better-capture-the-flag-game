@@ -65,8 +65,8 @@ all 200 runs could be recovered. The real card was not pulled away during a key 
 
 ### Fallback card: NTAG215
 
-A cheaper card that Android and iPhone can both read. Tested on 28 December 2026 with one tag on the ACR1252U, not
-yet on a phone. **The tag is a copy:** it says it is an NTAG215, but NXP's signature is not valid. The other five
+A cheaper card that Android and iPhone can both read. Tested on 28 December 2026 with one tag on the ACR1252U,
+and after that with two tags in the [demo](demo/README.md) on an Android phone. **The tag is a copy:** it says it is an NTAG215, but NXP's signature is not valid. The other five
 tags bought with it were identified, but their signatures were not checked.
 
 | Step | NTAG215 | NTAG424 DNA |
@@ -75,8 +75,9 @@ tags bought with it were identified, but their signatures were not checked.
 | Read and verify | 28 ms | about 40 ms, with login |
 | Empty | 8 ms | 33 ms |
 
-The token (89 bytes, unchanged) is in pages 65 to 87. Page 64, the **marker**, holds the length, a format, the team and
-a spare byte. The marker is written last when loading, and is the only page that changes when emptying.
+The token (89 bytes, unchanged) is in pages 65 to 87. Page 64, the **marker**, holds the length, and in this test also a
+format and the team. The demo keeps the team on a page that never changes, see section 7 of the
+[contract](demo/CONTRACT.md). The marker is written last when loading, and is the only page that changes when emptying.
 
 | Pulled away while | Old value | New value | All zeros | Something else |
 |---|---|---|---|---|
@@ -133,7 +134,7 @@ What is given up compared to the NTAG424:
 
 - Pulling the card away during a key change.
 - Android phones other than the one used in the demo.
-- NTAG215 tags on a phone, their password, and tags of other makes.
+- NTAG215 tags on an iPhone, their password, and tags of other makes.
 - Grants issued by a team leader's phone; in the demo the Master issues them.
 
 ## Running the tests

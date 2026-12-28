@@ -10,10 +10,14 @@ import android.graphics.Color;
 import android.nfc.NfcAdapter;
 import android.nfc.Tag;
 import android.nfc.tech.IsoDep;
+import android.nfc.tech.NfcA;
+import android.nfc.tech.TagTechnology;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
@@ -38,6 +42,8 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
     private static final int GREEN = Color.rgb(27, 120, 55), RED = Color.rgb(180, 40, 30),
             ORANGE = Color.rgb(170, 95, 0), GREY = Color.rgb(80, 80, 80);
 
+    private static final String TAG = "ctfdemo";
+
     private TextView status, details, count;
     private SharedPreferences saved;
     private NfcAdapter nfc;
@@ -48,6 +54,8 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
     private volatile MessageServer server;
     private volatile byte[] invite;
     private volatile boolean checkNext;  // only look at the next card
+    private final TapGuard guard = new TapGuard();
+    private volatile boolean reading;  // this screen is in front
     private volatile int role;
     private static final int ASK_BLUETOOTH = 7;
 
@@ -100,8 +108,9 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
         Button check = new Button(this);
         check.setText("Check a card");
         check.setOnClickListener(v -> {
-            checkNext = true;
+            Log.i(TAG, "check pressed");
             show(GREY, "Check a card", "Hold a card against the phone. Nothing is taken from it.");
+            checkNext = true;  // after showing that, because a card that is still there answers at once
         });
         page.addView(check, new LinearLayout.LayoutParams(below));
         ScrollView scroll = new ScrollView(this);
@@ -140,8 +149,17 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
         }
     }
 
+    /** Reading usually takes a fraction of a second; showing it at once would only be a flash. */
+    private void showReadingSoon() {
+        status.postDelayed(showReading, 300);
+    }
+
+    private final Runnable showReading =
+            () -> show(GREY, "Reading\u2026", "Hold the card still until the phone vibrates.");
+
     private void show(int color, String title, String text) {
         runOnUiThread(() -> {
+            status.removeCallbacks(showReading);  // there is something newer to show
             status.setBackgroundColor(color);
             status.setText(title);
             details.setText(text);
@@ -427,6 +445,7 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
     @Override
     protected void onResume() {
         super.onResume();
+        reading = true;
         if (nfc == null) {
             return;
         }
@@ -458,6 +477,7 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
     @Override
     protected void onPause() {
         super.onPause();
+        reading = false;
         status.removeCallbacks(startReading);
         if (nfc != null) {
             nfc.disableForegroundDispatch(this);
@@ -472,24 +492,65 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
         if (server != null) {
             return;  // busy with the Master; the card stays as it is
         }
-        if (checkNext || current == null || grant() == null) {
-            checkCard(tag);
+        String uid = Ntag424.hex(tag.getId());
+        boolean finished;
+        if (!checkNext && guard.stillThere(uid, SystemClock.elapsedRealtime())) {
+            Log.i(TAG, "card is still there, ignored");
+            finished = true;
+        } else if (checkNext || current == null || grant() == null) {
+            finished = checkCard(tag);
+            Log.i(TAG, "checked, finished: " + finished);
+        } else {
+            finished = takeToken(tag, current);
+            Log.i(TAG, "normal tap, finished: " + finished);
+        }
+        if (finished) {
+            guard.seen(uid, SystemClock.elapsedRealtime());
+            waitUntilGone(tag, uid);
+        }
+    }
+
+    /** Keeps an eye on a card we are done with, so that we know when it has really been taken away. */
+    private void waitUntilGone(Tag tag, String uid) {
+        Connection found = Connection.to(tag);
+        if (found == null) {
             return;
         }
-        IsoDep iso = IsoDep.get(tag);
-        if (iso == null) {
+        try {
+            found.radio.connect();
+            while (reading) {
+                CardStatus status = found.card.status();  // reads only; fails when the card is gone
+                if (checkNext) {  // the button was pressed while the card was still there
+                    Log.i(TAG, "checked a card that was still there");
+                    showChecked(status);
+                }
+                guard.seen(uid, SystemClock.elapsedRealtime());
+                Thread.sleep(200);
+            }
+        } catch (IOException | SecurityException e) {
+            // Gone, or lost for a moment: the guard tells the difference when it is found again.
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            found.close();
+        }
+    }
+
+    /** Returns false if the player should simply tap the card again. */
+    private boolean takeToken(Tag tag, Capture current) {
+        Connection found = Connection.to(tag);
+        if (found == null) {
             vibrate(false);
-            show(RED, "Wrong card", "This is not an NTAG424 game card.");
-            return;
+            show(RED, "Wrong card", "This kind of card can't be used in the game.");
+            return true;
         }
-        show(ORANGE, "Reading\u2026", "Hold the card still until the phone vibrates.");
+        showReadingSoon();
         SavedStore store = new SavedStore();
         StringBuilder log = new StringBuilder();
         long start = System.nanoTime();
         try {
-            iso.connect();
-            iso.setTimeout(2000);
-            String token = current.run(iso::transceive, tag.getId(), store,
+            found.radio.connect();
+            String token = current.run(found.card, tag.getId(), store,
                     text -> log.append("✓ ").append(text).append('\n'));
             long ms = (System.nanoTime() - start) / 1_000_000;
             vibrate(true);
@@ -511,12 +572,46 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
                 show(ORANGE, "Card moved too early", "Nothing was taken. Hold the card still until the phone "
                         + "vibrates.");
             }
+            return false;
         } catch (Exception e) {
             vibrate(false);
             show(RED, "Error", log + "\n" + e.getMessage());
         } finally {
+            found.close();
+        }
+        return true;
+    }
+
+    /** The radio connection to a card, and the card behind it. */
+    private static final class Connection {
+        final TagTechnology radio;
+        final GameCard card;
+
+        private Connection(TagTechnology radio, GameCard card) {
+            this.radio = radio;
+            this.card = card;
+        }
+
+        /** Null for a kind of card that the game can't use. */
+        static Connection to(Tag tag) {
+            IsoDep iso = IsoDep.get(tag);
+            if (iso != null) {
+                return new Connection(iso, new Ntag424Card(apdu -> {
+                    iso.setTimeout(2000);
+                    return iso.transceive(apdu);
+                }));
+            }
+            NfcA simple = NfcA.get(tag);
+            // MIFARE Classic cards give another number here; they don't know the commands of an NTAG.
+            if (simple != null && simple.getSak() == 0) {
+                return new Connection(simple, new Ntag215Card(simple::transceive));
+            }
+            return null;
+        }
+
+        void close() {
             try {
-                iso.close();
+                radio.close();
             } catch (IOException | SecurityException ignored) {
                 // The card is already gone.
             }
@@ -524,43 +619,47 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
     }
 
     /** What a phone can do without joining: read the public status. Never changes the card. */
-    private void checkCard(Tag tag) {
-        IsoDep iso = IsoDep.get(tag);
+    private boolean checkCard(Tag tag) {
+        Connection found = Connection.to(tag);
         CardStatus card = null;
-        if (iso != null) {
-            show(ORANGE, "Reading\u2026", "Hold the card still until the phone vibrates.");
+        if (found != null) {
+            showReadingSoon();
             try {
-                iso.connect();
-                iso.setTimeout(2000);
-                card = CardStatus.read(new Ntag424(iso::transceive));
+                found.radio.connect();
+                card = found.card.status();
             } catch (IOException | SecurityException e) {
                 vibrate(false);
                 show(ORANGE, "Card moved too early", "Hold the card still until the phone vibrates.");
-                return;
+                return false;
             } finally {
-                try {
-                    iso.close();
-                } catch (IOException | SecurityException ignored) {
-                    // The card is already gone.
-                }
+                found.close();
             }
         }
+        showChecked(card);
+        return true;
+    }
+
+    private void showChecked(CardStatus card) {
         checkNext = false;  // only now: if the card moved too early, the next tap is still a check
-        vibrate(false);
+        buzz(VibrationEffect.createOneShot(80, VibrationEffect.DEFAULT_AMPLITUDE));
         if (card == null || !card.gameCard) {
             show(RED, "Not a game card", "This card was not prepared for the game.");
         } else {
             show(card.value == CardStatus.CARRIES ? GREEN : GREY, card.describe(),
-                    "This is what the card says. Nothing was taken.");
+                    "Checked. Nothing was taken from this card.");
         }
     }
 
-    /** One long buzz when a token was taken, two short ones for anything else. */
+    /** One long buzz when a token was taken, two short ones when it wasn't. A check gives one short buzz. */
     private void vibrate(boolean captured) {
+        buzz(captured ? VibrationEffect.createOneShot(400, VibrationEffect.DEFAULT_AMPLITUDE)
+                : VibrationEffect.createWaveform(new long[]{0, 80, 100, 80}, -1));
+    }
+
+    private void buzz(VibrationEffect effect) {
         Vibrator vibrator = getSystemService(Vibrator.class);
         if (vibrator != null) {
-            vibrator.vibrate(captured ? VibrationEffect.createOneShot(400, VibrationEffect.DEFAULT_AMPLITUDE)
-                    : VibrationEffect.createWaveform(new long[]{0, 80, 100, 80}, -1));
+            vibrator.vibrate(effect);
         }
     }
 

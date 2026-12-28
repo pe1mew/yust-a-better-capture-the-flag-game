@@ -41,7 +41,7 @@ Version 2, 89 bytes.
 
 ## 2. Card
 
-NTAG424 DNA, application `D2760000850101`.
+NTAG424 DNA, application `D2760000850101`. For the cheaper NTAG215, see section 7.
 
 | Part | Contents | Read | Write |
 |---|---|---|---|
@@ -155,3 +155,35 @@ neither is checking the signature. The layout, 90 bytes, is a proposal until the
   [`tests/examples.json`](tests/examples.json).
 - An app conforms when it reproduces the worked examples and keeps T1–T10 and C1–C11, also when the connection is
   cut at any command.
+
+## 7. Fallback card: NTAG215
+
+A cheaper card for when NTAG424 DNA cards are not available. Both kinds can be used in the same game: the token is
+the same, and every token is as safe as the card it is on. The Master onboards these tags only when the person
+running the game has allowed it.
+
+| Pages | Contents |
+|---|---|
+| 63 | `43 46 01` (hex) and the team: this is a game card. Never changes during a game |
+| 64 | The **marker**: length byte, then three zeros |
+| 65–87 | The token (89 bytes) or receipt (90), then zeros |
+| Others | Not used by the game, and never written: some of them can lock the tag for good |
+
+The length byte means the same as in the token file of section 2.
+
+### What holds, and what doesn't
+
+- T1–T10 hold, except T9: anyone with an NFC app can read the token on this card.
+- C1, C2, C4, C6, C10 and C11 hold, as far as they apply. The length is the public status too, so C8 and C9 aren't needed.
+- **C3 doesn't hold.** Anyone can read, copy, change or erase what is on it. A forged, changed or copied token is
+  still refused, but one that was only *read* can be claimed as captured with a modified app.
+- C5: the Master puts back what was on the pages that the game uses.
+
+### Obligations
+
+- **F1** Only the length decides. A tag erases a page before it writes it, so a write that breaks off can leave zeros.
+  Those count as empty.
+- **F2** When loading, write 0 to the marker, then the token, and the marker last. Read each back.
+- **F3** When taking, write only the marker. Never write the marker of a tag with a token for any other reason: if that
+  breaks off, the token is gone.
+- **F4** Never write pages 0 to 3 or 130 and up. Refuse a tag with locks or a password.

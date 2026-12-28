@@ -18,6 +18,14 @@ public final class CardStatus {
         this.value = value;
     }
 
+    static CardStatus notAGameCard() {
+        return new CardStatus(false, 0, 0);
+    }
+
+    static CardStatus of(int team, int value) {
+        return new CardStatus(true, team, value);
+    }
+
     public static CardStatus read(Ntag424 card) throws IOException {
         try {
             card.select();

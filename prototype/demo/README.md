@@ -1,8 +1,8 @@
 # End-to-end demo
 
-The Linux Master creates the keys, onboards NTAG424 DNA cards and loads a signed token. An Android app
-takes the token off the card, verifies it, and hands it in to the Master over Bluetooth. No network is
-needed. [PROTOCOL.md](PROTOCOL.md) describes the formats, for building an app on another platform, and
+The Linux Master creates the keys, onboards NTAG424 DNA cards (or NTAG215 tags, as a fallback) and loads a signed
+token. An Android app takes the token off the card, verifies it, and hands it in to the Master over Bluetooth. No
+network is needed. [PROTOCOL.md](PROTOCOL.md) describes the formats, for building an app on another platform, and
 [CONTRACT.md](CONTRACT.md) the rules for tokens and cards.
 
 This tests the technique; it doesn't decide the design. See the [prototype README](../README.md) for
@@ -30,6 +30,9 @@ Run on 27 December 2026 with an ACR1252U, one NTAG424 DNA card and a Samsung Gal
 - A Master with other keys tried to receive a hand-in. It could not read it and told the phone so, the phone kept
   waiting and announced itself again, and the right Master received the token afterwards.
 
+- NTAG424 cards and NTAG215 tags work side by side in one game: the phone took tokens from one card and two tags and
+  handed them in together, twice.
+
 Points for the design:
 
 - **Tell the player why something is refused.** Without a refusal message the phone could only wait and then say
@@ -50,6 +53,9 @@ Points for the design:
 - **Tell the player when the card is done.** Android beeps when it notices a card, before anything is read.
   In one series, 5 of 6 taps lost contact partway. The app now switches that beep off, and vibrates when
   it has finished with the card.
+- **A held card can count as several taps.** A phone lost a tag that was held against it about once a second and found it
+  again within half a second. After "Check a card" the app then took the token. It now ignores a card it is done with
+  until that has been away for 1.5 s.
 - **All five card keys need replacing** (see Keys below), not only the main key and the write key.
 - **Key versions can be read without a login**, so an app can see whether a card is prepared without
   risking a failed login.
@@ -73,7 +79,9 @@ only in simulation), a large hand-in, and two phones handing in at once.
    captured, those from a collector as delivered.
 7. **Check a card** in the app shows the team and whether there is a token, without taking it. It works on any
    phone with the app, also before joining.
-8. **Restore card to factory** when you are done with a card. It can be onboarded again later.
+8. For NTAG215 tags, tick **Allow NTAG215 fallback cards** in the Master first. All steps are the same, and both kinds
+   of card can be used in one game.
+9. **Restore card to factory** when you are done with a card. It can be onboarded again later.
 
 If the connection breaks, repeat the same step with the same card. Both sides continue where they
 stopped, and a token is never issued or counted twice.

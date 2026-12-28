@@ -54,6 +54,9 @@ class SimCard:
     def disconnect(self):
         self.auth = None
 
+    def getATR(self):
+        return [0x3B, 0x81, 0x80, 0x01, 0x80, 0x80]
+
     def transmit(self, apdu):
         self.count += 1
         if self.cut == self.count and not self.cut_after:
@@ -151,3 +154,69 @@ class SimCard:
         self.k_enc = _cmac(key, bytes.fromhex("A55A00010080") + mix)
         self.k_mac = _cmac(key, bytes.fromhex("5AA500010080") + mix)
         return _aes_cbc(key, bytes(16), self.ti + a[1:] + a[:1] + bytes(12), True), 0x9100
+
+
+class SimTag:
+    """Software NTAG215, for the reader and for a phone. Like the real tag it erases a page before it
+    writes it, so a connection can also break off with the page all zeros (cut_after="erased")."""
+
+    def __init__(self, uid="04AA11BB22CC33"):
+        self.uid = bytes.fromhex(uid)
+        self.memory = bytearray(540)
+        self.memory[12:20] = bytes.fromhex("E1103E000300FE00")
+        self.memory[4 * 131:4 * 133] = bytes.fromhex("040000FF00050000")
+        self.memory[4 * 70:4 * 70 + 4] = b"old!"  # something that was on the tag before the game
+        self.count, self.cut, self.cut_after, self.auth, self.written = 0, None, False, None, set()
+
+    def connect(self, **_):
+        pass
+
+    def disconnect(self):
+        pass
+
+    def getATR(self):
+        return list(bytes.fromhex("3B8F8001804F0CA000000306030003000000006A")[:20])
+
+    def _write(self, page, data):
+        self.written.add(page)
+        if self.cut == self.count and self.cut_after == "erased":
+            data = bytes(4)
+        self.memory[4 * page:4 * page + 4] = data
+
+    def _begin(self):
+        self.count += 1
+        if self.cut == self.count and not self.cut_after:
+            raise CardConnectionException("cut before")
+
+    def _end(self):
+        if self.cut == self.count:
+            raise CardConnectionException("cut after")
+
+    def transmit(self, apdu):
+        """Commands of the reader."""
+        a = bytes(apdu)
+        self._begin()
+        data, sw = b"", 0x9000
+        if a[1] == 0xCA:
+            data = self.uid
+        elif a[1] == 0xB0:
+            data = bytes((self.memory + self.memory)[4 * a[3]:4 * a[3] + a[4]])
+        elif a[1] == 0xD6:
+            self._write(a[3], a[5:9])
+        else:
+            raise CardConnectionException("a tag doesn't know this command")
+        self._end()
+        return list(data), sw >> 8, sw & 255
+
+    def phone(self, command):
+        """Commands as a phone sends them, straight to the tag."""
+        self._begin()
+        if command[0] == 0x30:
+            reply = bytes((self.memory + self.memory)[4 * command[1]:4 * command[1] + 16])
+        elif command[0] == 0xA2:
+            self._write(command[1], command[2:6])
+            reply = b"\x0A"
+        else:
+            raise CardConnectionException("unknown command")
+        self._end()
+        return reply

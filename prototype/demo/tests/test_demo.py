@@ -19,7 +19,7 @@ from smartcard.Exceptions import SmartcardException  # noqa: E402
 
 import master_core as core  # noqa: E402
 import messages  # noqa: E402
-from sim_card import FACTORY_FILE, SimCard  # noqa: E402
+from sim_card import FACTORY_FILE, SimCard, SimTag  # noqa: E402
 
 JDK = Path(sys.argv[1]) if len(sys.argv) > 1 else None
 PART = sys.argv[2] if len(sys.argv) > 2 else "all"
@@ -37,7 +37,8 @@ class Phone:
     def __init__(self, folder):
         tool = lambda name: str(JDK / "bin" / name) if JDK else name  # noqa: E731
         app = DEMO / "android/app/src/main/java/nl/pe1mew/ctfdemo"
-        sources = [app / f"{name}.java" for name in ("Ntag424", "CardStatus", "Capture", "Exchange", "Identity")]
+        sources = [app / f"{name}.java" for name in ("Ntag424", "CardStatus", "Capture", "Exchange", "Identity",
+                                                 "GameCard", "Ntag424Card", "Ntag215Card", "TapGuard")]
         sources.append(DEMO / "tests/PhoneRunner.java")
         subprocess.run([tool("javac"), "-d", folder, *map(str, sources)], check=True)
         self.process = subprocess.Popen([tool("java"), "-cp", folder, "PhoneRunner"], text=True,
@@ -68,20 +69,23 @@ class Phone:
         return [r[2] for r in messages.receive(master, SimLink(self, **link))[2]]
 
     def tap(self, master, chip):
-        return self._card(f"tap {master.token_file_key().hex()} {master.public_key().hex()} {core.TEAM} "
+        return self._card(f"{'tap215' if isinstance(chip, SimTag) else 'tap'} {master.token_file_key().hex()} {master.public_key().hex()} {core.TEAM} "
                           f"{chip.uid.hex()}", chip)
 
     def check(self, chip):
         """What a phone that has not joined sees."""
-        return self._card("check", chip)
+        return self._card("check215" if isinstance(chip, SimTag) else "check", chip)
 
     def _card(self, command, chip):
         chip.auth = None
         self._say(command)
         while (line := self.process.stdout.readline().strip()).startswith("apdu "):
             try:
-                data, sw1, sw2 = chip.transmit(bytes.fromhex(line[5:]))
-                self._say(bytes([*data, sw1, sw2]).hex())
+                if isinstance(chip, SimTag):
+                    self._say(chip.phone(bytes.fromhex(line[5:])).hex())
+                else:
+                    data, sw1, sw2 = chip.transmit(bytes.fromhex(line[5:]))
+                    self._say(bytes([*data, sw1, sw2]).hex())
             except SmartcardException:
                 self._say("cut")
         return line
@@ -209,6 +213,107 @@ def test_keys(new_master):
     expect("a card from the older version gets no token", "older version" in refuses(master.load_token, tap(old)))
     master.reset(tap(old))
     expect("a card from the older version can be restored", old.keys == FACTORY and factory_new(old))
+
+
+def test_fallback(new_master, phone):
+    """NTAG215 tags, next to NTAG424 cards in the same game."""
+    master, tag, card = new_master("fallback"), SimTag(), SimCard()
+    original = bytes(tag.memory)
+    phone.reset()
+    expect("a tag is refused unless the Master allows it", "first allow" in refuses(master.onboard, tap(tag))
+           and tag.memory == original)
+    master.allow_fallback = True
+    expect("a new tag is not a game card", phone.check(tag) == "Not a game card")
+    expect("a tag needs onboarding first", "not onboarded" in refuses(master.load_token, tap(tag)))
+    master.onboard(tap(tag))
+    master.onboard(tap(card))
+    expect("any phone sees: team A, empty (tag)", phone.check(tag) == "Team A, empty")
+    master.load_token(tap(tag))
+    master.load_token(tap(card))
+    expect("both kinds of card carry a token", phone.check(tag) == phone.check(card) == "Team A, carries a token")
+    expect("a full tag gets no second token", "already carries" in refuses(master.load_token, tap(tag)))
+    loaded = bytes(tag.memory)
+    lines = phone.tap(master, tag), phone.tap(master, card)
+    expect("one phone takes the tokens of both", all(x.startswith("ok") for x in lines)
+           and lines[1].endswith("collected 2"), " / ".join(lines))
+    expect("both are empty after that", phone.check(tag) == phone.check(card) == "Team A, empty")
+    tag.memory[:] = loaded
+    line = phone.tap(master, tag)
+    expect("a token put back on the tag is refused", line.startswith("refused This token was already"), line)
+    other = SimTag("04DD11BB22CC44")
+    master.onboard(tap(other))
+    other.memory[4 * 64:4 * 88] = loaded[4 * 64:4 * 88]
+    line = phone.tap(master, other)
+    expect("a token copied to another tag is refused", line.startswith("refused The token was copied"), line)
+    changed = bytearray(loaded)
+    changed[4 * 65 + 5] ^= 1
+    tag.memory[:] = changed
+    line = phone.tap(master, tag)
+    expect("a changed token on a tag is refused", line.startswith("refused The signature"), line)
+    master.reset(tap(tag))
+    expect("restoring a tag puts everything back", tag.memory == original)
+    expect("locks, settings and password were never written", tag.written <= set(range(63, 88)))
+    # Found and lost times as measured on a Galaxy S23 with a tag that was held against it.
+    line = phone.ask("guard e1@0@490 e1@723@1513 e1@1742@2112 e1@2551@3961 e1@4409@5179")
+    expect("a held tag that is lost for a moment is one tap", line == "tap held held held held", line)
+    line = phone.ask("guard e1@0@400 e2@700@900 e1@1200@1300 e1@2900@3000")
+    expect("another card, or the same one after a while, is a new tap", line == "tap tap tap tap", line)
+    locked = SimTag("04EE11BB22CC55")
+    locked.memory[10] = 0x0F
+    expect("a locked tag is refused", "locked" in refuses(master.onboard, tap(locked)))
+    classic = SimTag()
+    classic.getATR = lambda: list(bytes.fromhex("3B8F8001804F0CA000000306030001000000006A"))
+    expect("MIFARE Classic is refused", "not suitable" in refuses(master.onboard, tap(classic)))
+
+    runs = 0
+    for after in (False, True, "erased"):
+        for action in ("onboard", "load_token", "reset"):
+            for cut in range(1, 300):
+                tag = SimTag()
+                if action != "onboard":
+                    master.onboard(tap(tag))
+                before = master.state["counter"]
+                if not interrupted(tag, lambda: getattr(master, action)(tap(tag)), cut, after):
+                    break
+                runs += 1
+                if action == "load_token":
+                    seen = phone.check(tag)
+                    phone.reset()
+                    if seen == "Team A, carries a token" and not phone.tap(master, tag).startswith("ok"):
+                        expect(f"load cut at {cut}, after={after}: a false token", False)
+                    if seen == "Team A, carries a token":
+                        master.state["cards"].clear()
+                        master.state["pending"].clear()
+                        continue
+                retry = refuses(getattr(master, action), tap(tag))
+                ok = {"onboard": not retry and phone.check(tag) == "Team A, empty",
+                      "load_token": tag.memory[256] == core.TOKEN_SIZE and master.state["counter"] == before + 1,
+                      "reset": not retry and bytes(tag.memory) == original}[action]
+                if not ok:
+                    expect(f"tag {action} cut at {cut}, after={after}", False, retry)
+                master.state["cards"].clear()
+                master.state["pending"].clear()
+    expect(f"Master recovers from {runs} interruptions with a tag", runs > 100)
+
+    runs = 0
+    for after in (False, True, "erased"):
+        for cut in range(1, 50):
+            tag = SimTag()
+            master.onboard(tap(tag))
+            master.load_token(tap(tag))
+            phone.reset()
+            tag.cut, tag.cut_after = tag.count + cut, after
+            first = phone.tap(master, tag)
+            reached, tag.cut = tag.count >= tag.cut, None
+            if not reached:
+                break
+            runs += 1
+            second = phone.tap(master, tag)
+            if not (first.startswith("again") and second.startswith("ok") and second.endswith("collected 1")
+                    and phone.check(tag) == "Team A, empty"):
+                expect(f"phone with tag cut at {cut}, after={after}", False, f"{first} / {second}")
+            master.state["cards"].clear()
+    expect(f"phone recovers from {runs} interruptions with a tag, and counts once", runs > 10)
 
 
 def test_joining(new_master, phone):
@@ -411,6 +516,7 @@ def main(folder):
     if PART in ("all", "cards"):
         test_cards(new_master, phone)
         test_keys(new_master)
+        test_fallback(new_master, phone)
     if PART in ("all", "bluetooth"):
         test_joining(new_master, phone)
         test_hand_in(new_master, phone)

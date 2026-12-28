@@ -89,6 +89,24 @@ Read the public status in step 1, before the login: afterwards the card uses enc
 
 If the connection breaks, ask the player to tap the same card again and start at step 1.
 
+### One tap, one action
+
+A phone can lose a card that is held still for up to about half a second, and then report it as new. After a finished
+tap (token taken, card empty, refused or only checked), ignore the same card until it has been away for 1.5 s.
+Otherwise a card that was only checked has its token taken a moment later. After a **failed** tap, don't wait: the
+player must be able to tap again at once. The same goes when the player asks to check a card: answer at once, also if
+the card is still there.
+
+### Fallback card: NTAG215
+
+Recognise it by the type of tag, not by trying commands: a wrong command breaks the connection. On Android it is a tag
+with `NfcA` and without `IsoDep`, with SAK 0. Byte 2 of page 3 is `3E`.
+
+- Read: `30` || page; the tag returns 16 bytes, four pages. Write: `A2` || page || 4 bytes; the tag returns `0A`.
+- There is no login. For the pages and the rules, see [CONTRACT.md](CONTRACT.md), section 7.
+- Taking a token follows the same steps as above, with these differences: read the token from page 65 up, empty the
+  tag by writing four zeros to page 64, and skip the public status.
+
 ## 3. Messages over Bluetooth LE
 
 Joining and handing in work the same way: the phone offers one message, and the Master fetches it and

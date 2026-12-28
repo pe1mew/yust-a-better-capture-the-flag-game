@@ -17,6 +17,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 PROTOTYPE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROTOTYPE))
 
+import fallback_tag  # noqa: E402
 import messages  # noqa: E402
 from ntag424 import CardError, _cmac  # noqa: E402
 
@@ -94,6 +95,7 @@ class Master:
     def __init__(self, path=STATE_FILE, say=print):
         self.path = Path(path)
         self.say = say
+        self.allow_fallback = False  # NTAG215 tags are cheaper but less safe, so using them is a choice
         self.state = json.loads(self.path.read_text()) if self.path.exists() else None
 
     # --- keys ---------------------------------------------------------------------------------
@@ -259,6 +261,9 @@ class Master:
         """
         self._need_keys()
         uid = card.uid.hex()
+        if fallback_tag.is_tag(card):
+            self._onboard_tag(card)
+            return
         versions = key_versions(card)
         if versions == [ONBOARDED] * 5:
             self._refuse_old_card(card)
@@ -292,12 +297,45 @@ class Master:
             raise CardError("the token file is not empty after onboarding")
         self.say("Card onboarded: it now has its own keys")
 
+    def _onboard_tag(self, card):
+        """Prepare an NTAG215. Safe to repeat; a token that is on it stays."""
+        uid = card.uid.hex()
+        if not self.allow_fallback:
+            raise CardError("this is an NTAG215; first allow fallback cards for this game")
+        fallback_tag.check_usable(card)
+        if uid not in self.state["cards"]:
+            if fallback_tag.team_of(card):
+                raise CardError("this tag belongs to another Master")
+            original = fallback_tag.pages(card, fallback_tag.FIRST, fallback_tag.COUNT)
+            self.state["cards"][uid] = {"kind": "ntag215", "scheme": KEY_SCHEME, "original": original.hex()}
+            self._save()
+        if fallback_tag.team_of(card) == TEAM:
+            self.say("This fallback card is already onboarded")
+            return
+        fallback_tag.prepare(card, TEAM)
+        self.say("Fallback card onboarded. Anyone with an NFC app can read or erase its token")
+
+    def _reset_tag(self, card):
+        uid = card.uid.hex()
+        saved = self.state["cards"].get(uid)
+        if saved is None:
+            self.say("This tag was not onboarded by this Master; left alone")
+            return
+        fallback_tag.restore(card, bytes.fromhex(saved["original"]))
+        self.state["pending"].pop(uid, None)
+        del self.state["cards"][uid]
+        self._save()
+        self.say("Fallback card restored: its contents are as they were before")
+
     def reset(self, card):
         """Restore factory contents, keys and key versions. Safe to repeat. Removes any token.
 
         The main key goes first: the other keys can then still be found from their versions."""
         self._need_keys()
         uid = card.uid.hex()
+        if fallback_tag.is_tag(card):
+            self._reset_tag(card)
+            return
         versions = key_versions(card)
         if ONBOARDED not in versions:
             if self.state["cards"].pop(uid, None):
@@ -330,12 +368,17 @@ class Master:
 
     def _read_token(self, card):
         """What the token file holds, as (token, receipt); empty bytes for what is not there."""
-        self._refuse_old_card(card)
-        versions = key_versions(card)
-        if versions != [ONBOARDED] * 5:
-            raise CardError("this card is not onboarded yet")
-        self._login(card, 3, ONBOARDED)
-        contents = card.read(FILE_NO, FILE_SIZE)
+        if fallback_tag.is_tag(card):
+            if card.uid.hex() not in self.state["cards"] or fallback_tag.team_of(card) != TEAM:
+                raise CardError("this tag is not onboarded yet")
+            contents = fallback_tag.read_record(card)
+        else:
+            self._refuse_old_card(card)
+            versions = key_versions(card)
+            if versions != [ONBOARDED] * 5:
+                raise CardError("this card is not onboarded yet")
+            self._login(card, 3, ONBOARDED)
+            contents = card.read(FILE_NO, FILE_SIZE)
         record = contents[1:1 + contents[0]]
         if len(record) not in (0, TOKEN_SIZE, RECEIPT_SIZE):
             raise CardError("the token file holds something unknown; left alone")
@@ -359,11 +402,15 @@ class Master:
                 pending = self._sign_token(card.uid, self.state["counter"])
                 self.state["pending"][uid] = pending.hex()
                 self._save()  # before writing, so the number is never used twice
-            record = (bytes([len(pending)]) + pending).ljust(FILE_SIZE, b"\x00")
-            card.write(FILE_NO, record)
-            if card.read(FILE_NO, FILE_SIZE) != record:
-                raise CardError("the token could not be read back")
-        self._set_status(card, CARD_CARRIES)
+            if fallback_tag.is_tag(card):
+                fallback_tag.write_token(card, pending)
+            else:
+                record = (bytes([len(pending)]) + pending).ljust(FILE_SIZE, b"\x00")
+                card.write(FILE_NO, record)
+                if card.read(FILE_NO, FILE_SIZE) != record:
+                    raise CardError("the token could not be read back")
+        if not fallback_tag.is_tag(card):  # on a tag, the length itself is public
+            self._set_status(card, CARD_CARRIES)
         del self.state["pending"][uid]
         self._save()
         self.say(f"Token loaded: {describe_token(pending)}")
@@ -413,6 +460,14 @@ class Master:
         return fields + messages.sign(self._signing_key(), fields)
 
     def show(self, card):
+        if fallback_tag.is_tag(card):
+            if card.uid.hex() not in (self.state or {}).get("cards", {}):
+                self.say("NTAG215, not onboarded by this Master")
+                return
+            token, receipt = self._read_token(card)
+            self.say("Fallback card, " + (f"carries a token: {describe_token(token)}" if token else
+                                          f"carries a receipt: {describe_receipt(receipt)}" if receipt else "empty"))
+            return
         versions = key_versions(card)
         replaced = versions.count(ONBOARDED)
         if replaced == 0:
