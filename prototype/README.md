@@ -18,12 +18,14 @@ app that takes tokens off cards and hands them in over Bluetooth.
 | Write, verify and empty a signed token | `03_token_roundtrip.py` | Passed |
 | Copy a token to a second card | `04_copy_test.py` | Passed: the copy is rejected |
 | Pull the card away during a write | `05_pull_away.py` | No damaged contents in 20 pulls |
+| Fallback card: NTAG215 | `07_ntag215.py` | Usable, with lower security; see [below](#fallback-card-ntag215) |
 | Replace and restore the factory keys | `06_replace_keys.py` | Passed for key 3 (token file) and key 0 (main key), on card 1 |
 
 ### Cards
 
 Ten NTAG424 DNA cards were checked: all have a valid NXP originality signature. Six MIFARE Classic 1K
-cards are not suitable, because their security is broken; they are useful as wrong cards in tests.
+cards are not suitable: their security is broken and iPhones can't read them. They are useful as wrong cards in
+tests. Six NTAG215 tags are a possible fallback.
 
 ### Token size and speed
 
@@ -61,6 +63,46 @@ With key 3 replaced, reading and writing the token file without a login was refu
 Beforehand, the script ran on a simulated card with the connection cut before and after every command:
 all 200 runs could be recovered. The real card was not pulled away during a key change.
 
+### Fallback card: NTAG215
+
+A cheaper card that Android and iPhone can both read. Tested on 28 December 2026 with one tag on the ACR1252U, not
+yet on a phone. **The tag is a copy:** it says it is an NTAG215, but NXP's signature is not valid. The other five
+tags bought with it were identified, but their signatures were not checked.
+
+| Step | NTAG215 | NTAG424 DNA |
+|---|---|---|
+| Write a token | 170 ms | 34 ms |
+| Read and verify | 28 ms | about 40 ms, with login |
+| Empty | 8 ms | 33 ms |
+
+The token (89 bytes, unchanged) is in pages 65 to 87. Page 64, the **marker**, holds the length, a format, the team and
+a spare byte. The marker is written last when loading, and is the only page that changes when emptying.
+
+| Pulled away while | Old value | New value | All zeros | Something else |
+|---|---|---|---|---|
+| Loading a token (20 pulls) | – | – | – | Never: the tag always counted as empty |
+| Switching the marker to empty (9 pulls) | 4 | 2 | 3 | 0 |
+| Switching the marker to token (11 pulls) | 6 | 2 | 3 | 0 |
+
+The tag erases a page before it writes it, so a broken write can leave zeros. Every value stayed the same when read 20
+times. With 0 out of 20, other outcomes in up to roughly 1 in 7 interruptions can't be ruled out.
+
+Rules that follow from this:
+
+1. **Only the length decides.** Length 0 means no token, whatever the rest says. The team may be erased as well; the
+   next game app fills it in.
+2. **Never rewrite the marker of a tag that carries a token**, for example to update its status. If that breaks off,
+   the token is gone.
+3. **An unknown length** means: tap again. Loading and taking follow the same order as on the NTAG424: save first,
+   change the card, read back.
+
+What is given up compared to the NTAG424:
+
+- Anyone with an NFC app can read, erase or copy a token, unless a password is set. A password is sent in the clear, so
+  it only helps a little. Not tested.
+- A token still can't be forged or counted twice: that depends on the signature and the Master, not on the card.
+- A read token is enough to claim a capture with a modified app. So don't mix both kinds of card in one game.
+
 ## Design points
 
 1. **An error doesn't mean the write failed.** In 6 of 20 pulls the write had succeeded although the
@@ -91,6 +133,7 @@ all 200 runs could be recovered. The real card was not pulled away during a key 
 
 - Pulling the card away during a key change.
 - Android phones other than the one used in the demo.
+- NTAG215 tags on a phone, their password, and tags of other makes.
 - Grants issued by a team leader's phone; in the demo the Master issues them.
 
 ## Running the tests
@@ -120,6 +163,8 @@ python3 prototype/01_inspect.py
 - `reader_sound.py off` switches off the reader's beeps. The driver blocks this by default: set
   `ifdDriverOptions` to `0x0001` in `/etc/libccid_Info.plist` and restart `pcscd` first. The reader
   remembers the setting, so the driver option can be set back to `0x0000` afterwards.
+- `07_ntag215.py` works only on the tag labelled E1 in the inventory: `check` (read-only), `roundtrip`, `pull` and
+  `flip`. It only writes pages 64 to 87, and puts back what was there.
 - `card_inventory.py A1 A2 ...` lists labelled cards without changing them, and checks NXP's originality
   signature on NTAG424 DNA cards. The list goes in `inventory/`, which git ignores.
 - `ntag424.py` holds the shared card code: login and encrypted read and write.
