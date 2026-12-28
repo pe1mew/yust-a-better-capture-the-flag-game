@@ -19,6 +19,8 @@ public final class Capture {
     /** What the phone remembers. Every call must be stored for good before it returns. */
     public interface Store {
         byte[] pending(String uid);
+        /** Forget a pending token that someone else turned out to have taken. */
+        void dropPending(String uid);
         void setPending(String uid, byte[] token);
         boolean isCollected(String serial);
         /** Keeps the token for the hand-in and drops the pending entry, in one step. */
@@ -47,16 +49,17 @@ public final class Capture {
     static final int ONBOARDED = 0x42;
     static final int FILE_NO = 3, FILE_SIZE = 128;
     static final int FIELDS_SIZE = 25, TOKEN_SIZE = FIELDS_SIZE + 64;
+    static final int RECEIPT_SIZE = 26 + 64;
 
-    private final byte[] cardMasterKey;
+    private final byte[] tokenFileKey;
     private final PublicKey teamKey;
     private final int team;
 
-    public Capture(byte[] cardMasterKey, byte[] teamPublicKey, int team) throws GeneralSecurityException {
-        if (cardMasterKey.length != 16) {
-            throw new GeneralSecurityException("card master key has the wrong size");
+    public Capture(byte[] tokenFileKey, byte[] teamPublicKey, int team) throws GeneralSecurityException {
+        if (tokenFileKey.length != 16) {
+            throw new GeneralSecurityException("token file key has the wrong size");
         }
-        this.cardMasterKey = cardMasterKey;
+        this.tokenFileKey = tokenFileKey;
         this.teamKey = decodeKey(teamPublicKey);
         this.team = team;
     }
@@ -70,7 +73,7 @@ public final class Capture {
         if (!shown.gameCard) {
             throw new Refused("This card is not onboarded");
         }
-        byte[] key = Ntag424.cmac(cardMasterKey, Ntag424.join(new byte[]{1}, uid, new byte[]{3}));
+        byte[] key = Ntag424.cmac(tokenFileKey, Ntag424.join(new byte[]{1}, uid, new byte[]{3}));
         try {
             card.login(3, key);
         } catch (Ntag424.CardException e) {
@@ -83,7 +86,13 @@ public final class Capture {
 
         byte[] contents = card.read(FILE_NO, FILE_SIZE);
         byte[] pending = store.pending(uidText);
-        if (contents[0] == 0) {
+        int length = contents[0] & 0xFF;
+        if (length == RECEIPT_SIZE && pending != null && serial(pending).equals(receiptSerial(contents))) {
+            // Our tap failed before the card was emptied, and then a flag took the token.
+            store.dropPending(uidText);
+            pending = null;
+        }
+        if (length == 0 || length == RECEIPT_SIZE) {  // a flag's receipt stays on the card for the issuer
             if (pending == null) {
                 shown.markEmpty(card);
                 throw new Refused("This card is empty", true);
@@ -94,7 +103,6 @@ public final class Capture {
             shown.markEmpty(card);
             return describe(pending);
         }
-        int length = contents[0] & 0xFF;
         if (length != TOKEN_SIZE) {
             throw new Refused("The card holds something that is not a token");
         }
@@ -139,6 +147,11 @@ public final class Capture {
 
     public static String serial(byte[] token) {
         return (token[1] & 0xFF) + "-" + (ByteBuffer.wrap(token).getInt(2) & 0xFFFFFFFFL);
+    }
+
+    /** Number of the token that a receipt is for: team at byte 10, counter at 11, after the length byte. */
+    private static String receiptSerial(byte[] contents) {
+        return (contents[11] & 0xFF) + "-" + (ByteBuffer.wrap(contents).getInt(12) & 0xFFFFFFFFL);
     }
 
     static String describe(byte[] token) {

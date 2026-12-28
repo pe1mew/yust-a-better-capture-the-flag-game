@@ -85,20 +85,33 @@ public final class Exchange {
         return Ntag424.join(new byte[]{JOIN}, invite, phoneKey);
     }
 
-    /** Returns the grant, or null if the Master refused the invite. */
-    public static byte[] readGrant(byte[] answer, byte[] phoneKey, int role) throws GeneralSecurityException {
+    /** What a phone gets when it joins. */
+    public static final class Joined {
+        public final byte[] grant, tokenFileKey;
+
+        Joined(byte[] grant, byte[] tokenFileKey) {
+            this.grant = grant;
+            this.tokenFileKey = tokenFileKey;
+        }
+    }
+
+    /** Returns null if the Master refused the invite. */
+    public static Joined readJoined(byte[] answer, byte[] phoneKey, int role) throws GeneralSecurityException {
         if (answer.length < 2 || answer[0] != JOIN) {
             throw new GeneralSecurityException("this is not an answer to a request to join");
         }
         if (answer[1] != JOINED) {
             return null;
         }
-        byte[] grant = Arrays.copyOfRange(answer, 2, answer.length);
-        if (grant.length != GRANT_SIZE || grant[2] != role
+        if (answer.length != 2 + GRANT_SIZE + 16) {
+            throw new GeneralSecurityException("the answer has the wrong length");
+        }
+        byte[] grant = Arrays.copyOfRange(answer, 2, 2 + GRANT_SIZE);
+        if (grant[2] != role
                 || !Arrays.equals(Arrays.copyOfRange(grant, 7, GRANT_FIELDS), phoneKey)) {
             throw new GeneralSecurityException("the grant is not for this phone");
         }
-        return grant;
+        return new Joined(grant, Arrays.copyOfRange(answer, 2 + GRANT_SIZE, answer.length));
     }
 
     // --- handing in ---

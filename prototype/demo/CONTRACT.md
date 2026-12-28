@@ -60,7 +60,7 @@ Byte 0 is the length of what follows; the rest is filled with zeros.
 |---|---|
 | 0 | Empty, whatever follows (new cards hold `00 7E`) |
 | 89 | A token |
-| 90 | A flag's receipt **[not built]**. The card carries no token |
+| 90 | A flag's receipt. The card carries no token |
 | Other | Unknown: refuse the card and leave it as it is |
 
 ### Public status
@@ -98,19 +98,19 @@ Show any other value as unknown. A card with a flag's receipt has status 1.
 
 | Key | Held by | Allows |
 |---|---|---|
-| Card master key | Master only **[not built: phones still get it]** | Everything on every card |
-| Token file key **[not built]** | Every phone and flag that joined | Reading and writing the token file and public status |
+| Card master key | Master only | Everything on every card |
+| Token file key | Master, and every phone and flag that joined. Never in a QR | Reading and writing the token file and public status |
 | Team private key | Issuer of that team | Making tokens and grants |
 | Team public key | Everyone who joined | Checking tokens |
 
 Card keys, for a card with a 7-byte UID:
 
-- Now: key *n* = AES-CMAC(card master key, `01` || UID || *n*), for *n* = 0 to 4
-- **[not built]** Token file key = AES-CMAC(card master key, `"ctfdemo-token-file"`), and key 3 = AES-CMAC(token
-  file key, `01` || UID || `03`). Keys 0, 1, 2 and 4 stay as they are
+- Token file key = AES-CMAC(card master key, `"ctfdemo-token-file"`)
+- Key 3 = AES-CMAC(token file key, `01` || UID || `03`)
+- Keys 0, 1, 2 and 4 = AES-CMAC(card master key, `01` || UID || key number)
 
-With this change the card itself keeps phones from onboarding, restoring or changing settings. Now only the app
-does. Cards onboarded before the change must be restored first.
+So the card itself keeps phones from onboarding, restoring or changing settings. Cards onboarded before
+28 December 2026 used the card master key for key 3 too: the Master can restore them, but not load them.
 
 ## 4. Who may do what
 
@@ -126,10 +126,10 @@ does. Cards onboarded before the change must be restored first.
 In the demo the Master is also the issuer. Every role that can take tokens can technically also write the token
 file, because the card has one key for both. It can't make a valid token (T4), but it could destroy one.
 
-## 5. Flag receipt **[not built]**
+## 5. Flag receipt
 
-Reserved now so that no app mistakes a receipt for a token. Proposed layout, 90 bytes, to be confirmed when the
-flag is built:
+The Master and the app already handle a card with a receipt (R2 and R3). Flags that write one are **[not built]**, and
+neither is checking the signature. The layout, 90 bytes, is a proposal until then:
 
 | Bytes | Field |
 |---|---|

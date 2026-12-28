@@ -64,10 +64,9 @@ class Phone:
         self._say("connect")
         return [r[2] for r in messages.receive(master, SimLink(self, **link))[2]]
 
-    def tap(self, setup_text, chip):
-        setup = json.loads(setup_text)
-        chip.auth = None
-        return self._card(f"tap {setup['cmk']} {setup['pub']} {setup['team']} {chip.uid.hex()}", chip)
+    def tap(self, master, chip):
+        return self._card(f"tap {master.token_file_key().hex()} {master.public_key().hex()} {core.TEAM} "
+                          f"{chip.uid.hex()}", chip)
 
     def check(self, chip):
         """What a phone that has not joined sees."""
@@ -157,12 +156,72 @@ def fails(func, *args, **options):
     return ""
 
 
+def test_receipt(master, phone, chip, token_file):
+    """A card with a flag's receipt counts as empty, and the receipt stays until a new token is loaded."""
+    receipt = core.RECEIPT_FIELDS.pack(0x52, 1, bytes(8), 1, 1, 1798372800, chip.uid) + bytes(64)
+    chip.file = (bytes([len(receipt)]) + receipt).ljust(128, b"\0")
+    with_receipt = chip.file
+    phone.reset()
+    line = phone.tap(master, chip)
+    expect("phone treats a card with a receipt as empty, and leaves it",
+           line.startswith("refused This card is empty") and chip.file == with_receipt, line)
+    phone._say(f"pending {chip.uid.hex()} {token_file[1:90].hex()}")
+    first, second = phone.tap(master, chip), phone.tap(master, chip)
+    expect("a token that the flag took is not claimed by an earlier broken tap",
+           first == second and first.endswith("collected 0"), first)
+    master.load_token(tap(chip))
+    expect("a new token replaces the receipt, which the Master keeps",
+           chip.file[0] == core.TOKEN_SIZE and receipt.hex() in master.state["receipts"])
+    chip.file = bytes([50]) + bytes(127)
+    line = phone.tap(master, chip)
+    expect("unknown contents are refused and left alone", line.startswith("refused The card holds")
+           and "unknown" in refuses(master.load_token, tap(chip)) and chip.file == bytes([50]) + bytes(127), line)
+    phone.reset()
+    chip.file = token_file
+    phone.tap(master, chip)
+
+
+def test_keys(new_master):
+    """The card itself keeps a phone from doing what only the Master may do."""
+    master, chip = new_master("keys"), SimCard()
+    master.onboard(tap(chip))
+    phone_key = core._cmac(master.token_file_key(), b"\x01" + chip.uid + bytes([3]))
+    card = tap(chip)
+    card.select()
+    card.login(3, phone_key)
+    expect("a phone can't change a card's keys", "919D" in refuses(card.change_key, 1, bytes(16), bytes(16), 9))
+    card.select()
+    card.login(3, phone_key)
+    expect("a phone can't change access rights",
+           "919D" in refuses(card._secure, 0x5F, bytes([2]), core.FACTORY_SETTINGS))
+    others = [core._cmac(master.token_file_key(), b"\x01" + chip.uid + bytes([n])) for n in (0, 1, 2, 4)]
+    expect("the token file key gives no other card key", not set(others) & set(chip.keys))
+
+    old = SimCard("04AABBCCDDEE11")
+    entry = {"factory_versions": [1] * 5, "factory_status": "000000"}
+    master.state["cards"][old.uid.hex()] = entry
+    old.keys = [master.card_key(old.uid, n) for n in range(5)]
+    old.versions, old.file = [0x42] * 5, core.EMPTY
+    old.settings[2] = core.GAME_SETTINGS
+    expect("a card from the older version gets no token", "older version" in refuses(master.load_token, tap(old)))
+    master.reset(tap(old))
+    expect("a card from the older version can be restored", old.keys == FACTORY and factory_new(old))
+
+
 def test_joining(new_master, phone):
     hunter, collector = messages.HUNTER, messages.COLLECTOR
     master = new_master("joining")
     qr = master.setup_text(hunter)
     phone.reset()
-    expect("a phone joins and gets its grant", phone.join(master, hunter, qr) and phone.ask("grant") != "none")
+    expect("the QR holds no card key", master.state["card_master_key"] not in qr
+           and master.token_file_key().hex() not in qr)
+    link = SimLink(phone)
+    setup = json.loads(qr)
+    phone._say(f"join {setup['mk']} {setup['inv']} {hunter}")
+    phone._say("connect")
+    messages.receive(master, link)
+    expect("a phone joins and gets its grant and the token file key", phone.ask("grant") != "none"
+           and link.answer == f"done joined {master.token_file_key().hex()}")
     phone.reset()
     expect("a used QR is refused for a second phone", not phone.join(master, hunter, qr)
            and phone.ask("grant") == "none")
@@ -264,6 +323,7 @@ def test_examples(phone, folder):
     setup = json.loads(examples["setup_qr"])
     expect("examples: keys, token and grant", master.public_key().hex() == setup["pub"]
            and messages.public_bytes(master.master_key()).hex() == setup["mk"]
+           and master.token_file_key().hex() == examples["token_file_key"]
            and all(master.card_key(token[10:17], n).hex() == k for n, k in enumerate(examples["card_keys"]))
            and master._token_valid(token) and master.grant_valid(bytes.fromhex(examples["grant"])))
     for name in ("join", "hand_in"):
@@ -288,7 +348,7 @@ def main(folder):
     chip = SimCard()
     expect("existing keys are not overwritten", refuses(master.create_keys))
     expect("token refused on a new card", refuses(master.load_token, tap(chip)))
-    line = phone.tap(master.setup_text(messages.HUNTER), chip)
+    line = phone.tap(master, chip)
     expect("phone refuses a new card", line.startswith("refused"), line)
 
     master.onboard(tap(chip))
@@ -298,7 +358,7 @@ def main(folder):
     chip.auth = None
     expect("nobody can change the status without a login",
            "919D" in refuses(tap(chip)._native, 0x8D, bytes([2, 255, 0, 0, 1, 0, 0, 2])))
-    line = phone.tap(master.setup_text(messages.HUNTER), chip)
+    line = phone.tap(master, chip)
     expect("phone refuses an empty card", line.startswith("refused This card is empty"), line)
 
     master.load_token(tap(chip))
@@ -307,33 +367,34 @@ def main(folder):
     expect("any phone sees: team A, carries a token", phone.check(chip) == "Team A, carries a token")
     expect("checking a card changes nothing", before == (chip.files[2], chip.file, chip.keys))
     expect("second token on a full card refused", refuses(master.load_token, tap(chip)))
-    line = phone.tap(master.setup_text(messages.HUNTER), chip)
+    line = phone.tap(master, chip)
     expect("phone takes and verifies the token", line.startswith("ok") and chip.file == core.EMPTY, line)
     expect("the status is empty again after that", phone.check(chip) == "Team A, empty")
     expect("a card that is not prepared is not a game card", phone.check(SimCard()) == "Not a game card")
     chip.files[2] = chip.files[2][:253] + bytes([1, 1, 77])
     expect("an unknown status is not guessed", phone.check(chip) == "Game card, unknown status")
     chip.files[2] = chip.files[2][:253] + bytes([1, 1, 2])
-    phone.tap(master.setup_text(messages.HUNTER), chip)
+    phone.tap(master, chip)
     expect("a wrong status is corrected by the next game app", phone.check(chip) == "Team A, empty")
+    test_receipt(master, phone, chip, saved)
     chip.file = saved
-    line = phone.tap(master.setup_text(messages.HUNTER), chip)
+    line = phone.tap(master, chip)
     expect("same token put back is refused", line.startswith("refused This token was already"), line)
 
     chip.file = core.EMPTY
     master.load_token(tap(chip))
     good = chip.file
     chip.file = good[:5] + bytes([good[5] ^ 1]) + good[6:]
-    line = phone.tap(master.setup_text(messages.HUNTER), chip)
+    line = phone.tap(master, chip)
     expect("changed token refused and left on the card",
            line.startswith("refused The signature") and chip.file != core.EMPTY, line)
     other = SimCard("04AABBCCDDEEFF")
     master.onboard(tap(other))
     other.file = good
-    line = phone.tap(master.setup_text(messages.HUNTER), other)
+    line = phone.tap(master, other)
     expect("token copied to another card refused", line.startswith("refused The token was copied"), line)
     stranger = new_master("b")
-    line = phone.tap(stranger.setup_text(messages.HUNTER), chip)
+    line = phone.tap(stranger, chip)
     expect("card of another Master refused", line.startswith("refused This card belongs"), line)
     chip.file = good
     master.reset(tap(chip))
@@ -379,12 +440,12 @@ def main(folder):
             master.load_token(tap(chip))
             phone.reset()
             chip.cut, chip.cut_after = chip.count + cut, after
-            first = phone.tap(master.setup_text(messages.HUNTER), chip)
+            first = phone.tap(master, chip)
             reached, chip.cut = chip.count >= chip.cut, None
             if not reached:
                 break
             runs += 1
-            second = phone.tap(master.setup_text(messages.HUNTER), chip)
+            second = phone.tap(master, chip)
             # Losing the card while only the status is written doesn't matter: the token is in.
             ok = (first.startswith("again") and second.startswith("ok")) or (
                 first.startswith("ok") and second.startswith("refused This card is empty"))
@@ -394,6 +455,7 @@ def main(folder):
             master.state["cards"].clear()
     expect(f"phone recovers from {runs} interruptions and counts the token once", runs > 10)
 
+    test_keys(new_master)
     test_joining(new_master, phone)
     test_hand_in(new_master, phone)
     test_examples(phone, folder)

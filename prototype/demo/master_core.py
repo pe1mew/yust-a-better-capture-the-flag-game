@@ -35,6 +35,13 @@ FIELDS = struct.Struct(">BBII7sii")
 TOKEN_VERSION = 2
 TOKEN_SIZE = FIELDS.size + 64
 
+# A flag's receipt in the token file (CONTRACT.md, section 5): kind, version, flag id, team, number,
+# time of delivery, card UID; then a signature. Flags are not built yet, so it is not checked.
+RECEIPT_FIELDS = struct.Struct(">BB8sBII7s")
+RECEIPT_SIZE = RECEIPT_FIELDS.size + 64
+
+KEY_SCHEME = 2  # how key 3 is made; cards from before that have no scheme in the key file
+
 # Public card status: three bytes at the end of the file that any phone can read. Only the token file
 # decides; this is information for people without a card key.
 STATUS_FILE, STATUS_OFFSET, STATUS_FORMAT = 2, 253, 1
@@ -57,6 +64,12 @@ def key_versions(card):
 def describe_token(token):
     _, team, counter, issued, _, _, _ = FIELDS.unpack(token[:FIELDS.size])
     return f"team {team}, number {counter}, issued {time.strftime('%H:%M:%S', time.localtime(issued))}"
+
+
+def describe_receipt(receipt):
+    _, _, flag, team, number, at, _ = RECEIPT_FIELDS.unpack(receipt[:RECEIPT_FIELDS.size])
+    return (f"token {number} of team {team} delivered to flag {flag.hex()[:4]} at "
+            f"{time.strftime('%H:%M:%S', time.localtime(at))}")
 
 
 def status_settings(card):
@@ -138,11 +151,24 @@ class Master:
         """A team's own key signs the grants of its members. In the real game its leader has it."""
         return self._key("team_signing_key" if team == TEAM else "hunter_team_key")
 
+    def token_file_key(self):
+        """The only card secret that phones get. It opens key 3, so not the card's other keys."""
+        self._need_keys()
+        return _cmac(bytes.fromhex(self.state["card_master_key"]), b"ctfdemo-token-file")
+
+    def _old_card(self, uid):
+        """True for a card that was onboarded when key 3 still came from the card master key."""
+        entry = self.state["cards"].get(uid.hex())
+        return entry is not None and entry.get("scheme") != KEY_SCHEME
+
     def card_key(self, uid, key_no):
-        return _cmac(bytes.fromhex(self.state["card_master_key"]), b"\x01" + uid + bytes([key_no]))
+        base = bytes.fromhex(self.state["card_master_key"])
+        if key_no == 3 and not self._old_card(uid):
+            base = self.token_file_key()
+        return _cmac(base, b"\x01" + uid + bytes([key_no]))
 
     def setup_text(self, role):
-        """Contents of a setup QR for one new phone, with a new one-time invite.
+        """Contents of a setup QR for one new phone, with a new one-time invite. Holds no card key.
 
         Only the newest unused invite of each role is valid, so an older photographed QR is worthless.
         """
@@ -153,9 +179,8 @@ class Master:
         code = os.urandom(messages.INVITE_SIZE).hex()
         invites[code] = {"role": role, "phone": None}
         self._save()
-        return json.dumps({"ctfdemo": 3, "role": role, "team": TEAM, "pub": self.public_key().hex(),
-                           "mk": messages.public_bytes(self.master_key()).hex(), "inv": code,
-                           "cmk": self.state["card_master_key"]}, separators=(",", ":"))
+        return json.dumps({"ctfdemo": 4, "role": role, "team": TEAM, "pub": self.public_key().hex(),
+                           "mk": messages.public_bytes(self.master_key()).hex(), "inv": code}, separators=(",", ":"))
 
     # --- grants -------------------------------------------------------------------------------
 
@@ -236,14 +261,15 @@ class Master:
         uid = card.uid.hex()
         versions = key_versions(card)
         if versions == [ONBOARDED] * 5:
-            carries = bool(self._read_token(card))  # also checks that it is one of ours
+            self._refuse_old_card(card)
+            carries = bool(self._read_token(card)[0])  # also checks that it is one of ours
             self._set_status(card, CARD_CARRIES if carries else CARD_EMPTY)
             self.say("This card is already onboarded; its public status is up to date")
             return
         if uid not in self.state["cards"]:
             if ONBOARDED in versions:
                 raise CardError("this card has replaced keys that this Master doesn't know")
-            self.state["cards"][uid] = {"factory_versions": versions,
+            self.state["cards"][uid] = {"factory_versions": versions, "scheme": KEY_SCHEME,
                                         "factory_status": bytes(read_status(card)).hex()}
             self._save()
 
@@ -298,19 +324,32 @@ class Master:
         self._save()
         self.say("Card restored: factory contents, and all five factory keys work")
 
+    def _refuse_old_card(self, card):
+        if self._old_card(card.uid):
+            raise CardError("this card was onboarded by an older version; restore it to factory first")
+
     def _read_token(self, card):
+        """What the token file holds, as (token, receipt); empty bytes for what is not there."""
+        self._refuse_old_card(card)
         versions = key_versions(card)
         if versions != [ONBOARDED] * 5:
             raise CardError("this card is not onboarded yet")
         self._login(card, 3, ONBOARDED)
         contents = card.read(FILE_NO, FILE_SIZE)
-        return contents[1:1 + contents[0]]
+        record = contents[1:1 + contents[0]]
+        if len(record) not in (0, TOKEN_SIZE, RECEIPT_SIZE):
+            raise CardError("the token file holds something unknown; left alone")
+        return (b"", record) if len(record) == RECEIPT_SIZE else (record, b"")
 
     def load_token(self, card):
         """Issue one token. After an error the same token is retried, never a second one."""
         self._need_keys()
         uid = card.uid.hex()
-        on_card = self._read_token(card)
+        on_card, receipt = self._read_token(card)
+        if receipt:  # keep it before the new token replaces it
+            self.state.setdefault("receipts", {})[receipt.hex()] = int(time.time())
+            self._save()
+            self.say(f"Receipt on the card: {describe_receipt(receipt)} (signature not checked yet)")
         pending = bytes.fromhex(self.state["pending"].get(uid, ""))
         if on_card and on_card != pending:
             raise CardError(f"this card already carries a token ({describe_token(on_card)})")
@@ -382,6 +421,8 @@ class Master:
             self.say(f"Onboarding was interrupted ({replaced} of 5 keys replaced); onboard it again to finish")
         else:
             self._need_keys()
-            token = self._read_token(card)
-            self.say(f"Onboarded, carries a token: {describe_token(token)}" if token else "Onboarded, empty")
+            token, receipt = self._read_token(card)
+            self.say(f"Onboarded, carries a token: {describe_token(token)}" if token
+                     else f"Onboarded, carries a receipt: {describe_receipt(receipt)}" if receipt
+                     else "Onboarded, empty")
             self.say(f"Public status, for any phone: {describe_status(read_status(card))}")

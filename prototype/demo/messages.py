@@ -109,7 +109,8 @@ def _join(master, message):
     if not message.signed_by(phone):
         raise MessageError("the request to join is not signed by that phone")
     grant = master.join(invite, phone)
-    answer = bytes([JOIN, JOINED if grant else INVITE_NOT_VALID]) + (grant or b"")
+    # The token file key goes along with the grant, so that only phones that joined can open cards.
+    answer = bytes([JOIN, JOINED]) + grant + master.token_file_key() if grant else bytes([JOIN, INVITE_NOT_VALID])
     return answer, ("join", ROLES[grant[2]] if grant else None)
 
 

@@ -1,6 +1,7 @@
 # Demo protocol
 
-Setup version 3. Version 2 had no grants and is no longer accepted.
+Setup version 4. Version 3 had the card master key in the QR and is no longer accepted. The rules that go with
+these formats are in [CONTRACT.md](CONTRACT.md).
 
 What a phone app must do to work with the demo Master: read the setup QR, join the game, take
 tokens off cards, and hand them in over Bluetooth LE. The Android app follows this, and an iPhone app can be built from it.
@@ -17,15 +18,15 @@ JSON text, with keys in hex:
 
 | Field | Meaning |
 |---|---|
-| `ctfdemo` | Setup version: 3. Refuse anything else |
+| `ctfdemo` | Setup version: 4. Refuse anything else |
 | `role` | 1 = collector, 2 = hunter |
 | `team` | Team whose tokens this phone takes off cards |
 | `pub` | That team's public key (P-256, 65 bytes, starts with `04`), to verify tokens |
 | `mk` | Master's public key (same format), to encrypt messages |
 | `inv` | One-time invite (16 bytes) |
-| `cmk` | Card master key (16 bytes) |
 
-- Every QR is for one phone. After scanning, the phone joins (section 4) and only then takes tokens.
+- Every QR is for one phone. After scanning, the phone joins (section 4) and only then gets the key that opens
+  cards. The QR itself holds no card key.
 - If `pub` differs from the previous setup, this is another Master: forget all stored tokens.
 - Scanning another QR of the same Master replaces the grant, but keeps tokens that are not handed in yet.
 
@@ -34,10 +35,12 @@ JSON text, with keys in hex:
 NTAG424 DNA, application `D2760000850101`, file 3 (128 bytes, encrypted communication).
 
 - An onboarded card reports version `42` (hex) for all five keys. `GetKeyVersion` works without a login.
-- Card key *n* = AES-CMAC(`cmk`, `01` || UID (7 bytes) || *n*). The app only needs key 3.
+- The app logs in with key 3 = AES-CMAC(token file key, `01` || UID (7 bytes) || `03`). It gets the token file key
+  when it joins.
 - Login is `AuthenticateEV2First`; reading and writing use `CommMode.Full`. See NXP's application note
   AN12196, or `Ntag424.java`.
-- File contents: length byte || token || zeros. A length of 0 means empty, whatever follows.
+- File contents: length byte || token || zeros. A length of 0 means empty, whatever follows. A length of 90 is a
+  flag's receipt: treat the card as empty and leave the receipt on it. Refuse any other length.
 
 ### Public status
 
@@ -72,7 +75,8 @@ is not used, so that phones don't mistake it for a standard NFC message.
 
 1. Check the key version, log in with key 3, and read the file.
 2. If it is empty and this card has a pending token, the previous tap succeeded: go to step 6.
-   If it is empty and nothing is pending, refuse.
+   If it is empty and nothing is pending, refuse. If it holds a receipt for the pending token itself, a flag took
+   that token: drop the pending entry and refuse.
 3. Check the signature, token version, team, and that the UID in the token is the card's UID. Refuse a
    token whose number was collected before.
 4. Save the token as pending for this card, **on disk, before changing the card**.
@@ -128,11 +132,11 @@ the last write. Without a complete, valid answer it changes nothing and tries ag
 ## 4. Joining
 
 - *content* = `03` || invite (16) || public phone key (65)
-- *answer* = `03` || status (1) || grant, if the status is 1
+- *answer* = `03` || status (1), and if the status is 1 also || grant (136) || token file key (16)
 
 | Status | Meaning |
 |---|---|
-| 1 | Joined; the grant follows |
+| 1 | Joined; the grant and the token file key follow. Store them in one step |
 | 2 | The invite was used by another phone, or replaced by a newer one. Ask for a new QR |
 
 The same phone may repeat a request with the same invite and gets the same grant.
@@ -172,9 +176,8 @@ also when a collector had handed it in earlier.
 
 ## Limits of this demo
 
-- The setup QR contains the card master key. A photo of it can't be used to join after the invite is used,
-  but whoever has the key can still open, empty and rewrite cards. Sending the key along with the grant
-  instead would solve that.
+- Every phone that joined has the token file key, so a modified app could empty or overwrite any token file. It
+  can't make a valid token, or change a card's keys or settings.
 - Grants can't be withdrawn and don't expire.
 - A pending token whose card never comes back is not handed in.
 - Someone who gets hold of the Master's private key can read messages recorded earlier.

@@ -2,7 +2,8 @@
 
 The Linux Master creates the keys, onboards NTAG424 DNA cards and loads a signed token. An Android app
 takes the token off the card, verifies it, and hands it in to the Master over Bluetooth. No network is
-needed. [PROTOCOL.md](PROTOCOL.md) describes the formats, for building an app on another platform.
+needed. [PROTOCOL.md](PROTOCOL.md) describes the formats, for building an app on another platform, and
+[CONTRACT.md](CONTRACT.md) the rules for tokens and cards.
 
 This tests the technique; it doesn't decide the design. See the [prototype README](../README.md) for
 the earlier card tests.
@@ -22,6 +23,9 @@ Run on 27 December 2026 with an ACR1252U, one NTAG424 DNA card and a Samsung Gal
 - The public card status works on a real card (28 December 2026): readable without a login in about 8 ms, and
   writing without the key is refused. The phone set it to "empty" after taking the token, and restoring the
   card brought back the original access settings.
+
+- With the token file key, which a phone gets when it joins, two real cards were onboarded and the phone took and
+  handed in a token as a collector. The Master counted it as delivered.
 
 Points for the design:
 
@@ -46,7 +50,7 @@ Points for the design:
   risking a failed login.
 - **P-256 instead of Ed25519** for signatures: every Android version supports it, at the same size.
 
-Not tested on a phone: the collector role (only in simulation), other models, copied or forged tokens, walking away during a hand-in (these last two
+Not tested on real hardware: restoring a card with the token file key, a card with a flag's receipt, other models, copied or forged tokens, walking away during a hand-in (these last two
 only in simulation), a large hand-in, and two phones handing in at once.
 
 ## Demo steps
@@ -72,7 +76,8 @@ stopped, and a token is never issued or counted twice.
 
 | Key | Where | Used for |
 |---|---|---|
-| Card master key | Master and app | Deriving five keys per card from its UID |
+| Card master key | Master only | Deriving the keys of every card from its UID |
+| Token file key | Master, and the app after joining | Deriving key 3 of a card, for the token file only |
 | Card keys | On each card | Access to the card |
 | Team signing key (P-256) | Master only | Signing tokens |
 | Team public key | Setup QR | Verifying tokens in the app |
@@ -82,8 +87,8 @@ stopped, and a token is never issued or counted twice.
 
 - The Master's secrets are in `prototype/keys/demo-master.json`, which git ignores. **Back it up while
   cards are onboarded:** without it they can't be changed or restored to factory settings.
-- The setup QR contains the card master key. Anyone who photographs it can open, empty and rewrite the
-  cards, but can't sign new tokens.
+- The setup QR holds no card key. A phone gets the token file key when it joins, so a photo of a used QR is
+  worthless. That key only opens the token file: the card itself refuses to let a phone change keys or settings.
 - Onboarding replaces all five card keys. Key 2 can also read the token file, so replacing only
   keys 0 and 3 would leave tokens readable with the factory key.
 
@@ -103,4 +108,5 @@ with `JAVA_HOME` and `ANDROID_HOME` set and the phone connected with USB debuggi
 `tests/test_demo.py [path to a JDK]` runs without a reader, card or phone. It lets the Master's code and
 the app's card code work on the same simulated card, cuts the connection before and after every
 command, and tries changed, copied and repeated tokens. It does the same for the hand-in, and checks both
-sides against the worked examples in `tests/examples.json`.
+sides against the worked examples in `tests/examples.json`. After a change to the formats, make new examples with
+`tests/make_examples.py`.

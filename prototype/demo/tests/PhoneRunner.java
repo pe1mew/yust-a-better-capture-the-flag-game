@@ -14,7 +14,7 @@ import nl.pe1mew.ctfdemo.Ntag424;
 
 /**
  * Runs the app's real card code on a PC. test_demo.py plays the card over a pipe.
- * In:  "tap masterKey publicKey team uid". Out: "apdu ..." (answered with hex or "cut"), "ok ...",
+ * In:  "tap tokenFileKey publicKey team uid". Out: "apdu ..." (answered with hex or "cut"), "ok ...",
  * "refused ...", "again ..." or "error ...".
  * For the Master: "newphone" makes a new key, "join masterKey invite role" and "handin masterKey" prepare
  * a message, "connect" starts a connection, "chunk n" returns a part, and "answer hex" delivers one:
@@ -28,6 +28,7 @@ public class PhoneRunner {
 
         public byte[] pending(String uid) { return pending.get(uid); }
         public void setPending(String uid, byte[] token) { pending.put(uid, token); }
+        public void dropPending(String uid) { pending.remove(uid); }
         public boolean isCollected(String serial) { return collected.contains(serial); }
         public void collect(String serial, String uid, byte[] token) {
             collected.add(serial);
@@ -106,6 +107,9 @@ public class PhoneRunner {
                         public byte[] sign(byte[] data) { return Ntag424.hex(p[3]); }
                     }, keys(p[4], p[5]));
                     continue;
+                case "pending":  // uid token: as if an earlier tap broke off before the card was emptied
+                    store.setPending(p[1], Ntag424.hex(p[2]));
+                    continue;
                 case "content":
                     System.out.println("=" + Ntag424.hex(content));
                     continue;
@@ -133,8 +137,10 @@ public class PhoneRunner {
                         if (plain == null) {
                             System.out.println("more");
                         } else if (plain[0] == 3) {
-                            grant = Exchange.readGrant(plain, phone.publicKey(), role);
-                            System.out.println(grant == null ? "done refused" : "done joined");
+                            Exchange.Joined joined = Exchange.readJoined(plain, phone.publicKey(), role);
+                            grant = joined == null ? null : joined.grant;
+                            System.out.println(joined == null ? "done refused"
+                                    : "done joined " + Ntag424.hex(joined.tokenFileKey));
                         } else {
                             Map<String, Integer> results = Exchange.readReceipt(plain, tokens);
                             store.toHandIn.keySet().removeAll(results.keySet());

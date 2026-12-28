@@ -42,7 +42,8 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
     private SharedPreferences saved;
     private NfcAdapter nfc;
     private volatile Capture capture;
-    private volatile byte[] masterKey;
+    private volatile byte[] masterKey, teamKey;
+    private volatile int team;
     private Button handInButton;
     private volatile MessageServer server;
     private volatile byte[] invite;
@@ -131,7 +132,7 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
             show(RED, "No NFC", "This phone has no NFC, so it can't read cards.");
         } else if (!nfc.isEnabled()) {
             show(ORANGE, "NFC is off", "Switch on NFC in the phone's settings.");
-        } else if (capture == null) {
+        } else if (masterKey == null) {
             show(GREY, "Not set up", "Scan the setup QR shown by the Master, or tap a card to see its status.");
         } else if (grant() == null) {
             show(ORANGE, "Not joined yet", "Stay close to the Master and press \"Join the game\".");
@@ -156,7 +157,7 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
     /** Use a setup QR. Changes nothing if it is not valid. */
     private void apply(String text) throws Exception {
         JSONObject setup = new JSONObject(text);
-        if (setup.getInt("ctfdemo") != 3) {
+        if (setup.getInt("ctfdemo") != 4) {
             throw new IllegalArgumentException("unknown setup version");
         }
         int newRole = setup.getInt("role");
@@ -165,11 +166,19 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
         if ((newRole != Exchange.HUNTER && newRole != Exchange.COLLECTOR) || code.length != 16) {
             throw new IllegalArgumentException("unknown role or invite");
         }
-        capture = new Capture(Ntag424.hex(setup.getString("cmk")), Ntag424.hex(setup.getString("pub")),
-                setup.getInt("team"));
+        byte[] pub = Ntag424.hex(setup.getString("pub"));
+        Capture.decodeKey(pub);
+        teamKey = pub;
+        team = setup.getInt("team");
         masterKey = key;
         invite = code;
         role = newRole;
+        openCards(saved.getString("tokenFileKey", null));
+    }
+
+    /** Taking tokens is possible only with the key that the Master sends when this phone joins. */
+    private void openCards(String key) throws GeneralSecurityException {
+        capture = key == null ? null : new Capture(Ntag424.hex(key), teamKey, team);
     }
 
     private String roleName() {
@@ -281,15 +290,17 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
 
         @Override
         public void finished(byte[] answer) throws GeneralSecurityException {
-            byte[] grant = Exchange.readGrant(answer, phoneKey, role);
-            if (grant == null) {
+            Exchange.Joined joined = Exchange.readJoined(answer, phoneKey, role);
+            if (joined == null) {
                 finish(RED, "Not accepted", "This QR was already used, or a newer one has replaced it. "
                         + "Ask for a new QR.");
                 return;
             }
-            if (!saved.edit().putString("grant", Ntag424.hex(grant)).commit()) {
+            String key = Ntag424.hex(joined.tokenFileKey);
+            if (!saved.edit().putString("grant", Ntag424.hex(joined.grant)).putString("tokenFileKey", key).commit()) {
                 throw new IllegalStateException("could not save the grant");  // the Master will retry
             }
+            openCards(key);
             finish(GREEN, "You are a " + roleName().toLowerCase(java.util.Locale.ROOT),
                     "Hold a card against the back of the phone to take its token.");
         }
@@ -365,7 +376,9 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
                 edit.clear();  // another Master numbers its tokens from 1 again
             }
             // The old grant may be for another role. Tokens that were not handed in yet are kept.
-            edit.putString("setup", text).putString("master", master).remove("grant").commit();
+            edit.putString("setup", text).putString("master", master).remove("grant")
+                    .remove("tokenFileKey").commit();
+            capture = null;  // until this phone has joined again
             talkToMaster();
         } catch (Exception e) {
             show(RED, "Wrong QR", "This is not a setup QR from the demo Master.");
@@ -518,6 +531,11 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
         public byte[] pending(String uid) {
             String text = saved.getString("pending-" + uid, null);
             return text == null ? null : Ntag424.hex(text);
+        }
+
+        @Override
+        public void dropPending(String uid) {
+            check(saved.edit().remove("pending-" + uid).commit());
         }
 
         @Override
