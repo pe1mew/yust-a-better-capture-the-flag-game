@@ -34,7 +34,7 @@ class Phone:
     def __init__(self, folder):
         tool = lambda name: str(JDK / "bin" / name) if JDK else name  # noqa: E731
         app = DEMO / "android/app/src/main/java/nl/pe1mew/ctfdemo"
-        sources = [app / f"{name}.java" for name in ("Ntag424", "Capture", "Exchange", "Identity")]
+        sources = [app / f"{name}.java" for name in ("Ntag424", "CardStatus", "Capture", "Exchange", "Identity")]
         sources.append(DEMO / "tests/PhoneRunner.java")
         subprocess.run([tool("javac"), "-d", folder, *map(str, sources)], check=True)
         self.process = subprocess.Popen([tool("java"), "-cp", folder, "PhoneRunner"], text=True,
@@ -67,7 +67,15 @@ class Phone:
     def tap(self, setup_text, chip):
         setup = json.loads(setup_text)
         chip.auth = None
-        self._say(f"tap {setup['cmk']} {setup['pub']} {setup['team']} {chip.uid.hex()}")
+        return self._card(f"tap {setup['cmk']} {setup['pub']} {setup['team']} {chip.uid.hex()}", chip)
+
+    def check(self, chip):
+        """What a phone that has not joined sees."""
+        return self._card("check", chip)
+
+    def _card(self, command, chip):
+        chip.auth = None
+        self._say(command)
         while (line := self.process.stdout.readline().strip()).startswith("apdu "):
             try:
                 data, sw1, sw2 = chip.transmit(bytes.fromhex(line[5:]))
@@ -106,6 +114,12 @@ def expect(label, ok, detail=""):
     print(f"{'PASS' if ok else 'FAIL'}: {label}" + (f"  [{detail}]" if detail else ""))
     if not ok:
         sys.exit(1)
+
+
+def factory_new(chip):
+    """Contents and access settings are as on a new card."""
+    return (chip.file == FACTORY_FILE and chip.files[2] == bytes(256)
+            and chip.settings == SimCard().settings)
 
 
 def refuses(func, *args):
@@ -280,14 +294,28 @@ def main(folder):
     master.onboard(tap(chip))
     expect("all five keys are replaced and different", len(set(chip.keys)) == 5 and bytes(16) not in chip.keys)
     expect("factory contents are cleared", chip.file == core.EMPTY)
+    expect("any phone sees: team A, empty", phone.check(chip) == "Team A, empty")
+    chip.auth = None
+    expect("nobody can change the status without a login",
+           "919D" in refuses(tap(chip)._native, 0x8D, bytes([2, 255, 0, 0, 1, 0, 0, 2])))
     line = phone.tap(master.setup_text(messages.HUNTER), chip)
     expect("phone refuses an empty card", line.startswith("refused This card is empty"), line)
 
     master.load_token(tap(chip))
     saved = chip.file
+    before = bytes(chip.files[2]), saved, list(chip.keys)
+    expect("any phone sees: team A, carries a token", phone.check(chip) == "Team A, carries a token")
+    expect("checking a card changes nothing", before == (chip.files[2], chip.file, chip.keys))
     expect("second token on a full card refused", refuses(master.load_token, tap(chip)))
     line = phone.tap(master.setup_text(messages.HUNTER), chip)
     expect("phone takes and verifies the token", line.startswith("ok") and chip.file == core.EMPTY, line)
+    expect("the status is empty again after that", phone.check(chip) == "Team A, empty")
+    expect("a card that is not prepared is not a game card", phone.check(SimCard()) == "Not a game card")
+    chip.files[2] = chip.files[2][:253] + bytes([1, 1, 77])
+    expect("an unknown status is not guessed", phone.check(chip) == "Game card, unknown status")
+    chip.files[2] = chip.files[2][:253] + bytes([1, 1, 2])
+    phone.tap(master.setup_text(messages.HUNTER), chip)
+    expect("a wrong status is corrected by the next game app", phone.check(chip) == "Team A, empty")
     chip.file = saved
     line = phone.tap(master.setup_text(messages.HUNTER), chip)
     expect("same token put back is refused", line.startswith("refused This token was already"), line)
@@ -310,7 +338,7 @@ def main(folder):
     chip.file = good
     master.reset(tap(chip))
     expect("restore brings back factory keys, versions and contents", chip.keys == FACTORY and chip.versions == [1] * 5
-           and chip.file == FACTORY_FILE)
+           and factory_new(chip))
     master.onboard(tap(chip))
     expect("a restored card can be onboarded again", chip.versions == [0x42] * 5)
 
@@ -329,12 +357,14 @@ def main(folder):
                 # An action that finished just before the cut may refuse to run again; that is fine.
                 retry = refuses(getattr(master, action), tap(chip))
                 if action == "onboard":
-                    ok = not retry and chip.versions == [0x42] * 5 and chip.file == core.EMPTY
+                    ok = (not retry and chip.versions == [0x42] * 5 and chip.file == core.EMPTY
+                          and chip.files[2][253:] == bytes([1, 1, core.CARD_EMPTY]))
                 elif action == "load_token":
                     ok = chip.file[0] == core.TOKEN_SIZE and master.state["counter"] == before + 1
+                    ok = ok and chip.files[2][253:] == bytes([1, 1, core.CARD_CARRIES])
                 else:
                     ok = (not retry and chip.keys == FACTORY and chip.versions == [1] * 5
-                          and chip.file == FACTORY_FILE)
+                          and factory_new(chip))
                 if not ok or chip.failed_logins:
                     expect(f"{action} cut at {cut}, after={after}", False, retry)
                 master.state["cards"].clear()
@@ -355,8 +385,11 @@ def main(folder):
                 break
             runs += 1
             second = phone.tap(master.setup_text(messages.HUNTER), chip)
-            if not (first.startswith("again") and second.startswith("ok") and second.endswith("collected 1")
-                    and chip.file == core.EMPTY):
+            # Losing the card while only the status is written doesn't matter: the token is in.
+            ok = (first.startswith("again") and second.startswith("ok")) or (
+                first.startswith("ok") and second.startswith("refused This card is empty"))
+            if not (ok and second.endswith("collected 1") and chip.file == core.EMPTY
+                    and phone.check(chip) == "Team A, empty"):
                 expect(f"phone cut at {cut}, after={after}", False, f"{first} / {second}")
             master.state["cards"].clear()
     expect(f"phone recovers from {runs} interruptions and counts the token once", runs > 10)

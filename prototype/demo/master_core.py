@@ -34,6 +34,16 @@ FACTORY_CONTENTS = b"\x00\x7E" + bytes(126)  # as found on new cards
 FIELDS = struct.Struct(">BBII7sii")
 TOKEN_VERSION = 2
 TOKEN_SIZE = FIELDS.size + 64
+
+# Public card status: three bytes at the end of the file that any phone can read. Only the token file
+# decides; this is information for people without a card key.
+STATUS_FILE, STATUS_OFFSET, STATUS_FORMAT = 2, 253, 1
+CARD_EMPTY, CARD_CARRIES = 1, 2
+STATUS_WORDS = {CARD_EMPTY: "empty", CARD_CARRIES: "carries a token"}
+# Communication mode and access rights: read/write, change, read, write (E = everyone, 0 to 4 = key).
+FACTORY_SETTINGS = bytes.fromhex("00E0EE")  # everyone may read and write
+GAME_SETTINGS = bytes.fromhex("0330E3")  # everyone may read, only key 3 may write
+
 TEAM = 1  # the hunted team, whose tokens are on the cards
 HUNTER_TEAM = 2
 
@@ -47,6 +57,24 @@ def key_versions(card):
 def describe_token(token):
     _, team, counter, issued, _, _, _ = FIELDS.unpack(token[:FIELDS.size])
     return f"team {team}, number {counter}, issued {time.strftime('%H:%M:%S', time.localtime(issued))}"
+
+
+def status_settings(card):
+    card.select()
+    return card._native(0xF5, [STATUS_FILE])[1:4]
+
+
+def read_status(card):
+    """The public status as (format, team, status). Needs no login."""
+    card.select()
+    return tuple(card.read_public(STATUS_FILE, STATUS_OFFSET, 3))
+
+
+def describe_status(status):
+    form, team, value = status
+    if form != STATUS_FORMAT or value not in STATUS_WORDS:
+        return "not set or unknown"
+    return f"team {chr(64 + team)}, {STATUS_WORDS[value]}"
 
 
 class Master:
@@ -176,6 +204,28 @@ class Master:
         if key_versions(card)[key_no] != version:
             raise CardError(f"key {key_no} was not changed")
 
+    def _change_status_settings(self, card, wanted):
+        """Set who may write the status file, unless that is already right. Uses the main key."""
+        current = status_settings(card)
+        if current == wanted:
+            return
+        if current not in (FACTORY_SETTINGS, GAME_SETTINGS):
+            raise CardError(f"the public file has unexpected settings ({current.hex()}); left alone")
+        self._login(card, 0, key_versions(card)[0])
+        card._secure(0x5F, bytes([STATUS_FILE]), wanted)
+        if status_settings(card) != wanted:
+            raise CardError("the settings of the public file were not changed")
+
+    def _write_status(self, card, data):
+        self._login(card, 3, key_versions(card)[3])
+        card.write(STATUS_FILE, data, STATUS_OFFSET)
+        if read_status(card) != tuple(data):
+            raise CardError("the public status could not be read back")
+
+    def _set_status(self, card, value):
+        self._change_status_settings(card, GAME_SETTINGS)
+        self._write_status(card, bytes([STATUS_FORMAT, TEAM, value]))
+
     def onboard(self, card):
         """Give the card its own keys. Safe to repeat: it continues where it was interrupted.
 
@@ -186,13 +236,15 @@ class Master:
         uid = card.uid.hex()
         versions = key_versions(card)
         if versions == [ONBOARDED] * 5:
-            self._login(card, 0, ONBOARDED)  # check that it is one of ours
-            self.say("This card is already onboarded")
+            carries = bool(self._read_token(card))  # also checks that it is one of ours
+            self._set_status(card, CARD_CARRIES if carries else CARD_EMPTY)
+            self.say("This card is already onboarded; its public status is up to date")
             return
         if uid not in self.state["cards"]:
             if ONBOARDED in versions:
                 raise CardError("this card has replaced keys that this Master doesn't know")
-            self.state["cards"][uid] = {"factory_versions": versions}
+            self.state["cards"][uid] = {"factory_versions": versions,
+                                        "factory_status": bytes(read_status(card)).hex()}
             self._save()
 
         self._login(card, 3, versions[3])
@@ -202,6 +254,8 @@ class Master:
         if contents != EMPTY:  # factory contents: 00 7E, then zeros
             card.write(FILE_NO, EMPTY)
             self.say("Cleared the token file")
+        self._set_status(card, CARD_EMPTY)
+        self.say("Public status set: any phone can read it, only game apps can change it")
 
         for key_no in (1, 2, 3, 4, 0):
             if versions[key_no] != ONBOARDED:
@@ -230,7 +284,11 @@ class Master:
         card.write(FILE_NO, FACTORY_CONTENTS)
         self.state["pending"].pop(uid, None)
         self._save()
-        original = self.state["cards"][uid]["factory_versions"]
+        saved = self.state["cards"][uid]
+        if status_settings(card) != FACTORY_SETTINGS:
+            self._write_status(card, bytes.fromhex(saved.get("factory_status", "000000")))
+            self._change_status_settings(card, FACTORY_SETTINGS)
+        original = saved["factory_versions"]
         for key_no in (0, 4, 3, 2, 1):
             if versions[key_no] == ONBOARDED:
                 self._change(card, key_no, self.card_key(card.uid, key_no), FACTORY_KEY, original[key_no])
@@ -266,6 +324,7 @@ class Master:
             card.write(FILE_NO, record)
             if card.read(FILE_NO, FILE_SIZE) != record:
                 raise CardError("the token could not be read back")
+        self._set_status(card, CARD_CARRIES)
         del self.state["pending"][uid]
         self._save()
         self.say(f"Token loaded: {describe_token(pending)}")
@@ -325,3 +384,4 @@ class Master:
             self._need_keys()
             token = self._read_token(card)
             self.say(f"Onboarded, carries a token: {describe_token(token)}" if token else "Onboarded, empty")
+            self.say(f"Public status, for any phone: {describe_status(read_status(card))}")

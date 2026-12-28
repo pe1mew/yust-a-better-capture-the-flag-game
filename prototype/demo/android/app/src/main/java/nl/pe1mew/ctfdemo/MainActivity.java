@@ -46,6 +46,7 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
     private Button handInButton;
     private volatile MessageServer server;
     private volatile byte[] invite;
+    private volatile boolean checkNext;  // only look at the next card
     private volatile int role;
     private static final int ASK_BLUETOOTH = 7;
     private static final long TIMEOUT_MS = 120_000;
@@ -96,6 +97,13 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         below.topMargin = space;  // keep the buttons apart, so that nobody presses the wrong one
         page.addView(scan, below);
+        Button check = new Button(this);
+        check.setText("Check a card");
+        check.setOnClickListener(v -> {
+            checkNext = true;
+            show(GREY, "Check a card", "Hold a card against the phone. Nothing is taken from it.");
+        });
+        page.addView(check, new LinearLayout.LayoutParams(below));
         ScrollView scroll = new ScrollView(this);
         scroll.addView(page);
         // Recent Android versions draw apps behind the status bar unless they make room for it.
@@ -124,7 +132,7 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
         } else if (!nfc.isEnabled()) {
             show(ORANGE, "NFC is off", "Switch on NFC in the phone's settings.");
         } else if (capture == null) {
-            show(GREY, "Not set up", "Scan the setup QR shown by the Master.");
+            show(GREY, "Not set up", "Scan the setup QR shown by the Master, or tap a card to see its status.");
         } else if (grant() == null) {
             show(ORANGE, "Not joined yet", "Stay close to the Master and press \"Join the game\".");
         } else {
@@ -412,8 +420,8 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
         if (server != null) {
             return;  // busy with the Master; the card stays as it is
         }
-        if (current == null || grant() == null) {
-            showReady();
+        if (checkNext || current == null || grant() == null) {
+            checkCard(tag);
             return;
         }
         IsoDep iso = IsoDep.get(tag);
@@ -460,6 +468,38 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
             } catch (IOException | SecurityException ignored) {
                 // The card is already gone.
             }
+        }
+    }
+
+    /** What a phone can do without joining: read the public status. Never changes the card. */
+    private void checkCard(Tag tag) {
+        IsoDep iso = IsoDep.get(tag);
+        CardStatus card = null;
+        if (iso != null) {
+            show(ORANGE, "Reading\u2026", "Hold the card still until the phone vibrates.");
+            try {
+                iso.connect();
+                iso.setTimeout(2000);
+                card = CardStatus.read(new Ntag424(iso::transceive));
+            } catch (IOException | SecurityException e) {
+                vibrate(false);
+                show(ORANGE, "Card moved too early", "Hold the card still until the phone vibrates.");
+                return;
+            } finally {
+                try {
+                    iso.close();
+                } catch (IOException | SecurityException ignored) {
+                    // The card is already gone.
+                }
+            }
+        }
+        checkNext = false;  // only now: if the card moved too early, the next tap is still a check
+        vibrate(false);
+        if (card == null || !card.gameCard) {
+            show(RED, "Not a game card", "This card was not prepared for the game.");
+        } else {
+            show(card.value == CardStatus.CARRIES ? GREEN : GREY, card.describe(),
+                    "This is what the card says. Nothing was taken.");
         }
     }
 

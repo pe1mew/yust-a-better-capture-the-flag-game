@@ -18,8 +18,35 @@ class SimCard:
     def __init__(self, uid="04112233445566"):
         self.uid = bytes.fromhex(uid)
         self.keys, self.versions = [bytes(16)] * 5, [1] * 5
-        self.file, self.auth = FACTORY_FILE, None
+        self.files = {2: bytes(256), 3: FACTORY_FILE}
+        self.settings = {2: bytes.fromhex("00E0EE"), 3: bytes.fromhex("033023")}
+        self.auth = None
         self.count, self.cut, self.cut_after, self.failed_logins = 0, None, False, 0
+
+    @property
+    def file(self):
+        return self.files[3]
+
+    @file.setter
+    def file(self, data):
+        self.files[3] = data
+
+    def _may(self, n, write):
+        """True if the current login may read or write file n; None stands for no login."""
+        _, first, second = self.settings[n]
+        return (self.auth if self.auth is not None else 0xE) in (first >> 4, second & 15 if write else second >> 4)
+
+    def _access(self, write, header, data=b""):
+        """Read or write part of a file. Returns (data, status word)."""
+        n, offset = header[0], int.from_bytes(header[1:4], "little")
+        end = offset + int.from_bytes(header[4:7], "little")
+        if not self._may(n, write):
+            return b"", 0x919D
+        if end > len(self.files[n]) or (write and len(data) != end - offset):
+            return b"", 0x91BE
+        if write:
+            self.files[n] = self.files[n][:offset] + data + self.files[n][end:]
+        return (b"" if write else self.files[n][offset:end]), 0x9100
 
     def connect(self, **_):
         self.auth = None
@@ -63,6 +90,11 @@ class SimCard:
             return self._finish_login(data)
         if cmd == 0x64 and self.auth is None:
             return bytes([self.versions[data[0]]]), 0x9100
+        if cmd == 0xF5 and self.auth is None:
+            n = data[0]
+            return b"\0" + self.settings[n] + len(self.files[n]).to_bytes(3, "little"), 0x9100
+        if cmd in (0xAD, 0x8D) and self.auth is None:
+            return self._access(cmd == 0x8D, data[:7], data[7:])
         if self.auth is None:
             return b"", 0x91AE
         body, mac = data[:-8], data[-8:]
@@ -85,16 +117,24 @@ class SimCard:
                 return b"", 0x911E
             self.keys[n], self.versions[n] = new, plain[16]
             self.ctr += 1
-        elif cmd in (0xAD, 0x8D):
-            if self.auth != 3 or body[:7] != bytes([3, 0, 0, 0, 128, 0, 0]):
+        elif cmd == 0x5F:
+            n = body[0]
+            if self.auth != self.settings[n][1] & 15:
                 return b"", 0x919D
+            self.settings[n] = _unpad(_aes_cbc(self.k_enc, self._iv(b"\xA5\x5A"), body[1:], False))
+            self.ctr += 1
+        elif cmd in (0xAD, 0x8D):
+            if self.settings[body[0]][0] != 3:
+                return b"", 0x919D  # not in encrypted mode; the demo never does this
+            plain = b""
             if cmd == 0x8D:
-                self.file = _unpad(_aes_cbc(self.k_enc, self._iv(b"\xA5\x5A"), body[7:], False))
-                assert len(self.file) == 128
-                self.ctr += 1
-            else:
-                self.ctr += 1
-                out = _aes_cbc(self.k_enc, self._iv(b"\x5A\xA5"), _pad(self.file), True)
+                plain = _unpad(_aes_cbc(self.k_enc, self._iv(b"\xA5\x5A"), body[7:], False))
+            data, sw = self._access(cmd == 0x8D, body[:7], plain)
+            if sw != 0x9100:
+                return b"", sw
+            self.ctr += 1
+            if cmd == 0xAD:
+                out = _aes_cbc(self.k_enc, self._iv(b"\x5A\xA5"), _pad(data), True)
         else:
             return b"", 0x911C
         return out + self._mac(b"\x00" + self._count() + self.ti + out), 0x9100

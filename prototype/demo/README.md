@@ -19,9 +19,17 @@ Run on 27 December 2026 with an ACR1252U, one NTAG424 DNA card and a Samsung Gal
   got its receipt, about 3.5 s after pressing the button.
 - With signed grants added, the phone joined as a hunter over Bluetooth and handed in four tokens in two
   goes. The Master checked the grant and counted them as captured.
+- The public card status works on a real card (28 December 2026): readable without a login in about 8 ms, and
+  writing without the key is refused. The phone set it to "empty" after taking the token, and restoring the
+  card brought back the original access settings.
 
 Points for the design:
 
+- **Lock the public area of a card.** On a new card anyone can write there: one of ours still held an erased
+  text message from another app. Onboarding now lets only game apps write, but doesn't clear old contents. A
+  complete message there could make phones without the app open something when they touch a card.
+- **Don't make the token itself public.** Whoever can read it can copy it, and a copy counts when a hunter hands
+  it in. The public status therefore only holds the team and whether there is a token.
 - **Signed grants (N12) work without scanning a QR back.** The sign-up QR holds a one-time invite, and the
   phone sends its public key over Bluetooth. A photographed QR is refused once it has been used, and a
   copied grant is useless without the phone's own key. Here the Master issues the grants; a team leader's
@@ -53,7 +61,9 @@ only in simulation), a large hand-in, and two phones handing in at once.
 6. Tap **Hand in tokens** in the app and click **Receive tokens** in the Master. The Master checks the phone's
    grant and the tokens, and the app removes them when it has the receipt. Tokens from a hunter count as
    captured, those from a collector as delivered.
-7. **Restore card to factory** when you are done with a card. It can be onboarded again later.
+7. **Check a card** in the app shows the team and whether there is a token, without taking it. It works on any
+   phone with the app, also before joining.
+8. **Restore card to factory** when you are done with a card. It can be onboarded again later.
 
 If the connection breaks, repeat the same step with the same card. Both sides continue where they
 stopped, and a token is never issued or counted twice.

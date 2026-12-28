@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Set;
 
 import nl.pe1mew.ctfdemo.Capture;
+import nl.pe1mew.ctfdemo.CardStatus;
 import nl.pe1mew.ctfdemo.Exchange;
 import nl.pe1mew.ctfdemo.Identity;
 import nl.pe1mew.ctfdemo.Ntag424;
@@ -153,6 +154,14 @@ public class PhoneRunner {
                 }
                 return Ntag424.hex(reply);
             };
+            if (p[0].equals("check")) {
+                try {
+                    System.out.println(CardStatus.read(new Ntag424(link)).describe());
+                } catch (IOException e) {
+                    System.out.println("again");
+                }
+                continue;
+            }
             String result;
             try {
                 Capture capture = new Capture(Ntag424.hex(p[1]), Ntag424.hex(p[2]), Integer.parseInt(p[3]));

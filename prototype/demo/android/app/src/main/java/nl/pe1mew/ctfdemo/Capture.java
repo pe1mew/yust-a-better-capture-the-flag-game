@@ -66,8 +66,8 @@ public final class Capture {
             throws IOException, GeneralSecurityException, Ntag424.CardException, Refused {
         String uidText = Ntag424.hex(uid);
         Ntag424 card = new Ntag424(link);
-        card.select();
-        if (card.keyVersion(3) != ONBOARDED) {
+        CardStatus shown = CardStatus.read(card);
+        if (!shown.gameCard) {
             throw new Refused("This card is not onboarded");
         }
         byte[] key = Ntag424.cmac(cardMasterKey, Ntag424.join(new byte[]{1}, uid, new byte[]{3}));
@@ -85,11 +85,13 @@ public final class Capture {
         byte[] pending = store.pending(uidText);
         if (contents[0] == 0) {
             if (pending == null) {
+                shown.markEmpty(card);
                 throw new Refused("This card is empty", true);
             }
             // An earlier tap emptied the card, but the connection broke before we heard so.
             steps.step("Card was already emptied by the previous tap");
             store.collect(serial(pending), uidText, pending);
+            shown.markEmpty(card);
             return describe(pending);
         }
         int length = contents[0] & 0xFF;
@@ -110,6 +112,7 @@ public final class Capture {
         }
         steps.step("Card is empty");
         store.collect(serial(token), uidText, token);
+        shown.markEmpty(card);
         return describe(token);
     }
 

@@ -140,11 +140,15 @@ class Ntag424:
             return b""
         return _unpad(_aes_cbc(self.k_enc, self._iv(b"\x5A\xA5"), encrypted, encrypt=False))
 
+    def read_public(self, file_no, offset, length):
+        """Read from a file that is open to everyone. Needs no login; call select() first."""
+        return self._native(0xAD, bytes([file_no]) + _u24(offset) + _u24(length))
+
     def read(self, file_no, length):
         data = self._secure(0xAD, bytes([file_no]) + _u24(0) + _u24(length))
         if len(data) != length:
             raise CardError(f"read {len(data)} bytes, expected {length}")
         return data
 
-    def write(self, file_no, data):
-        self._secure(0x8D, bytes([file_no]) + _u24(0) + _u24(len(data)), data)
+    def write(self, file_no, data, offset=0):
+        self._secure(0x8D, bytes([file_no]) + _u24(offset) + _u24(len(data)), data)

@@ -68,7 +68,7 @@ public final class Ntag424 {
     }
 
     public byte[] read(int fileNo, int length) throws IOException, CardException, GeneralSecurityException {
-        byte[] data = secure(0xAD, header(fileNo, length), null);
+        byte[] data = secure(0xAD, header(fileNo, 0, length), null);
         if (data.length != length) {
             throw new CardException("read " + data.length + " bytes, expected " + length, 0);
         }
@@ -76,11 +76,22 @@ public final class Ntag424 {
     }
 
     public void write(int fileNo, byte[] data) throws IOException, CardException, GeneralSecurityException {
-        secure(0x8D, header(fileNo, data.length), data);
+        write(fileNo, 0, data);
     }
 
-    private static byte[] header(int fileNo, int length) {
-        return new byte[]{(byte) fileNo, 0, 0, 0, (byte) length, (byte) (length >> 8), (byte) (length >> 16)};
+    public void write(int fileNo, int offset, byte[] data)
+            throws IOException, CardException, GeneralSecurityException {
+        secure(0x8D, header(fileNo, offset, data.length), data);
+    }
+
+    /** Reads from a file that is open to everyone. Needs no login; call it before one. */
+    public byte[] readPublic(int fileNo, int offset, int length) throws IOException, CardException {
+        return command(0xAD, header(fileNo, offset, length), 0x9100);
+    }
+
+    private static byte[] header(int fileNo, int offset, int length) {
+        return new byte[]{(byte) fileNo, (byte) offset, (byte) (offset >> 8), (byte) (offset >> 16),
+                (byte) length, (byte) (length >> 8), (byte) (length >> 16)};
     }
 
     private byte[] secure(int cmd, byte[] header, byte[] data)

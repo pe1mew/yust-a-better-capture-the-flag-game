@@ -39,6 +39,23 @@ NTAG424 DNA, application `D2760000850101`, file 3 (128 bytes, encrypted communic
   AN12196, or `Ntag424.java`.
 - File contents: length byte || token || zeros. A length of 0 means empty, whatever follows.
 
+### Public status
+
+The last three bytes of file 2 (offset 253) can be read by any phone, without joining. The rest of file 2
+is not used, so that phones don't mistake it for a standard NFC message.
+
+| Byte | Values |
+|---|---|
+| 253: format | 1. Anything else: unknown status |
+| 254: team | 0 = not set, 1 = team A, 2 = team B, and so on |
+| 255: status | 0 = not set, 1 = empty, 2 = carries a token. Show any other value as unknown |
+
+- Read it without a login: select the application, check that key 3 has version `42`, and send a plain
+  `ReadData` for file 2. A card without that key version is not a game card.
+- Onboarding sets the file to encrypted communication, reading for everyone and writing with key 3
+  (`ChangeFileSettings` with `03 30 E3`; new cards have `00 E0 EE`).
+- It is **information, not proof**: it is not signed, and it can be out of date. Only file 3 counts.
+
 ### Token (89 bytes)
 
 | Bytes | Field |
@@ -61,6 +78,10 @@ NTAG424 DNA, application `D2760000850101`, file 3 (128 bytes, encrypted communic
 4. Save the token as pending for this card, **on disk, before changing the card**.
 5. Write 128 zeros and read the file back to check it.
 6. Store the token as collected and remove the pending entry, in one step.
+7. If the public status is not "empty", write 1 to its last byte. If that fails, ignore it: the token is
+   already in. Also do this when step 2 finds an empty card, which repairs an outdated status.
+
+Read the public status in step 1, before the login: afterwards the card uses encrypted communication.
 
 If the connection breaks, ask the player to tap the same card again and start at step 1.
 
