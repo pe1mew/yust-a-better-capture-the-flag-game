@@ -8,12 +8,16 @@ import android.bluetooth.BluetoothGattServer;
 import android.bluetooth.BluetoothGattServerCallback;
 import android.bluetooth.BluetoothGattService;
 import android.bluetooth.BluetoothManager;
+import android.bluetooth.BluetoothProfile;
 import android.bluetooth.le.AdvertiseCallback;
 import android.bluetooth.le.AdvertiseData;
 import android.bluetooth.le.AdvertiseSettings;
 import android.bluetooth.le.BluetoothLeAdvertiser;
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.ParcelUuid;
+import android.os.SystemClock;
 import android.util.Log;
 
 import java.security.GeneralSecurityException;
@@ -30,7 +34,17 @@ final class MessageServer {
         /** Must store the result before it returns: the Master is told right after. */
         void finished(byte[] answer) throws GeneralSecurityException;
         void failed(String reason);
+        /** The other side says it can't read our message. Not proven, so keep waiting. */
+        void notReadable(int reason);
     }
+
+    // Waiting times, as agreed in PROTOCOL.md.
+    /** How long to offer a message to the Master. */
+    static final long OFFER_MS = 120_000;
+    /** Close a connection on which nothing happens for this long. */
+    static final long IDLE_MS = 15_000;
+    /** Wait this long after confirming the last part, so that the confirmation still gets out. */
+    static final long CLOSE_MS = 500;
 
     static final UUID SERVICE = UUID.fromString("7c9e0001-5a1d-4c3b-9f27-c7fde3000001");
     static final UUID SELECT = UUID.fromString("7c9e0002-5a1d-4c3b-9f27-c7fde3000001");
@@ -49,6 +63,9 @@ final class MessageServer {
     private BluetoothGattServer server;
     private BluetoothLeAdvertiser advertiser;
     private volatile boolean done;
+    private final Handler clock = new Handler(Looper.getMainLooper());
+    private volatile BluetoothDevice connected;
+    private volatile long lastRequest;
 
     MessageServer(Exchange exchange, Listener listener) {
         this.exchange = exchange;
@@ -74,9 +91,45 @@ final class MessageServer {
         server.addService(service);  // continues in onServiceAdded
     }
 
+    /** True while the Master is busy with our message. */
+    boolean busy() {
+        return connected != null && SystemClock.elapsedRealtime() - lastRequest < IDLE_MS;
+    }
+
+    private final Runnable closeIdle = new Runnable() {
+        @Override
+        public void run() {
+            BluetoothDevice device = connected;
+            BluetoothGattServer current = server;
+            if (device == null || current == null) {
+                return;
+            }
+            if (busy()) {
+                clock.postDelayed(this, 1000);
+            } else {
+                Log.i(TAG, "connection was idle, closing it");
+                current.cancelConnection(device);
+            }
+        }
+    };
+
+    private void advertise() {
+        BluetoothLeAdvertiser current = advertiser;
+        if (current != null && !done) {
+            current.stopAdvertising(advertising);  // some phones stop by themselves when connected, some don't
+            current.startAdvertising(
+                    new AdvertiseSettings.Builder()
+                            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
+                            .setConnectable(true).build(),
+                    new AdvertiseData.Builder().addServiceUuid(new ParcelUuid(SERVICE)).build(),
+                    advertising);
+        }
+    }
+
     /** Safe to call more than once. */
     void stop() {
         done = true;
+        clock.removeCallbacksAndMessages(null);
         try {
             if (advertiser != null) {
                 advertiser.stopAdvertising(advertising);
@@ -101,6 +154,9 @@ final class MessageServer {
     private final AdvertiseCallback advertising = new AdvertiseCallback() {
         @Override
         public void onStartFailure(int error) {
+            if (error == ADVERTISE_FAILED_ALREADY_STARTED) {
+                return;
+            }
             fail("The phone could not announce itself (Bluetooth error " + error + ")");
         }
     };
@@ -108,23 +164,32 @@ final class MessageServer {
     private final BluetoothGattServerCallback callback = new BluetoothGattServerCallback() {
         @Override
         public void onServiceAdded(int status, BluetoothGattService service) {
-            BluetoothLeAdvertiser current = advertiser;
-            if (status != BluetoothGatt.GATT_SUCCESS || current == null) {
+            if (status != BluetoothGatt.GATT_SUCCESS || advertiser == null) {
                 fail("The phone could not start Bluetooth");
                 return;
             }
-            current.startAdvertising(
-                    new AdvertiseSettings.Builder()
-                            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
-                            .setConnectable(true).build(),
-                    new AdvertiseData.Builder().addServiceUuid(new ParcelUuid(SERVICE)).build(),
-                    advertising);
+            advertise();
         }
 
         @Override
         public void onConnectionStateChange(BluetoothDevice device, int status, int state) {
             Log.i(TAG, "connection state " + state + ", status " + status);
             sessions.remove(device.getAddress());  // every connection starts from the beginning
+            if (state != BluetoothProfile.STATE_CONNECTED && device.equals(connected)) {
+                connected = null;
+                clock.removeCallbacks(closeIdle);
+                clock.post(MessageServer.this::advertise);  // offer the message again
+            }
+        }
+
+        /** Android reports every Bluetooth connection of the phone here; this one really is about us. */
+        private void touched(BluetoothDevice device) {
+            lastRequest = SystemClock.elapsedRealtime();
+            if (!device.equals(connected)) {
+                connected = device;
+                clock.removeCallbacks(closeIdle);
+                clock.postDelayed(closeIdle, 1000);
+            }
         }
 
         private Session session(BluetoothDevice device) {
@@ -139,6 +204,7 @@ final class MessageServer {
         public void onCharacteristicWriteRequest(BluetoothDevice device, int id,
                 BluetoothGattCharacteristic characteristic, boolean prepared, boolean answer, int offset,
                 byte[] value) {
+            touched(device);
             int status = BluetoothGatt.GATT_SUCCESS;
             byte[] result = null;
             if (prepared || offset != 0) {
@@ -148,6 +214,8 @@ final class MessageServer {
                 if (session(device).chunk == 0) {
                     listener.connected();
                 }
+            } else if (ANSWER.equals(characteristic.getUuid()) && !done && Exchange.plainRefusal(value) != 0) {
+                listener.notReadable(Exchange.plainRefusal(value));
             } else if (ANSWER.equals(characteristic.getUuid()) && !done) {
                 try {
                     result = session(device).answer.add(value);
@@ -175,6 +243,7 @@ final class MessageServer {
             if (current == null) {
                 return;
             }
+            touched(device);
             byte[] value = DATA.equals(characteristic.getUuid())
                     ? exchange.chunk(session(device).chunk) : new byte[0];
             // Long values are read in several requests, each with a higher offset.

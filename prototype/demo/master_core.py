@@ -179,7 +179,7 @@ class Master:
         code = os.urandom(messages.INVITE_SIZE).hex()
         invites[code] = {"role": role, "phone": None}
         self._save()
-        return json.dumps({"ctfdemo": 4, "role": role, "team": TEAM, "pub": self.public_key().hex(),
+        return json.dumps({"ctfdemo": 5, "role": role, "team": TEAM, "pub": self.public_key().hex(),
                            "mk": messages.public_bytes(self.master_key()).hex(), "inv": code}, separators=(",", ":"))
 
     # --- grants -------------------------------------------------------------------------------

@@ -133,9 +133,16 @@ public class PhoneRunner {
                     continue;
                 case "answer":
                     try {
-                        byte[] plain = answer.add(Ntag424.hex(p[1]));
+                        byte[] part = Ntag424.hex(p[1]);
+                        if (Exchange.plainRefusal(part) != 0) {
+                            System.out.println("notice " + Exchange.plainRefusal(part));
+                            continue;
+                        }
+                        byte[] plain = answer.add(part);
                         if (plain == null) {
                             System.out.println("more");
+                        } else if (Exchange.refusal(plain) != 0) {
+                            System.out.println("done refusal " + Exchange.refusal(plain));
                         } else if (plain[0] == 3) {
                             Exchange.Joined joined = Exchange.readJoined(plain, phone.publicKey(), role);
                             grant = joined == null ? null : joined.grant;

@@ -17,6 +17,13 @@ DATA = "7c9e0003-5a1d-4c3b-9f27-c7fde3000001"
 ANSWER = "7c9e0004-5a1d-4c3b-9f27-c7fde3000001"
 BLUEZ = "org.bluez"
 
+# Waiting times in seconds, as agreed in PROTOCOL.md.
+CONNECT_TIME = 30
+SERVICES_TIME = 15  # for the phone to show its services
+REQUEST_TIME = 10  # for one read or write
+EXCHANGE_TIME = 60  # for the whole exchange, once connected
+RETRY_TIME = 2  # before connecting again after a failure
+
 
 class BleError(Exception):
     pass
@@ -31,7 +38,7 @@ class Bluez:
         if not self.objects()[self.adapter]["org.bluez.Adapter1"]["Powered"]:
             raise BleError("Bluetooth is off on this computer; switch it on and try again")
 
-    def call(self, path, interface, method, args=None, timeout=10):
+    def call(self, path, interface, method, args=None, timeout=REQUEST_TIME):
         try:
             result = self.bus.call_sync(BLUEZ, path, interface, method, args, None,
                                         Gio.DBusCallFlags.NONE, int(timeout * 1000))
@@ -74,8 +81,8 @@ class PhoneLink:
 
     def __enter__(self):
         try:
-            self.bluez.call(self.path, "org.bluez.Device1", "Connect", timeout=30)
-            deadline = time.monotonic() + 15
+            self.bluez.call(self.path, "org.bluez.Device1", "Connect", timeout=CONNECT_TIME)
+            deadline = time.monotonic() + SERVICES_TIME
             while True:
                 objects = self.bluez.objects()
                 if objects.get(self.path, {}).get("org.bluez.Device1", {}).get("ServicesResolved"):
@@ -91,6 +98,7 @@ class PhoneLink:
             self.paths = {uuid: path for uuid, (path, _) in found.items()}
             # A write can carry the connection's MTU minus 3; 23 is the minimum MTU.
             self.answer_size = min(found[ANSWER][1].get("MTU", 23) - 3, 500)
+            self.deadline = time.monotonic() + EXCHANGE_TIME
             return self
         except BleError:
             self.__exit__()
@@ -106,7 +114,12 @@ class PhoneLink:
             except BleError:
                 pass
 
+    def _check_time(self):
+        if time.monotonic() > self.deadline:
+            raise BleError("the phone took too long")
+
     def _write(self, uuid, data):
+        self._check_time()
         options = {"type": GLib.Variant("s", "request")}  # wait until the phone confirms
         self.bluez.call(self.paths[uuid], "org.bluez.GattCharacteristic1", "WriteValue",
                         GLib.Variant("(aya{sv})", (data, options)))

@@ -32,6 +32,12 @@ def key(name):
     return ec.derive_private_key(int(secret(name), 16), ec.SECP256R1())
 
 
+def sealed(answer_key, plain):
+    """An answer in one part. Its nonce is random in real use, and must differ for every answer."""
+    nonce = hashlib.sha256(b"nonce" + plain).digest()[:m.NONCE_SIZE]
+    return (b"\0\0\0\1" + nonce + AESGCM(answer_key).encrypt(nonce, plain, None)).hex()
+
+
 def exchange(master, name, phone, content, answer):
     message_key = m.public_bytes(key(name))
     master_public = m.public_bytes(master.master_key())
@@ -44,7 +50,7 @@ def exchange(master, name, phone, content, answer):
         "content": content.hex(), "signature": signature.hex(),
         "message": (len(body).to_bytes(4) + body).hex(),
         "answer_plain": answer.hex(),
-        "answer": (b"\0\0\0\1" + AESGCM(second).encrypt(m.NONCE, answer, None)).hex(),
+        "answer": sealed(second, answer), "refusal": sealed(second, bytes([m.REFUSAL, m.NO_GRANT])),
     }
 
 

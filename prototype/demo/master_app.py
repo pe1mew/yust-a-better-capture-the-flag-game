@@ -12,7 +12,7 @@ from gi.repository import GdkPixbuf, GLib, Gtk  # noqa: E402
 from smartcard.Exceptions import SmartcardException  # noqa: E402
 
 import messages  # noqa: E402
-from ble_link import BleError, Bluez, PhoneLink  # noqa: E402
+from ble_link import RETRY_TIME, BleError, Bluez, PhoneLink  # noqa: E402
 from master_core import CardError, KeyCard, Master  # noqa: E402
 
 CARD_WAIT = 20  # seconds to wait for a card after pressing a button
@@ -125,6 +125,7 @@ class Window(Gtk.Window):
                         return
                 except (BleError, messages.MessageError) as exc:
                     self.say(f"Phone could not join yet: {exc}")
+                    closed.wait(RETRY_TIME)
             self.say("Closed before a phone joined")
 
         self.in_background(work)

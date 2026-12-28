@@ -2,7 +2,9 @@
 """Tests the demo without a reader, card or phone: the Master's code and the app's real card code
 work on the same simulated card, with the connection cut at every possible moment.
 
-usage: test_demo.py [path to a JDK]
+usage: test_demo.py [path to a JDK] [cards | bluetooth]
+
+The two parts don't depend on each other, so they can run at the same time.
 """
 import json
 import subprocess
@@ -20,6 +22,7 @@ import messages  # noqa: E402
 from sim_card import FACTORY_FILE, SimCard  # noqa: E402
 
 JDK = Path(sys.argv[1]) if len(sys.argv) > 1 else None
+PART = sys.argv[2] if len(sys.argv) > 2 else "all"
 FACTORY = [bytes(16)] * 5
 
 
@@ -312,6 +315,62 @@ def test_hand_in(new_master, phone):
     expect(f"hand-in recovers from {runs} interruptions and counts every token once", runs > 10)
 
 
+def test_refusals(new_master, phone):
+    """The phone hears why it is refused, and keeps its tokens."""
+    master, stranger = new_master("refusing"), new_master("other")
+
+    def told(func):
+        """What the phone hears: the last answer on a link where the Master gives an error."""
+        phone._say(f"handin {messages.public_bytes(master.master_key()).hex()}")
+        phone._say("connect")
+        link = SimLink(phone)
+        try:
+            func(link)
+        except (messages.MessageError, OSError):
+            return link.answer
+        return "no error"
+
+    phone.reset()
+    phone.join(stranger, messages.HUNTER)
+    give_tokens(phone, master, 2)
+    answer = told(lambda link: messages.receive(master, link))
+    expect("told: no valid grant", answer == f"done refusal {messages.NO_GRANT}", answer)
+    phone.join(master, messages.HUNTER)
+    stolen = phone.ask("grant")
+    phone.reset()
+    phone.ask(f"grant {stolen}")
+    give_tokens(phone, master, 2)
+    answer = told(lambda link: messages.receive(master, link))
+    expect("told: not signed by this phone", answer == f"done refusal {messages.NOT_SIGNED}", answer)
+    answer = told(lambda link: messages.receive(stranger, link))
+    expect("told, without encryption: not readable", answer == f"notice {messages.NOT_READABLE}", answer)
+
+    phone.reset()
+    phone.join(master, messages.HUNTER)
+    give_tokens(phone, master, 2)
+    count = master.count_tokens
+
+    def broken(*_):
+        raise OSError("disk full")
+    master.count_tokens = broken
+    answer = told(lambda link: messages.receive(master, link))
+    master.count_tokens = count
+    expect("told: the Master has a problem", answer == f"done refusal {messages.MASTER_PROBLEM}", answer)
+    expect("after every refusal the tokens are still there, and count later", phone.ask("count") == "2"
+           and phone.hand_in(master) == [messages.COUNTED] * 2)
+
+    give_tokens(phone, master, 1)
+    phone._say(f"handin {messages.public_bytes(master.master_key()).hex()}")
+    sent = []
+    for _ in range(2):
+        phone._say("connect")
+        link = SimLink(phone, answer_size=500)
+        link.write_answer = lambda data: sent.append(data)
+        messages.receive(master, link)
+    expect("two answers to the same message never look the same", sent[0][4:16] != sent[1][4:16]
+           and sent[0][16:] != sent[1][16:])
+
+
 def test_examples(phone, folder):
     """The worked examples in examples.json must match both the Master's and the app's code."""
     examples = json.loads((DEMO / "tests/examples.json").read_text())
@@ -332,8 +391,12 @@ def test_examples(phone, folder):
                    f"{e['message_public_key']}")
         same = phone.ask("chunk 0")[1:] == e["message"]
         message = messages.Message(master.master_key(), bytes.fromhex(e["message"])[4:])
-        answer = (b"\0\0\0\1" + message.seal_answer(bytes.fromhex(e["answer_plain"]))).hex()
+        nonce = bytes.fromhex(e["answer"])[4:16]
+        answer = (b"\0\0\0\1" + message.seal_answer(bytes.fromhex(e["answer_plain"]), nonce)).hex()
+        phone._say("connect")
+        refusal = phone.ask(f"answer {e['refusal']}")
         expect(f"examples: {name} matches both sides", same and answer == e["answer"]
+               and refusal == f"done refusal {messages.NO_GRANT}"
                and message.content.hex() == e["content"]
                and message.signed_by(bytes.fromhex(examples["phone_public_key"])))
 
@@ -344,8 +407,20 @@ def main(folder):
         master.create_keys()
         return master
 
-    phone, master = Phone(folder), new_master("a")
-    chip = SimCard()
+    phone = Phone(folder)
+    if PART in ("all", "cards"):
+        test_cards(new_master, phone)
+        test_keys(new_master)
+    if PART in ("all", "bluetooth"):
+        test_joining(new_master, phone)
+        test_hand_in(new_master, phone)
+        test_refusals(new_master, phone)
+        test_examples(phone, folder)
+    print("ALL PASSED" if PART == "all" else f"ALL PASSED ({PART})")
+
+
+def test_cards(new_master, phone):
+    master, chip = new_master("a"), SimCard()
     expect("existing keys are not overwritten", refuses(master.create_keys))
     expect("token refused on a new card", refuses(master.load_token, tap(chip)))
     line = phone.tap(master, chip)
@@ -455,11 +530,6 @@ def main(folder):
             master.state["cards"].clear()
     expect(f"phone recovers from {runs} interruptions and counts the token once", runs > 10)
 
-    test_keys(new_master)
-    test_joining(new_master, phone)
-    test_hand_in(new_master, phone)
-    test_examples(phone, folder)
-    print("ALL PASSED")
 
 
 if __name__ == "__main__":

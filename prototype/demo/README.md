@@ -27,8 +27,13 @@ Run on 27 December 2026 with an ACR1252U, one NTAG424 DNA card and a Samsung Gal
 - With the token file key, which a phone gets when it joins, two real cards were onboarded and the phone took and
   handed in a token as a collector. The Master counted it as delivered.
 
+- A Master with other keys tried to receive a hand-in. It could not read it and told the phone so, the phone kept
+  waiting and announced itself again, and the right Master received the token afterwards.
+
 Points for the design:
 
+- **Tell the player why something is refused.** Without a refusal message the phone could only wait and then say
+  that nobody answered. A refusal that can't be encrypted is only shown, because anyone nearby could send one.
 - **Lock the public area of a card.** On a new card anyone can write there: one of ours still held an erased
   text message from another app. Onboarding now lets only game apps write, but doesn't clear old contents. A
   complete message there could make phones without the app open something when they touch a card.
@@ -50,7 +55,8 @@ Points for the design:
   risking a failed login.
 - **P-256 instead of Ed25519** for signatures: every Android version supports it, at the same size.
 
-Not tested on real hardware: restoring a card with the token file key, a card with a flag's receipt, other models, copied or forged tokens, walking away during a hand-in (these last two
+Not tested on real hardware: restoring a card with the token file key, a card with a flag's receipt, the
+other reasons for a refusal, the longest waiting times, other models, copied or forged tokens, walking away during a hand-in (these last two
 only in simulation), a large hand-in, and two phones handing in at once.
 
 ## Demo steps
@@ -105,7 +111,7 @@ with `JAVA_HOME` and `ANDROID_HOME` set and the phone connected with USB debuggi
 
 ## Tests
 
-`tests/test_demo.py [path to a JDK]` runs without a reader, card or phone. It lets the Master's code and
+`tests/test_demo.py [path to a JDK] [cards | bluetooth]` runs without a reader, card or phone. It lets the Master's code and
 the app's card code work on the same simulated card, cuts the connection before and after every
 command, and tries changed, copied and repeated tokens. It does the same for the hand-in, and checks both
 sides against the worked examples in `tests/examples.json`. After a change to the formats, make new examples with

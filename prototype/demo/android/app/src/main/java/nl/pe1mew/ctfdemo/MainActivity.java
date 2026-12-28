@@ -50,7 +50,6 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
     private volatile boolean checkNext;  // only look at the next card
     private volatile int role;
     private static final int ASK_BLUETOOTH = 7;
-    private static final long TIMEOUT_MS = 120_000;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -157,7 +156,7 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
     /** Use a setup QR. Changes nothing if it is not valid. */
     private void apply(String text) throws Exception {
         JSONObject setup = new JSONObject(text);
-        if (setup.getInt("ctfdemo") != 4) {
+        if (setup.getInt("ctfdemo") != 5) {
             throw new IllegalArgumentException("unknown setup version");
         }
         int newRole = setup.getInt("role");
@@ -237,17 +236,39 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
                     ? "Stay close to the Master and leave the QR on its screen."
                     : "Click \"Receive tokens\" on the Master and stay close to it.");
             started.start(this);
-            status.postDelayed(timeout, TIMEOUT_MS);
+            status.postDelayed(timeout, MessageServer.OFFER_MS);
         } catch (Exception e) {
             stopTalking();
             show(RED, "Error", String.valueOf(e.getMessage()));
         }
     }
 
-    private final Runnable timeout = () -> {
+    private final Runnable timeout = this::giveUp;
+
+    private void giveUp() {
+        MessageServer current = server;
+        if (current != null && current.busy()) {
+            status.postDelayed(timeout, 1000);  // not in the middle of an exchange
+            return;
+        }
         stopTalking();
         show(ORANGE, "No answer", "The Master did not answer. Nothing is lost, so try again.");
-    };
+    }
+
+    private static String refusalText(int reason) {
+        switch (reason) {
+            case Exchange.NOT_READABLE:
+                return "This Master can't read messages from this phone. Is it the Master whose QR you scanned?";
+            case Exchange.NO_GRANT:
+                return "The Master doesn't accept this phone's role. Ask for a new QR and join again.";
+            case Exchange.NOT_SIGNED:
+                return "The Master could not confirm that the message is from this phone. Ask for a new QR.";
+            case Exchange.MASTER_PROBLEM:
+                return "The Master had a problem. Try again in a moment.";
+            default:
+                return "The Master did not understand this app. Are both up to date?";
+        }
+    }
 
     private void stopTalking() {
         status.removeCallbacks(timeout);
@@ -259,6 +280,24 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
     }
 
     private abstract class TalkListener implements MessageServer.Listener {
+        /** The answer to our message, if it was not refused as a whole. */
+        abstract void answered(byte[] answer) throws GeneralSecurityException;
+
+        @Override
+        public void finished(byte[] answer) throws GeneralSecurityException {
+            int reason = Exchange.refusal(answer);
+            if (reason == 0) {
+                answered(answer);
+            } else {
+                finish(RED, "Refused", refusalText(reason) + "\nNothing is lost.");
+            }
+        }
+
+        @Override
+        public void notReadable(int reason) {
+            show(ORANGE, "Not understood", refusalText(reason) + "\nStill waiting for the right Master.");
+        }
+
         @Override
         public void connected() {
             show(ORANGE, "Connected\u2026", "Stay close to the Master.");
@@ -269,7 +308,7 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
             runOnUiThread(() -> status.postDelayed(() -> {
                 stopTalking();
                 show(color, title, text);
-            }, 500));
+            }, MessageServer.CLOSE_MS));
         }
 
         @Override
@@ -289,7 +328,7 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
         }
 
         @Override
-        public void finished(byte[] answer) throws GeneralSecurityException {
+        void answered(byte[] answer) throws GeneralSecurityException {
             Exchange.Joined joined = Exchange.readJoined(answer, phoneKey, role);
             if (joined == null) {
                 finish(RED, "Not accepted", "This QR was already used, or a newer one has replaced it. "
@@ -314,7 +353,7 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
         }
 
         @Override
-        public void finished(byte[] answer) throws GeneralSecurityException {
+        void answered(byte[] answer) throws GeneralSecurityException {
             Map<String, Integer> results = Exchange.readReceipt(answer, tokens);
             int counted = 0, already = 0, refused = 0;
             SharedPreferences.Editor edit = saved.edit();

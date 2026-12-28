@@ -1,6 +1,6 @@
 # Demo protocol
 
-Setup version 4. Version 3 had the card master key in the QR and is no longer accepted. The rules that go with
+Setup version 5. Version 4 had no refusals and used a fixed nonce for answers, and is no longer accepted. The rules that go with
 these formats are in [CONTRACT.md](CONTRACT.md).
 
 What a phone app must do to work with the demo Master: read the setup QR, join the game, take
@@ -18,7 +18,7 @@ JSON text, with keys in hex:
 
 | Field | Meaning |
 |---|---|
-| `ctfdemo` | Setup version: 4. Refuse anything else |
+| `ctfdemo` | Setup version: 5. Refuse anything else |
 | `role` | 1 = collector, 2 = hunter |
 | `team` | Team whose tokens this phone takes off cards |
 | `pub` | That team's public key (P-256, 65 bytes, starts with `04`), to verify tokens |
@@ -120,14 +120,55 @@ also makes a new pair, the **message key**.
   additional data = public message key)
 - Message = length of *body* (4 bytes) || *body*, cut into parts of 500 bytes
 
-GCM uses a nonce of 12 zero bytes and appends its 16-byte tag. That is safe only because every key
-encrypts a single message: **never use a message key twice.**
+GCM uses a nonce of 12 zero bytes and appends its 16-byte tag. That is safe only because every message key
+encrypts a single message: **never use one for different contents.**
 
 ### Answer, from Master to phone
 
-Encrypted with AES-256-GCM and the answer AES key, without additional data. Every part starts with its part
-number and the total number of parts (2 bytes each). The phone stores the result **before** it confirms
+*sealed answer* = nonce (12) || AES-256-GCM(answer AES key, nonce, *answer*, no additional data)
+
+The nonce is random and new for every answer: after a broken connection the Master may answer the same message
+again, with other contents. Every part starts with its part number and the total number of parts (2 bytes each). The phone stores the result **before** it confirms
 the last write. Without a complete, valid answer it changes nothing and tries again with a new message.
+
+### Refusal
+
+If the Master refuses a whole message, it says why and then disconnects. The phone keeps everything it has.
+
+*answer* = `00` || reason (1)
+
+| Reason | Meaning | What the player can do |
+|---|---|---|
+| 1 | Not understood: unknown kind, wrong length | Update the app |
+| 2 | Not signed by the phone it claims to be from | Join again with a new QR |
+| 3 | No valid grant | Join again with a new QR |
+| 4 | Not readable: meant for another Master | Go to the right Master |
+| 5 | The Master has a problem, such as a full disk | Try again later |
+
+A Master that can't read the message can't encrypt an answer either. It then writes one part of 5 bytes without
+encryption: `FF FF 00 00` || reason. Anyone nearby could send that, so the phone **shows it but keeps waiting** for
+the right Master. It stops only after an encrypted answer, encrypted refusals included.
+
+A single refused token, or an invite that is no longer valid, is not a refusal of the message: see the statuses
+in sections 4 and 5.
+
+### Waiting times
+
+| Who | What | Time |
+|---|---|---|
+| Phone | Offers a message to the Master | 120 s, but doesn't stop in the middle of an exchange |
+| Phone | Closes a connection without any request | after 15 s |
+| Phone | Announces itself again after a broken connection | at once |
+| Phone | Closes Bluetooth after confirming the last part | after 0.5 s |
+| Master | Looks for a phone | 60 s; with a QR on screen until that is closed |
+| Master | Waits for the connection | 30 s |
+| Master | Waits for the phone's services | 15 s |
+| Master | Waits for one read or write | 10 s |
+| Master | Whole exchange, once connected | 60 s |
+| Master | Pause before trying again after a failure | 2 s |
+
+If a time runs out, that side disconnects. That is never harmful: the phone changes nothing without an answer, and
+the Master gives the same result when the message is repeated.
 
 ## 4. Joining
 

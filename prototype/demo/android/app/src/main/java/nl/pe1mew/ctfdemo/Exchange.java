@@ -24,11 +24,15 @@ import javax.crypto.spec.SecretKeySpec;
 public final class Exchange {
     public static final int COUNTED = 1, ALREADY_COUNTED = 2, REFUSED = 3;
     public static final int COLLECTOR = 1, HUNTER = 2;
+    /** Reasons why the Master refuses a whole message. */
+    public static final int NOT_UNDERSTOOD = 1, NOT_SIGNED = 2, NO_GRANT = 3, NOT_READABLE = 4, MASTER_PROBLEM = 5;
+    private static final int REFUSAL = 0;
     public static final int MAX_TOKENS = 500;
     static final int CHUNK = 500;
     private static final int HAND_IN = 2, JOIN = 3, JOINED = 1;
     private static final int GRANT_FIELDS = 72, GRANT_SIZE = GRANT_FIELDS + 64;
-    private static final byte[] NONCE = new byte[12];  // safe: every key encrypts exactly one message
+    /** For our message; safe, because its key encrypts exactly one message. Answers bring their own. */
+    private static final byte[] NONCE = new byte[12];
 
     private final byte[] message, answerKey;
 
@@ -46,7 +50,7 @@ public final class Exchange {
         byte[] derived = hkdf(agreement.generateSecret(), Ntag424.join(ascii("ctfdemo-keys-2"), messageKey, masterKey));
         answerKey = Arrays.copyOfRange(derived, 32, 64);
         byte[] signature = phone.sign(Ntag424.join(ascii("ctfdemo-message-2"), messageKey, masterKey, content));
-        byte[] sealed = gcm(Cipher.ENCRYPT_MODE, Arrays.copyOf(derived, 32), messageKey,
+        byte[] sealed = gcm(Cipher.ENCRYPT_MODE, Arrays.copyOf(derived, 32), NONCE, messageKey,
                 Ntag424.join(content, signature));
         byte[] body = Ntag424.join(messageKey, sealed);
         message = Ntag424.join(ByteBuffer.allocate(4).putInt(body.length).array(), body);
@@ -75,8 +79,34 @@ public final class Exchange {
             }
             received.write(part, 4, part.length - 4);
             next++;
-            return next == count ? gcm(Cipher.DECRYPT_MODE, answerKey, null, received.toByteArray()) : null;
+            if (next < count) {
+                return null;
+            }
+            byte[] sealed = received.toByteArray();
+            if (sealed.length < NONCE.length + 16) {
+                throw new GeneralSecurityException("answer is too short");
+            }
+            byte[] plain = gcm(Cipher.DECRYPT_MODE, answerKey, Arrays.copyOf(sealed, NONCE.length), null,
+                    Arrays.copyOfRange(sealed, NONCE.length, sealed.length));
+            if (plain.length == 0) {
+                throw new GeneralSecurityException("answer is empty");
+            }
+            return plain;
         }
+    }
+
+    /** Reason if the whole message was refused, or 0 for any other answer. */
+    public static int refusal(byte[] answer) {
+        return answer.length == 2 && answer[0] == REFUSAL ? answer[1] & 0xFF : 0;
+    }
+
+    /**
+     * Reason if this part is a refusal without encryption, or 0. The Master sends that when it can't read our
+     * message. Anyone nearby could send it too, so show it, but don't act on it.
+     */
+    public static int plainRefusal(byte[] part) {
+        return part.length == 5 && part[0] == -1 && part[1] == -1 && part[2] == 0 && part[3] == 0
+                ? part[4] & 0xFF : 0;
     }
 
     // --- joining ---
@@ -160,9 +190,10 @@ public final class Exchange {
         return generator.generateKeyPair();
     }
 
-    private static byte[] gcm(int mode, byte[] key, byte[] extra, byte[] data) throws GeneralSecurityException {
+    private static byte[] gcm(int mode, byte[] key, byte[] nonce, byte[] extra, byte[] data)
+            throws GeneralSecurityException {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(mode, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, NONCE));
+        cipher.init(mode, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, nonce));
         if (extra != null) {
             cipher.updateAAD(extra);
         }
