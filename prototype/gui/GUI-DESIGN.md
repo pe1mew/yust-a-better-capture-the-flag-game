@@ -1,0 +1,406 @@
+# GUI design
+
+Design of the phone app's user interface. Version 2, 29 December 2026. Version 1 was approved for building the
+behavioural app; version 2 adds sliding tabs, a Game Master who also leads a team, and what building it brought up.
+
+It describes what people see and do, not how it works underneath. After approval, an app is built that behaves as
+described here with nothing real behind it (section 12), to try out and accept.
+
+Rules are numbered (G1, G2, …) so that feedback can refer to them. **(A)** marks an assumption: proposed during the
+input, and not objected to, but not explicitly chosen either. Everything else was decided by the project owner.
+
+## 1. Principles
+
+- **G1** One app for every role. What it shows depends on the role and on the state of the game.
+- **G2** A screen shows what you are doing now, and little else. Status is in the sheet at the bottom (section 5).
+- **G3** The app never asks for a name. It shows only role and team.
+- **G4** Everything works without internet.
+- **G5** Everything can be done by tapping. Swiping is a shortcut. (A)
+- **G6** Colour is never the only sign. There is always a symbol and a word too. (A)
+- **G7** The same screens on Android and iPhone. The one difference: on an iPhone, a **Scan card** button starts reading a
+  card, because it can't do that by itself. (A)
+
+## 2. Look
+
+### Language
+
+- **G8** Dutch and English. The app follows the phone's language; the user can choose another one.
+- **G9** More languages come with a new version of the app, after peer review. No text is fixed in the code.
+- **G10** If the phone's language is not available, the app uses English. (A)
+
+### Themes
+
+- **G11** Light, for the day, with normal bright colours. Dark, for the night, which must not light up the surroundings,
+  with colours that are still recognisable.
+- **G12** The app follows the phone; the user can choose light or dark.
+- **G13** Starting the app, the camera and pop-ups are dark too in the dark theme. Only a QR code is light, because it can't
+  be scanned otherwise; the screen goes back to dark when it closes. (A)
+
+### Backgrounds
+
+| Kind of screen | Background |
+|---|---|
+| General: joining, checking, settings | Grey tints |
+| Tasks of the Game Master | Yellow-red diagonal stripes; text is on a solid panel (A) |
+| Anything of a team | One solid colour: the team colour, with a distinct icon for the task |
+
+### Team colours
+
+- **G14** Up to 7 teams, with simple colours that young scouts remember. Red, blue, green and orange were chosen; yellow,
+  purple and pink complete the set (A). They are handed out in the order of the table (A).
+- **G15** Every team also has an animal as its symbol, chosen by the Game Master from a fixed set. The app shows both:
+  "Red – Fox". (A)
+
+| Team | Light | Text | Dark |
+|---|---|---|---|
+| Red | `#C62828` | white | `#4F0D0D` |
+| Blue | `#1565C0` | white | `#0B2C5C` |
+| Green | `#2E7D32` | white | `#0F3B16` |
+| Orange | `#F57C00` | black | `#6B3300` |
+| Yellow | `#FDD835` | black | `#5A5200` |
+| Purple | `#6A1B9A` | white | `#33124D` |
+| Pink | `#F48FB1` | black | `#6B2A48` |
+
+General grey is `#ECEFF1` (light) and `#141414` (dark). In the dark theme, text is light grey, `#C8C8C8`, not white.
+
+These values were calculated, not yet judged on a phone in the dark. Text has a contrast of at least 4.8 in both themes.
+For colour-blind people, red and green are almost the same in the dark theme, and so are orange and yellow, and blue and
+purple. That is why G6 and G15 matter.
+
+### Messages
+
+- **G16** A message is a green, orange or red panel with a **white edge**, a symbol and a word. The edge sets it apart
+  from the background, so these may be team colours too.
+- **G17** Outside the white edge is a thin dark line: white alone is hard to see on yellow, pink and orange. In the dark theme
+  the edge is light grey, `#9E9E9E`. (A)
+- **G18** Success disappears after 4 seconds. Warnings and errors stay until the user taps them, or until what they ask for
+  has been done. (A)
+- **G19** A message lies over the middle of the screen. Tabs, menu and strip stay visible. (A)
+
+| Kind | Symbol | Light | Dark | Vibration (A) |
+|---|---|---|---|---|
+| Success | ✓ | `#1B7837` | `#12401F` | One long |
+| Warning | ! | `#B45309` | `#5C2E00` | Two short |
+| Error | ✕ | `#B3261E` | `#571310` | Two short |
+
+- **G20** Vibration by default. Sound is off, and can be switched on in the menu: it gives a hunter away. (A)
+
+## 3. Layout
+
+```
+┌──────────────────────────────────┐
+│ [Hunt] [Check]                ☰  │  tabs and menu
+├──────────────────────────────────┤
+│                                  │
+│                3                 │  one large number
+│           tokens I hold          │
+│                                  │
+│   Hold a card against the phone  │  what to do now
+│                                  │
+│       [ Hand in to leader ]      │  at most one large button
+├────────────── ▬▬ ────────────────┤
+│  (fox)   0:42                    │  strip
+└──────────────────────────────────┘
+```
+
+- **G21** At the top right is the menu button with three bars, on every screen in the same place.
+- **G22** To the left of it are **tabs** for the roles and tasks that are allowed in the current state. What is not allowed
+  has no tab.
+- **G23** The tabs are always shown, even if there is only one.
+- **G24** A tab has an icon and a short word, and the colour of its screen. (A)
+- **G24a** The row of tabs **can be slid sideways** when there are more than fit. An arrow at the end shows that there are more, and
+  the active tab always slides into view. (A for the last sentence)
+
+## 4. Moving between screens
+
+- **G25** Tapping a tab shows that screen.
+- **G26** Swiping left or right shows the neighbouring screen, but **only if the swipe starts at the edge** of the display. A
+  swipe that starts anywhere else does nothing. This prevents changing screens by accident.
+- **G27** The next screen slides along with the finger. The change happens after about a third of the width; a shorter swipe
+  springs back. A short vibration confirms it. It stops at the first and last tab. (A)
+- **G28** While phones are exchanging something, tabs and swiping are locked, and the large button says **Stop**. (A)
+
+On many Android phones, a swipe from the edge means "back". The app then treats "back" from the left edge as the previous
+tab, and from the right edge as the next one. Whether that feels right must be tried on a real phone.
+
+## 5. Strip and sheet
+
+- **G29** Status and game information are in a sheet that is swiped up from the bottom. It never opens by itself.
+- **G30** Only a strip sticks out, with icons or short texts that show that there is something.
+- **G31** The strip always shows the team symbol and the time left. Before the start it shows the time until then, and after the
+  end "Game over". Outside a game it shows nothing but the handle. (A for the last three)
+- **G32** Tapping the strip opens the sheet too. The handle is just above the phone's own edge, where swiping up closes the
+  app. (A)
+
+| In the strip, only when it matters (A) | In the sheet (A) |
+|---|---|
+| Symbol for NFC or Bluetooth that is off | What is wrong, and a button that opens the phone's setting |
+| Battery, below 30% | Battery level |
+| A dot, for a new event | The latest events, such as "20:14 Token captured from Blue" |
+| | Team, role, game code, start and end time |
+| | Tokens handed in |
+
+## 6. What a card does
+
+- **G33** A card that is held against the phone is **only checked**, and the app jumps to the **Check** tab with the result.
+- **G34** Only when the **Hunt** screen is active is a token captured.
+- **G35** In the same way, only the screen that is made for it changes a card: (A for all but Hunt and Hand out)
+
+| Active screen | What happens to the card |
+|---|---|
+| Hunt | The token is captured |
+| Receive, of a receiver | The token is taken as delivered |
+| Hand out | An empty card is loaded, without a button |
+| Cards | The card is prepared, or restored |
+| Any other | It is only checked, and the app jumps to Check |
+
+- **G36** After a jump the app stays on Check. If the card has a token that this phone may capture, the large button says
+  **Capture this token**. It goes to Hunt, where the card must be held against the phone again. (A)
+- **G37** One tap, one action: a card that stays against the phone does not count twice. (A)
+- **G38** While phones are exchanging something, cards are ignored. (A)
+
+**Check** shows one of these, large, on the colour of the card's team, or on grey:
+
+| Result | Text |
+|---|---|
+| Token | "Blue – Owl. This card carries a token" |
+| Empty | "Blue – Owl. This card is empty" |
+| Not prepared, or another kind of card | "This is not a game card" |
+
+## 7. Who has which tabs
+
+| State | Tabs |
+|---|---|
+| Not in a game | Join · Check |
+| Game Master | Game · Cards · Teams · Check |
+| Game Master, after the end | Game · Cards · Teams · Result · Check |
+| Game Master who also leads a team | The same, with the leader's tabs before Check |
+| Leader, before choosing a kind | Team · Check |
+| Leader of a hunted team | Hand out · Team · Check |
+| Leader of a hunters' team, before the start | Team · Check |
+| Leader of a hunters' team, from the start | Receive · Team · Check |
+| Receiver | Receive · Check |
+| Hunter | Hunt · Check |
+
+Hand out is there before the start too, because a leader may start early.
+
+- **G39** A leader of a hunters' team who also wants to hunt gets a Hunt tab, with a switch on the Team screen. (A)
+- **G40** In the Team tab the leader can still add players during the game. (A)
+
+## 8. Screens
+
+### Not in a game
+
+**Join** (grey)
+- Large button **Join a game**. It opens the camera: "Scan your leader's code".
+- If a Game Master or leader nearby announces a game: "A game is starting nearby", and the teams that are ready for players.
+- **G41** You can only join with the QR code of your own leader. The announcement is information.
+- The first time, one sentence explains why the app needs the camera and Bluetooth, before the phone asks. (A)
+
+**Check** (grey): "Hold a card against the phone", then the result as in section 6.
+
+### Joining
+
+| Who | What they see |
+|---|---|
+| **Hunter**, **receiver** | Scan, and at once the screen turns to the team colour: "You are a hunter – Red, Fox". No waiting |
+| **Team leader** | Scan, "Joining, stay close", and then: "You are the leader of Red – Fox" |
+
+- **G42** All hunters of a team scan the **same code**, at the same time if they like. The leader gets no feedback on the phone, but
+  sees it: every phone turns to the team colour.
+- **G43** The code refreshes about every 30 seconds, and the app refuses one that is too old. (A)
+- **G44** Team leaders join one by one, with confirmation on the Game Master's phone. (A)
+
+### Game Master (yellow-red stripes)
+
+**G45** Creating a game is a deliberate action: menu, **Create a game**, and one confirmation. It is locked while a game is being
+set up nearby: "There is already a game being set up nearby". After a clear warning it can be started anyway (A).
+
+**Game**, before the start, step by step: (A for the order)
+1. A new key, or go on with the last one. An old key is kept until all cards made with it are restored.
+2. The number of teams, 2 to 7, and an animal for each.
+3. The kind of game: with or without a limit on the number of tokens.
+4. Start and end time.
+
+During the game it shows the time left, very large, and how many teams have joined.
+
+**Cards**
+- Switch: **Prepare** or **Restore**; it goes back to Prepare when the screen is left. (A)
+   Then hold the cards against the phone one by one; a number counts along. Can be done long
+  before a game, or in between. (A)
+- **G46** Restoring asks for one confirmation, not one for every card. (A)
+
+**Teams**
+- A row for each team: colour, animal, hunted or hunters, joined or not, handed in or not.
+- Tapping a team that hasn't joined shows the code for its leader.
+- **G46a** **The Game Master can lead a team too:** tapping a team without a leader also offers **I lead this team myself**. That is
+  possible for one team. Its tokens count without sending anything. In the list that team has a star. (A for all but the first
+  sentence)
+- **G47** Tapping a team that has joined offers **Replace leader**, for when a leader's phone is broken. After one confirmation, the
+  old leader can no longer take part, and a code for a new leader appears. The team comes to the Game Master and sets up
+  again in the normal way. Its members keep their tokens, also those they had handed in to the old leader. (A for the last
+  sentence)
+- If all teams are of the same kind, a warning appears. It doesn't block anything. (A)
+- After the end: **Receive tokens**, from every receiver and leader in turn, with a tick for each team. (A)
+
+**Result**, only after the end, and only on this phone: (A for the last part)
+- **G48** The joint totals at the top, and below them **two rankings**: the best hunted team and the best hunters' team.
+
+```
+        Hunted 34  –  Hunters 27
+  Best hunted team      Best hunters
+  1  Blue – Owl    19   1  Red – Fox      14
+  2  Green – Frog  15   2  Orange – Lynx  13
+```
+
+- Teams with the same number share a place. If there is only one kind of team, there is one ranking. (A)
+- If a team hasn't handed in yet, that is shown above the result. (A)
+
+### Team leader (team colour)
+
+**Team**
+- First, once: **We are hunted** or **We are hunters**, with a confirmation. It can be changed until the start. (A)
+- **G49** The leader picks the role, and then shows the code for it: **Add hunters** in a hunters' team, **Add receiver** in a hunted team.
+- **G50** There is no button to stop accepting players. Who doesn't show the code, accepts nobody.
+- Hunted team: **Add cards**. Hold the carriers' cards against the phone one by one. (A)
+- At the bottom is what is still missing: "You still need cards". It can't say whether the receiver has joined, because nothing goes back
+  to the leader. (A)
+
+**Hand out**, hunted team
+- Large number: tokens handed out, or tokens left if there is a limit.
+- **G51** Holding an empty card of the team against the phone loads a token, without a button.
+- **G52** Before the start time: "The game starts at 20:30". At that time: **Start**, or **Wait** if there is a delay, and then **Start now**.
+  Starting early asks for confirmation. (A for the exact buttons)
+
+**Receive**, hunters' team
+- Large number: tokens received.
+- **Receive tokens** stays on, so that hunters can hand in one after another. (A)
+- After the end: **Hand in to the Game Master**. (A)
+
+### Receiver (team colour)
+
+- Large number: tokens received. "Hold a card against the phone."
+- After the end: **Hand in to the Game Master**. (A)
+- **G53** Receivers, and leaders of a hunters' team, broadcast their team's number over Bluetooth, for an external scoreboard. The
+  screen says "Score is being sent", with a switch in the sheet. It doesn't say that a scoreboard receives it, because the
+  phone can't know that. (A for the switch and text)
+
+### Hunter (team colour)
+
+- Large number: tokens I hold. "Hold a card against the phone."
+- **G54** A hunter may take tokens from every other team. The message shows whose it was: "Token captured from Blue", with Blue's colour and
+  animal in the panel. (A for the message)
+- **Hand in to leader**, when there is something to hand in. After that the number is 0. The phone keeps a copy until the
+  game is left, and the sheet says "3 handed in". (A)
+
+### Menu
+
+- Language, theme, sound (A), help (A), about this app (A)
+- Not in a game: **Create a game**
+- In a game: **Leave the game**, with a warning if there are still tokens on the phone (A)
+- **Help** has one or two sentences and a picture for each screen. (A)
+
+## 9. Course of a game
+
+| Moment | What happens |
+|---|---|
+| Before the start | The strip counts down. Hunters can already join and check cards |
+| **Start** | At the fixed time. Only leaders of hunted teams have to press Start; the others see the time left |
+| 10 minutes and 1 minute before the end | Warning: "Hand in your tokens" (A) |
+| **End** | At the fixed time. A late start makes the game shorter; no phone needs an update |
+| After the end | Capturing and loading stop. Handing in still works. Every phone says what is left to do (A) |
+
+| Role | After the end (A) |
+|---|---|
+| Hunter with tokens | "Go to your leader. You still have 3 tokens" |
+| Hunter without tokens | "Done. Go back to your leader" |
+| Leader of hunters, receiver | "Hand in to the Game Master" |
+| Leader of hunted | "Collect your cards", with how many there are |
+
+A phone leaves the game by itself 5 minutes after the end, if everything is handed in, and otherwise only from the menu. (A)
+Opening the app during a game goes straight back to it. (A)
+
+## 10. Texts
+
+The most important ones. The rest follows the same style: short, friendly, and always saying what to do.
+
+| Situation | Kind | English | Nederlands |
+|---|---|---|---|
+| Captured | ✓ | Token captured from Blue | Token van Blauw gevangen |
+| Delivered | ✓ | Token delivered | Token afgeleverd |
+| Loaded | ✓ | Token loaded. Off you go! | Token geladen. Rennen maar! |
+| Handed in | ✓ | 3 tokens handed in | 3 tokens ingeleverd |
+| Joined | ✓ | You are a hunter | Je bent een jager |
+| Card is empty | ! | This card is empty | Deze kaart is leeg |
+| Moved too early | ! | Hold the card still and try again | Houd de kaart stil en probeer het opnieuw |
+| Token half taken | ✕ | Hold the same card against the phone again! | Houd dezelfde kaart nog eens tegen de telefoon! |
+| Already loaded | ! | This card already has a token | Deze kaart heeft al een token |
+| Card of another team | ! | This card is not from your team | Deze kaart is niet van jouw team |
+| Card of the own team, on Hunt | ! | This card is from your own team | Deze kaart is van je eigen team |
+| Limit reached | ! | All tokens have been handed out | Alle tokens zijn uitgedeeld |
+| Card with a wrong token | ✕ | This token is not valid | Dit token is niet geldig |
+| Not a game card | ! | This is not a game card | Dit is geen spelkaart |
+| Code too old | ! | This code is too old. Scan the new one | Deze code is te oud. Scan de nieuwe |
+| Wrong code | ✕ | This is not a game code | Dit is geen spelcode |
+| Not started | ! | The game hasn't started yet | Het spel is nog niet begonnen |
+| Nobody answers | ! | No answer. Stand closer together and try again | Geen antwoord. Ga dichter bij elkaar staan en probeer het opnieuw |
+| Bluetooth off | ! | Switch on Bluetooth | Zet bluetooth aan |
+| NFC off | ! | Switch on NFC | Zet NFC aan |
+| Almost over | ! | 10 minutes left. Hand in your tokens | Nog 10 minuten. Lever je tokens in |
+| Over | ✓ | The game is over | Het spel is afgelopen |
+
+| Tab | English | Nederlands | Icon (A) |
+|---|---|---|---|
+| Join | Join | Meedoen | QR code |
+| Check | Check | Bekijk | Magnifying glass |
+| Hunt | Hunt | Jagen | Target |
+| Receive | Receive | Ontvang | Tray with an arrow down |
+| Hand out | Hand out | Uitdelen | Card with an arrow up |
+| Team | Team | Team | Group |
+| Game | Game | Spel | Clock |
+| Cards | Cards | Kaarten | Stack of cards |
+| Teams | Teams | Teams | Coloured dots |
+| Result | Result | Uitslag | Cup |
+
+## 11. Not in this version
+
+- The flag as an unmanned collector (on hold).
+- The external scoreboard itself, and its radio. The app only broadcasts the number.
+- Minimum distance or travel time.
+- An overview of the live score on the Game Master's phone: there is no connection for that.
+- Calling for help. A game needs other agreements for that.
+
+## 12. The behavioural app
+
+An app that looks and behaves as described, with nothing real behind it: no NFC, Bluetooth, camera or keys. It is meant to
+judge the design, and to be filled with real functions later.
+
+- **B1** Every screen, tab, message, colour, language and theme in this document, on a real Android phone.
+- **B2** Everything from outside is pretended with a **Simulate** panel, clearly not part of the design: hold a card against the phone
+  (token of a chosen team, empty, not a game card, moved too early), scan a code, a phone nearby answers or doesn't, NFC or
+  Bluetooth off, low battery.
+- **B3** The time can be moved: to just before the start, the 10-minute warning, or the end.
+- **B4** It can switch to any role and state at once, to judge screens separately.
+- **B5** Everything that is pretended is behind one interface per function (cards, codes, contact between phones, storage, clock), so
+  that the real functions of the demo can take its place without changing the screens.
+- **B6** It installs next to the demo app, under another name.
+- **B7** Texts are in language files from the start.
+
+Accepted when the project owner has tried every role in both themes and both languages, once in daylight and once in the dark,
+and has no more changes.
+
+## 13. What this changes in the game
+
+To settle in the [contract](../demo/CONTRACT.md) and protocol before real functions are filled in. It doesn't affect the
+behavioural app.
+
+- **One code for all hunters** holds the token file key, which the contract now says is never in a QR code. A photo of the code can
+  be misused with a modified app, for as long as that game lasts.
+- **Hunters have no signed grant of their own**, because nothing goes back to the leader. The hunters' code must hold something that
+  the leader and the Game Master can recognise.
+- **Handing in to the leader** instead of the Master. The hunters' code holds the leader's public key.
+- **The leader announces the team**, and the new player connects to the leader. In the demo it is the other way round.
+- **Roles:** the collector becomes the receiver, or the leader. A team's own token counts as delivered, another team's as captured.
+- **Seven teams.** A hunter's phone needs the public keys of all hunted teams, so the Game Master makes them when creating the game.
+- **A new leader** must not give out numbers that the old one already used.
+- **Prepared cards** belong to a key. A new key for each game means restoring and preparing all cards again.

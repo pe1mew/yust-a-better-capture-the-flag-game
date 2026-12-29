@@ -1,5 +1,7 @@
 # GUI notes
 
+> **Superseded by [GUI-DESIGN.md](GUI-DESIGN.md).** Kept as a record of the input up to the first write-up.
+
 Working notes for the phone app, as collected on 29 December 2026. **Collecting continues:** this is not the design
 document. That follows when the input is complete, and after that an app that behaves as described, with nothing real
 behind it, to try out and accept.
