@@ -73,7 +73,16 @@ Most results with NTAG215 tags above are from the first layout. Since then the t
 that layout, one real NTAG215 went through everything: onboarded, loaded, taken by the phone, handed in, and restored to exactly what
 it was. The NTAG213 and 216 are tested in simulation only.
 
-Not tested at all: the lost and found link on a real card, NTAG213 and 216, other shapes than cards, other phones, a copy on a tag with a changeable UID, the longest waiting times, a large hand-in, and two
+The lost and found link works on real cards: with the app closed, the Android phone opened the page from an NTAG215 and from an NTAG424
+DNA, both onboarded.
+
+A finding for every Android app that reads cards: after the demo app had been open, the phone beeped at a card but no longer opened the
+page. While it is open, the app asks Android to send all cards to it (`enableForegroundDispatch`). When it closes, Android can refuse to
+end that ("Caller not in foreground"), and then all cards keep going to the closed app. So the app now also cancels the `PendingIntent`
+that it gave to Android. Tested on the phone: the page opens after leaving the app with the home button and by swiping it away, and with
+the app open the card goes to the app.
+
+Not tested at all: the lost and found link on an iPhone, NTAG213 and 216, other shapes than cards, other phones, a copy on a tag with a changeable UID, the longest waiting times, a large hand-in, and two
 phones handing in at once.
 
 ## Demo steps

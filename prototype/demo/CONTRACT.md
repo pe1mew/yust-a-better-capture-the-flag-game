@@ -276,7 +276,6 @@ The worked example is in `tests/examples.json`, under `lost_and_found`.
 
 ### To test before it is final
 
-- That Android and iPhone show the message on both kinds of card. On the NTAG424, file 2 has other access settings during a game than a new
-  card has.
+- That an iPhone shows the message on both kinds of card. Android does: tested with an NTAG215 and an NTAG424 DNA, both onboarded.
 - That it doesn't get in the way: a phone **with** the app, but with another app open, shows the message too when a card touches it.
 - That the app still reads game cards as fast as before.

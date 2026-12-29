@@ -458,11 +458,13 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
         status.postDelayed(startReading, 1000);
         // Safety net: without this, a card tapped while reading is off opens Android's own tag screen.
         // Now it comes back to this app, which pauses and resumes it and so starts reading again.
-        nfc.enableForegroundDispatch(this, PendingIntent.getActivity(this, 0,
+        comeBack = PendingIntent.getActivity(this, 0,
                 new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0)),
-                null, null);
+                PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0));
+        nfc.enableForegroundDispatch(this, comeBack, null, null);
     }
+
+    private PendingIntent comeBack;
 
     private final Runnable startReading = this::startReading;
 
@@ -481,6 +483,12 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
         status.removeCallbacks(startReading);
         if (nfc != null) {
             nfc.disableForegroundDispatch(this);
+            // Android refuses the line above if it already sees this app as in the background, and would then
+            // keep sending every card here, so that no other app gets it. Without this it has nowhere to go.
+            if (comeBack != null) {
+                comeBack.cancel();
+                comeBack = null;
+            }
             nfc.disableReaderMode(this);
         }
     }
