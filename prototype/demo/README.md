@@ -33,6 +33,9 @@ Run on 27 December 2026 with an ACR1252U, one NTAG424 DNA card and a Samsung Gal
 - NTAG424 cards and NTAG215 tags work side by side in one game: the phone took tokens from one card and two tags and
   handed them in together, twice.
 
+- **A real copy was refused** (29 December 2026): everything the game uses was copied from one NTAG215 to another, with a
+  genuine token on it. The phone saw that the token was made for another card.
+
 Points for the design:
 
 - **Tell the player why something is refused.** Without a refusal message the phone could only wait and then say
@@ -62,7 +65,7 @@ Points for the design:
 - **P-256 instead of Ed25519** for signatures: every Android version supports it, at the same size.
 
 Not tested on real hardware: restoring a card with the token file key, a card with a flag's receipt, the
-other reasons for a refusal, the longest waiting times, other models, copied or forged tokens, walking away during a hand-in (these last two
+other reasons for a refusal, the longest waiting times, other models, forged tokens, copies onto a tag with a changeable UID, walking away during a hand-in (these last two
 only in simulation), a large hand-in, and two phones handing in at once.
 
 ## Demo steps

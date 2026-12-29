@@ -183,6 +183,7 @@ The length byte means the same as in the token file of section 2.
 - **C3 doesn't hold.** Anyone can read, copy, change or erase what is on it. A forged, changed or copied token is
   still refused, but one that was only *read* can be claimed as captured with a modified app.
 - C5: the Master puts back what was on the pages that the game uses.
+  A game tag that it doesn't know, such as a copy, it can only clear.
 
 ### Obligations
 

@@ -305,7 +305,7 @@ class Master:
         fallback_tag.check_usable(card)
         if uid not in self.state["cards"]:
             if fallback_tag.team_of(card):
-                raise CardError("this tag belongs to another Master")
+                raise CardError("this tag is a copy, or from another Master; restore it first to clear it")
             original = fallback_tag.pages(card, fallback_tag.FIRST, fallback_tag.COUNT)
             self.state["cards"][uid] = {"kind": "ntag215", "scheme": KEY_SCHEME, "original": original.hex()}
             self._save()
@@ -319,7 +319,13 @@ class Master:
         uid = card.uid.hex()
         saved = self.state["cards"].get(uid)
         if saved is None:
-            self.say("This tag was not onboarded by this Master; left alone")
+            if fallback_tag.team_of(card):
+                # Without a key anyone can write such a tag, so there is nothing to protect by refusing.
+                fallback_tag.check_usable(card)
+                fallback_tag.clear(card)
+                self.say("This tag was a copy, or from another Master. It has been cleared and can be onboarded")
+            else:
+                self.say("This tag has nothing of the game on it")
             return
         fallback_tag.restore(card, bytes.fromhex(saved["original"]))
         self.state["pending"].pop(uid, None)

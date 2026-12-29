@@ -71,6 +71,13 @@ def write_token(card, token):
     _write(card, MARKER, bytes([len(token), 0, 0, 0]))
 
 
+def clear(card):
+    """Remove everything of the game from a tag whose original contents are not known, such as a copy."""
+    _write(card, MARKER, NO_TOKEN)
+    _write(card, BODY, bytes(4 * BODY_PAGES))
+    _write(card, GAME, bytes(4))  # last: until then it can be recognised, so clearing can be repeated
+
+
 def restore(card, original):
     """Put the pages of the game back as they were. Empties the tag first."""
     _write(card, MARKER, NO_TOKEN)

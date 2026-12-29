@@ -246,6 +246,24 @@ def test_fallback(new_master, phone):
     other.memory[4 * 64:4 * 88] = loaded[4 * 64:4 * 88]
     line = phone.tap(master, other)
     expect("a token copied to another tag is refused", line.startswith("refused The token was copied"), line)
+    copy = SimTag("04FF11BB22CC66")
+    copy.memory[4 * 63:4 * 88] = loaded[4 * 63:4 * 88]
+    copy.written.clear()
+    expect("a tag that is a full copy of another can't be onboarded as it is",
+           "restore it first" in refuses(master.onboard, tap(copy)) and not copy.written)
+    for cut in range(1, 200):
+        again = SimTag("04FF11BB22CC66")
+        again.memory[4 * 63:4 * 88] = loaded[4 * 63:4 * 88]
+        if not interrupted(again, lambda: master.reset(tap(again)), cut, "erased"):
+            break
+        master.reset(tap(again))
+        if any(again.memory[4 * 63:4 * 88]):
+            expect(f"clearing a copy, cut at {cut}", False)
+    master.reset(tap(copy))
+    expect("but it can be cleared", not any(copy.memory[4 * 63:4 * 88]) and phone.check(copy) == "Not a game card"
+           and copy.written <= set(range(63, 88)))
+    master.onboard(tap(copy))
+    expect("and then onboarded", phone.check(copy) == "Team A, empty")
     changed = bytearray(loaded)
     changed[4 * 65 + 5] ^= 1
     tag.memory[:] = changed
