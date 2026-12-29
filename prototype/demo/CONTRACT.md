@@ -41,13 +41,13 @@ Version 2, 89 bytes.
 
 ## 2. Card
 
-NTAG424 DNA, application `D2760000850101`. For the cheaper NTAG215, see section 7.
+NTAG424 DNA, application `D2760000850101`. For the cheaper NTAG213, 215 and 216, see section 7.
 
 | Part | Contents | Read | Write |
 |---|---|---|---|
 | Key versions | `42` (hex) for all five keys = game card | Everyone | Master |
 | File 2, bytes 253–255 | Public status | Everyone | Key 3 |
-| File 2, the rest | Not used by the game | Everyone | Key 3 |
+| File 2, bytes 0–252 | A message for whoever finds the card (section 9), or not used | Everyone | Key 3 |
 | File 3 (128 bytes) | Token file | Keys 2 and 3 | Key 3 |
 
 Access settings of a game card: file 2 `03 30 E3`, file 3 `03 30 23`. Only key 0 can change them.
@@ -156,23 +156,34 @@ neither is checking the signature. The layout, 90 bytes, is a proposal until the
   know, and shows an unknown public status as unknown.
 - A change to any table here means a new version, an update of PROTOCOL.md, and new worked examples in
   [`tests/examples.json`](tests/examples.json).
-- An app conforms when it reproduces the worked examples and keeps T1–T10, C1–C12 and, for the NTAG215, F1–F4, also when
+- An app conforms when it reproduces the worked examples and keeps T1–T10, C1–C12 and, for the NTAG21x, F1–F5, also when
   the connection is cut at any command.
 
-## 7. Fallback card: NTAG215
+## 7. NTAG213, 215 and 216
 
-A cheaper card for when NTAG424 DNA cards are not available. Both kinds can be used in the same game: the token is
-the same, and every token is as safe as the card it is on. The Master onboards these tags only when the person
-running the game has allowed it.
+Cheaper cards, with less protection. They are allowed like the NTAG424 DNA, and all kinds can be used in the same game: the
+token is the same, and every token is as safe as the card it is on.
+
+The three differ only in size, so the game uses pages that all of them have. They come as cards, wristbands, key fobs, stickers
+and coins; the shape makes no difference to the game, but a small antenna is harder to read, so try each shape before a game.
 
 | Pages | Contents |
 |---|---|
-| 63 | `43 46 01` (hex) and the team: this is a game card. Never changes during a game |
-| 64 | The **marker**: length byte, then three zeros |
-| 65–87 | The token (89 bytes) or receipt (90), then zeros |
+| 4–14 | A message for whoever finds the card (section 9), or `03 00 FE 00` (hex) on page 4: no message. An old text could run through the pages of the game, so one of the two is always written |
+| 15 | `43 46 02` (hex) and the team: this is a game card. Never changes during a game |
+| 16 | The **marker**: length byte, then three zeros |
+| 17–39 | The token (89 bytes) or receipt (90), then zeros |
 | Others | Not used by the game, and never written: some of them can lock the tag for good |
 
-The length byte means the same as in the token file of section 2.
+Byte 2 of page 3 gives the size, and with that the pages for the checks in F4:
+
+| | Byte 2 of page 3 | Locks | Settings |
+|---|---|---|---|
+| NTAG213 | `12` | 40 | 41 |
+| NTAG215 | `3E` | 130 | 131 |
+| NTAG216 | `6D` | 226 | 227 |
+
+The length byte means the same as in the token file of section 2. An app doesn't know the first layout, `43 46 01` on page 63.
 
 ### What holds, and what doesn't
 
@@ -182,7 +193,7 @@ The length byte means the same as in the token file of section 2.
 - C10 and C11 are about keys, which this card doesn't have.
 - **C3 doesn't hold.** Anyone can read, copy, change or erase what is on it. A forged, changed or copied token is
   still refused, but one that was only *read* can be claimed as captured with a modified app.
-- C5: the Master puts back what was on the pages that the game uses.
+- C5: the Master puts back what was on pages 4 to 39.
   A game tag that it doesn't know, such as a copy, it can only clear.
 
 ### Obligations
@@ -192,9 +203,11 @@ The length byte means the same as in the token file of section 2.
 - **F2** When loading, write 0 to the marker, then the token, and the marker last. Read each back.
 - **F3** When taking, write only the marker. Never write the marker of a tag with a token for any other reason: if that
   breaks off, the token is gone.
-- **F4** Never write pages 0 to 3 or 130 and up. Refuse a tag with locks or a password.
+- **F4** Write only pages 4 to 39. When onboarding, refuse a tag with locks (page 2, bytes 2 and 3, and the first three
+  bytes of the page with locks) or a password (byte 3 of the page with settings is not `FF`).
+- **F5** Tell the user what kind of card it is when it can't be used, and which kinds can.
 
-A worked example is in `tests/examples.json`, under `ntag215`.
+A worked example is in `tests/examples.json`, under `ntag21x`. It has pages 15 to 39.
 
 ## 8. Another kind of card
 
@@ -210,3 +223,60 @@ A card can be added next to these two if it meets all of these:
 
 It then gets its own section here, like section 7, with its layout and the guarantees that don't hold, and a worked
 example. The token stays the same. An app that doesn't know the new kind refuses it.
+
+## 9. Lost and found
+
+A card can carry a message for whoever finds it. Any phone shows it when the card is held against it, without the app. It is optional,
+and the same on all cards of a game or a group.
+
+### What it holds
+
+One link, as a standard NFC message (NDEF, one URI record). It is one of:
+
+| | Example | Needs internet | |
+|---|---|---|---|
+| A web page | `https://example.org/ctf` | Yes, on the finder's phone | The page can say whose card it is and be changed later |
+| A telephone number | `tel:+31000000000` | No | Fixed on the card until it is prepared again |
+
+**Chosen: a web page**, so that what it says can change without touching the cards. It is tested first. A telephone number stays possible,
+for a group that wants it to work without internet **[not built]**.
+
+A link and not plain text, because an iPhone shows only links when the app isn't used. After the first part (`https://`, `https://www.`
+or `tel:`) there is room for **36 characters**, on every kind of card.
+
+### Where it is
+
+| Card | Place | Contents |
+|---|---|---|
+| NTAG213, 215, 216 | Pages 4 to 14 (44 bytes) | `03`, length of the message, message, `FE`, then zeros |
+| NTAG424 DNA | File 2, from byte 0 | Length of the message (2 bytes), message, then zeros up to byte 44. The rest is left as it is |
+
+The message: `D1 01`, length of what follows the `55`, `55`, a byte for the first part (`04` = `https://`, `02` = `https://www.`, `05` =
+`tel:`), and the rest as text. For `https://example.org/ctf`:
+
+```
+D1 01 10 55 04 65 78 61 6D 70 6C 65 2E 6F 72 67 2F 63 74 66
+```
+
+Without a message, an NTAG21x has `03 00 FE 00` on page 4, and an NTAG424 has `00 00` at the start of file 2.
+
+### Obligations
+
+- **L1** The Game Master writes it when preparing a card, and can change it by preparing the card again; a token on the card stays. Nobody
+  else writes it. The length is written last, so a card that is pulled away has no link rather than half a link.
+- **L2** It contains nothing about the game: no team, token or position. It is not signed, and the app ignores it.
+- **L3** It contains no personal data of players. A telephone number is one that the group is willing to make public, not that of a child:
+  everyone who holds a card can read it.
+- **L4** The Master refuses a text that is too long, instead of cutting it off.
+- **L5** Restoring a card puts back what was there before, as in C5.
+- **L6** On an NTAG424 the message is protected against changes, like the rest of file 2. On an NTAG21x anyone can change it, also into a
+  link to something else. The page that a link leads to should therefore not ask for anything.
+
+The worked example is in `tests/examples.json`, under `lost_and_found`.
+
+### To test before it is final
+
+- That Android and iPhone show the message on both kinds of card. On the NTAG424, file 2 has other access settings during a game than a new
+  card has.
+- That it doesn't get in the way: a phone **with** the app, but with another app open, shows the message too when a card touches it.
+- That the app still reads game cards as fast as before.

@@ -17,7 +17,8 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 PROTOTYPE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROTOTYPE))
 
-import fallback_tag  # noqa: E402
+import found  # noqa: E402
+import ntag21x  # noqa: E402
 import messages  # noqa: E402
 from ntag424 import CardError, _cmac  # noqa: E402
 
@@ -84,6 +85,13 @@ def read_status(card):
     return tuple(card.read_public(STATUS_FILE, STATUS_OFFSET, 3))
 
 
+def read_link(card):
+    """The link for whoever finds an NTAG424, or an empty text. Needs no login."""
+    card.select()
+    data = card.read_public(STATUS_FILE, 0, found.SIZE + 1)
+    return found.read(data[2:2 + int.from_bytes(data[:2])])
+
+
 def describe_status(status):
     form, team, value = status
     if form != STATUS_FORMAT or value not in STATUS_WORDS:
@@ -95,7 +103,6 @@ class Master:
     def __init__(self, path=STATE_FILE, say=print):
         self.path = Path(path)
         self.say = say
-        self.allow_fallback = False  # NTAG215 tags are cheaper but less safe, so using them is a choice
         self.state = json.loads(self.path.read_text()) if self.path.exists() else None
 
     # --- keys ---------------------------------------------------------------------------------
@@ -243,6 +250,30 @@ class Master:
         if status_settings(card) != wanted:
             raise CardError("the settings of the public file were not changed")
 
+    def found_url(self):
+        return (self.state or {}).get("found_url", "")
+
+    def set_found_url(self, url):
+        """The web address for whoever finds a card. Raises if it is not one, or too long."""
+        self._need_keys()
+        self.state["found_url"] = found.check(url)
+        self._save()
+        self.say(f"Lost and found: {self.found_url() or 'no link'}. It is written on every card you onboard. "
+                 "Onboard a card again to change its link")
+
+    def _write_message(self, card, data):
+        """Write the start of the public file of an NTAG424, the length last."""
+        card.select()
+        if card.read_public(STATUS_FILE, 0, len(data)) == data:
+            return
+        self._login(card, 3, key_versions(card)[3])
+        card.write(STATUS_FILE, bytes(2))
+        card.write(STATUS_FILE, data[2:], 2)
+        card.write(STATUS_FILE, data[:2])
+        card.select()
+        if card.read_public(STATUS_FILE, 0, len(data)) != data:
+            raise CardError("the link could not be read back")
+
     def _write_status(self, card, data):
         self._login(card, 3, key_versions(card)[3])
         card.write(STATUS_FILE, data, STATUS_OFFSET)
@@ -261,7 +292,7 @@ class Master:
         """
         self._need_keys()
         uid = card.uid.hex()
-        if fallback_tag.is_tag(card):
+        if ntag21x.is_tag(card):
             self._onboard_tag(card)
             return
         versions = key_versions(card)
@@ -269,13 +300,16 @@ class Master:
             self._refuse_old_card(card)
             carries = bool(self._read_token(card)[0])  # also checks that it is one of ours
             self._set_status(card, CARD_CARRIES if carries else CARD_EMPTY)
-            self.say("This card is already onboarded; its public status is up to date")
+            if "factory_message" in self.state["cards"].get(uid, {}):  # otherwise it could not be put back
+                self._write_message(card, found.for_ntag424(self.found_url()))
+            self.say("This card is already onboarded; its public status and link are up to date")
             return
         if uid not in self.state["cards"]:
             if ONBOARDED in versions:
                 raise CardError("this card has replaced keys that this Master doesn't know")
             self.state["cards"][uid] = {"factory_versions": versions, "scheme": KEY_SCHEME,
-                                        "factory_status": bytes(read_status(card)).hex()}
+                                        "factory_status": bytes(read_status(card)).hex(),
+                                        "factory_message": card.read_public(STATUS_FILE, 0, found.SIZE + 1).hex()}
             self._save()
 
         self._login(card, 3, versions[3])
@@ -286,6 +320,7 @@ class Master:
             card.write(FILE_NO, EMPTY)
             self.say("Cleared the token file")
         self._set_status(card, CARD_EMPTY)
+        self._write_message(card, found.for_ntag424(self.found_url()))
         self.say("Public status set: any phone can read it, only game apps can change it")
 
         for key_no in (1, 2, 3, 4, 0):
@@ -298,40 +333,39 @@ class Master:
         self.say("Card onboarded: it now has its own keys")
 
     def _onboard_tag(self, card):
-        """Prepare an NTAG215. Safe to repeat; a token that is on it stays."""
+        """Prepare an NTAG213, 215 or 216. Safe to repeat; a token that is on it stays."""
         uid = card.uid.hex()
-        if not self.allow_fallback:
-            raise CardError("this is an NTAG215; first allow fallback cards for this game")
-        fallback_tag.check_usable(card)
+        ntag21x.check_usable(card)
         if uid not in self.state["cards"]:
-            if fallback_tag.team_of(card):
+            if ntag21x.team_of(card):
                 raise CardError("this tag is a copy, or from another Master; restore it first to clear it")
-            original = fallback_tag.pages(card, fallback_tag.FIRST, fallback_tag.COUNT)
-            self.state["cards"][uid] = {"kind": "ntag215", "scheme": KEY_SCHEME, "original": original.hex()}
+            original = ntag21x.pages(card, ntag21x.FIRST, ntag21x.COUNT)
+            self.state["cards"][uid] = {"kind": "ntag21x", "scheme": KEY_SCHEME, "original": original.hex()}
             self._save()
-        if fallback_tag.team_of(card) == TEAM:
-            self.say("This fallback card is already onboarded")
+        if ntag21x.team_of(card) == TEAM:
+            ntag21x.write_link(card, self.found_url())
+            self.say(f"This {ntag21x.kind(card)[0]} is already onboarded; its link is up to date")
             return
-        fallback_tag.prepare(card, TEAM)
-        self.say("Fallback card onboarded. Anyone with an NFC app can read or erase its token")
+        ntag21x.prepare(card, TEAM, self.found_url())
+        self.say(f"{ntag21x.kind(card)[0]} onboarded")
 
     def _reset_tag(self, card):
         uid = card.uid.hex()
         saved = self.state["cards"].get(uid)
         if saved is None:
-            if fallback_tag.team_of(card):
+            if ntag21x.team_of(card):
                 # Without a key anyone can write such a tag, so there is nothing to protect by refusing.
-                fallback_tag.check_usable(card)
-                fallback_tag.clear(card)
+                ntag21x.check_usable(card)
+                ntag21x.clear(card)
                 self.say("This tag was a copy, or from another Master. It has been cleared and can be onboarded")
             else:
                 self.say("This tag has nothing of the game on it")
             return
-        fallback_tag.restore(card, bytes.fromhex(saved["original"]))
+        ntag21x.restore(card, bytes.fromhex(saved["original"]))
         self.state["pending"].pop(uid, None)
         del self.state["cards"][uid]
         self._save()
-        self.say("Fallback card restored: its contents are as they were before")
+        self.say(f"{ntag21x.kind(card)[0]} restored: its contents are as they were before")
 
     def reset(self, card):
         """Restore factory contents, keys and key versions. Safe to repeat. Removes any token.
@@ -339,7 +373,7 @@ class Master:
         The main key goes first: the other keys can then still be found from their versions."""
         self._need_keys()
         uid = card.uid.hex()
-        if fallback_tag.is_tag(card):
+        if ntag21x.is_tag(card):
             self._reset_tag(card)
             return
         versions = key_versions(card)
@@ -356,6 +390,8 @@ class Master:
         self._save()
         saved = self.state["cards"][uid]
         if status_settings(card) != FACTORY_SETTINGS:
+            if "factory_message" in saved:
+                self._write_message(card, bytes.fromhex(saved["factory_message"]))
             self._write_status(card, bytes.fromhex(saved.get("factory_status", "000000")))
             self._change_status_settings(card, FACTORY_SETTINGS)
         original = saved["factory_versions"]
@@ -374,10 +410,10 @@ class Master:
 
     def _read_token(self, card):
         """What the token file holds, as (token, receipt); empty bytes for what is not there."""
-        if fallback_tag.is_tag(card):
-            if card.uid.hex() not in self.state["cards"] or fallback_tag.team_of(card) != TEAM:
+        if ntag21x.is_tag(card):
+            if card.uid.hex() not in self.state["cards"] or ntag21x.team_of(card) != TEAM:
                 raise CardError("this tag is not onboarded yet")
-            contents = fallback_tag.read_record(card)
+            contents = ntag21x.read_record(card)
         else:
             self._refuse_old_card(card)
             versions = key_versions(card)
@@ -408,14 +444,14 @@ class Master:
                 pending = self._sign_token(card.uid, self.state["counter"])
                 self.state["pending"][uid] = pending.hex()
                 self._save()  # before writing, so the number is never used twice
-            if fallback_tag.is_tag(card):
-                fallback_tag.write_token(card, pending)
+            if ntag21x.is_tag(card):
+                ntag21x.write_token(card, pending)
             else:
                 record = (bytes([len(pending)]) + pending).ljust(FILE_SIZE, b"\x00")
                 card.write(FILE_NO, record)
                 if card.read(FILE_NO, FILE_SIZE) != record:
                     raise CardError("the token could not be read back")
-        if not fallback_tag.is_tag(card):  # on a tag, the length itself is public
+        if not ntag21x.is_tag(card):  # on a tag, the length itself is public
             self._set_status(card, CARD_CARRIES)
         del self.state["pending"][uid]
         self._save()
@@ -466,13 +502,14 @@ class Master:
         return fields + messages.sign(self._signing_key(), fields)
 
     def show(self, card):
-        if fallback_tag.is_tag(card):
+        if ntag21x.is_tag(card):
             if card.uid.hex() not in (self.state or {}).get("cards", {}):
-                self.say("NTAG215, not onboarded by this Master")
+                self.say(f"{ntag21x.kind(card)[0]}, not onboarded by this Master")
                 return
             token, receipt = self._read_token(card)
-            self.say("Fallback card, " + (f"carries a token: {describe_token(token)}" if token else
+            self.say(f"{ntag21x.kind(card)[0]}, onboarded, " + (f"carries a token: {describe_token(token)}" if token else
                                           f"carries a receipt: {describe_receipt(receipt)}" if receipt else "empty"))
+            self.say(f"Lost and found: {ntag21x.read_link(card) or 'no link'}")
             return
         versions = key_versions(card)
         replaced = versions.count(ONBOARDED)
@@ -487,3 +524,4 @@ class Master:
                      else f"Onboarded, carries a receipt: {describe_receipt(receipt)}" if receipt
                      else "Onboarded, empty")
             self.say(f"Public status, for any phone: {describe_status(read_status(card))}")
+            self.say(f"Lost and found: {read_link(card) or 'no link'}")

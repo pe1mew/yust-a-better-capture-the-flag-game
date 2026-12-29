@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""NTAG215 as a cheaper fallback card: check a tag, a token round trip, and a pull-away test.
+"""NTAG213, 215 or 216 as a cheaper game card: check a tag, a token round trip, and a pull-away test.
 
   check       read-only: NXP signature, locks and contents; saves a full copy in backups/
   roundtrip   write a signed token, verify it, empty the tag, and restore what was there
@@ -8,8 +8,10 @@
   flip [n]    only switches the marker page between "token" and "empty", so that pulls hit exactly that.
               Uses another page for every pull, to spread the wear; at most 24 pulls
 
-Only the tag labelled E1 in the inventory is used. Only pages 64 to 87 are written: the locks, settings
-and password can't be reached from this script.
+usage: 07_ntag215.py check | roundtrip | pull | flip  [number of pulls]  [label, default E1]
+
+Only the tag with that label in the inventory is used. Only pages 16 to 39 are written, as in the game: the
+locks, settings and password can't be reached from this script.
 """
 import csv
 import sys
@@ -23,15 +25,16 @@ from smartcard.Exceptions import SmartcardException
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "demo"))
 
+from master_core import FIELDS, TOKEN_SIZE  # noqa: E402  (first: it makes the other modules findable)
+import ntag21x  # noqa: E402
 import messages  # noqa: E402
-from master_core import FIELDS, TOKEN_SIZE  # noqa: E402
 from ntag424 import CardError, Ntag424  # noqa: E402
 
-LABEL = "E1"
-PAGES = 135
+LABEL = sys.argv[3] if len(sys.argv) > 3 else "E1"
+PAGES, LOCKS, SETTINGS = 135, 130, 131  # of an NTAG215; open_tag() sets them for the tag that is there
 # The marker page says whether there is a token. It is written last when loading, and is the only
 # thing that changes when emptying, so a half-written token never counts.
-MARKER, BODY, BODY_PAGES = 64, 65, 23
+MARKER, BODY, BODY_PAGES = 16, 17, 23
 FORMAT, TEAM = 1, 1
 NO_TOKEN = bytes([0, FORMAT, TEAM, 0])
 HAS_TOKEN = bytes([TOKEN_SIZE, FORMAT, TEAM, 0])
@@ -114,6 +117,11 @@ def open_tag(wait=8):
     if tag.uid != wanted:
         tag.close()
         raise SystemExit(f"STOPPED: this is not {LABEL}; nothing was written")
+    global PAGES, LOCKS, SETTINGS
+    if not ntag21x.is_tag(tag):
+        raise SystemExit("STOPPED: this is not an NTAG213, 215 or 216")
+    _, LOCKS, SETTINGS = ntag21x.kind(tag)
+    PAGES = SETTINGS + 4  # the password and its answer are the last two pages
     return tag
 
 
@@ -131,11 +139,11 @@ def check(tag):
     except (CardError, SmartcardException) as exc:
         print("NXP signature: could not be read:", exc)
     print("Capability page:", page(3).hex(" "))
-    print("Locks:", "none" if page(2)[2:] == b"\0\0" and page(130)[:3] == bytes(3)
-          else f"SET ({page(2)[2:].hex()} {page(130)[:3].hex()})")
-    print("Password needed from page:", "never" if page(131)[3] == 0xFF else page(131)[3])
-    print("Settings:", page(131).hex(" "), "/", page(132).hex(" "))
-    used = [n for n in range(4, 130) if any(page(n))]
+    print("Locks:", "none" if page(2)[2:] == b"\0\0" and page(LOCKS)[:3] == bytes(3)
+          else f"SET ({page(2)[2:].hex()} {page(LOCKS)[:3].hex()})")
+    print("Password needed from page:", "never" if page(SETTINGS)[3] == 0xFF else page(SETTINGS)[3])
+    print("Settings:", page(SETTINGS).hex(" "), "/", page(SETTINGS + 1).hex(" "))
+    used = [n for n in range(4, LOCKS) if any(page(n))]
     print("Pages in use:", used or "none")
     if used:
         text = b"".join(page(n) for n in range(4, min(max(used) + 1, 24)))

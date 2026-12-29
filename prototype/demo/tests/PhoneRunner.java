@@ -10,7 +10,7 @@ import nl.pe1mew.ctfdemo.Capture;
 import nl.pe1mew.ctfdemo.Exchange;
 import nl.pe1mew.ctfdemo.GameCard;
 import nl.pe1mew.ctfdemo.Identity;
-import nl.pe1mew.ctfdemo.Ntag215Card;
+import nl.pe1mew.ctfdemo.Ntag21xCard;
 import nl.pe1mew.ctfdemo.Ntag424;
 import nl.pe1mew.ctfdemo.Ntag424Card;
 import nl.pe1mew.ctfdemo.TapGuard;
@@ -182,8 +182,8 @@ public class PhoneRunner {
                 }
                 return Ntag424.hex(reply);
             };
-            // "tap215" and "check215" do the same with a fallback card.
-            GameCard card = p[0].endsWith("215") ? new Ntag215Card(link) : new Ntag424Card(link);
+            // "tap21x" and "check21x" do the same with an NTAG213, 215 or 216.
+            GameCard card = p[0].endsWith("21x") ? new Ntag21xCard(link) : new Ntag424Card(link);
             if (p[0].startsWith("check")) {
                 try {
                     System.out.println(card.status().describe());

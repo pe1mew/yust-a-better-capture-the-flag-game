@@ -18,10 +18,12 @@ from cryptography.hazmat.primitives.asymmetric import ec  # noqa: E402
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM  # noqa: E402
 
 import master_core as core  # noqa: E402  (first: it makes the other modules findable)
-import fallback_tag  # noqa: E402
+import found  # noqa: E402
+import ntag21x  # noqa: E402
 import messages as m  # noqa: E402
 
 NOW = 1798372800
+LINK = "https://example.org/ctf"
 UID = bytes.fromhex("04112233445566")
 
 
@@ -57,7 +59,7 @@ def exchange(master, name, phone, content, answer):
 
 def tag_pages(record):
     marker = bytes([len(record), 0, 0, 0])
-    return (b"CF\x01" + bytes([core.TEAM]) + marker + record.ljust(4 * fallback_tag.BODY_PAGES, b"\0")).hex()
+    return (ntag21x.MARK + bytes([core.TEAM]) + marker + record.ljust(4 * ntag21x.BODY_PAGES, b"\0")).hex()
 
 
 def main():
@@ -89,9 +91,14 @@ def main():
             "card_file": (bytes([len(token)]) + token).ljust(core.FILE_SIZE, b"\0").hex(),
             "flag_public_key": flag.hex(), "receipt": receipt.hex(),
             "card_file_with_receipt": (bytes([len(receipt)]) + receipt).ljust(core.FILE_SIZE, b"\0").hex(),
-            "ntag215": {
-                "note": "Pages 63 to 87 of a tag with the same UID. A broken write can leave page 64 all zeros.",
+            "ntag21x": {
+                "note": "Pages 15 to 39 of an NTAG213, 215 or 216 with the same UID. A broken write can leave "
+                        "page 16 all zeros.",
                 "empty": tag_pages(b""), "with_token": tag_pages(token), "with_receipt": tag_pages(receipt),
+            },
+            "lost_and_found": {
+                "link": LINK, "ntag21x_pages_4_to_14": found.for_ntag21x(LINK).hex(),
+                "ntag424_file_2_start": found.for_ntag424(LINK).hex(),
             },
             "phone_private_key": secret("phone"), "phone_public_key": public.hex(), "grant": grant.hex(),
             "join": exchange(master, "join message", phone, bytes([m.JOIN]) + invite + public,

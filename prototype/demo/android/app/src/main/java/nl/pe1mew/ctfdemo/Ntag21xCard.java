@@ -4,15 +4,16 @@ import java.io.IOException;
 import java.util.Arrays;
 
 /**
- * The fallback card. It has no key: anyone can read, copy or erase its token. The signature on the token and
+ * An NTAG213, 215 or 216. It has no key: anyone can read, copy or erase its token. The signature on the token and
  * the Master's count still hold. See CONTRACT.md, section 7, for the layout and why the marker is special.
  */
-public final class Ntag215Card implements GameCard {
+public final class Ntag21xCard implements GameCard {
     private static final int READ = 0x30, WRITE = 0xA2, ACK = 0x0A;
-    private static final int CAPABILITY = 3, GAME = 63, MARKER = 64, BODY = 65, BODY_PAGES = 23;
+    private static final int CAPABILITY = 3, GAME = 15, MARKER = 16, BODY = 17, BODY_PAGES = 23;
+    private static final int LAYOUT = 2;
     private final Ntag424.Link link;
 
-    public Ntag215Card(Ntag424.Link link) {
+    public Ntag21xCard(Ntag424.Link link) {
         this.link = link;
     }
 
@@ -27,11 +28,12 @@ public final class Ntag215Card implements GameCard {
 
     @Override
     public CardStatus status() throws IOException {
-        if ((read(CAPABILITY)[2] & 0xFF) != 0x3E) {
+        int size = read(CAPABILITY)[2] & 0xFF;
+        if (size != 0x12 && size != 0x3E && size != 0x6D) {  // NTAG213, 215 and 216
             return CardStatus.notAGameCard();
         }
         byte[] pages = read(GAME);
-        if (pages[0] != 'C' || pages[1] != 'F' || pages[2] != 1 || pages[3] == 0) {
+        if (pages[0] != 'C' || pages[1] != 'F' || pages[2] != LAYOUT || pages[3] == 0) {
             return CardStatus.notAGameCard();
         }
         int length = pages[4] & 0xFF;
@@ -41,7 +43,7 @@ public final class Ntag215Card implements GameCard {
 
     @Override
     public String open(byte[] tokenFileKey, byte[] uid) {
-        return "Fallback card";
+        return "Card can be used";
     }
 
     @Override

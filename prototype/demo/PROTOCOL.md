@@ -44,8 +44,8 @@ NTAG424 DNA, application `D2760000850101`, file 3 (128 bytes, encrypted communic
 
 ### Public status
 
-The last three bytes of file 2 (offset 253) can be read by any phone, without joining. The rest of file 2
-is not used, so that phones don't mistake it for a standard NFC message.
+The last three bytes of file 2 (offset 253) can be read by any phone, without joining. The start of file 2 is for a link for whoever
+finds the card, see [CONTRACT.md](CONTRACT.md), section 9.
 
 | Byte | Values |
 |---|---|
@@ -97,15 +97,15 @@ Otherwise a card that was only checked has its token taken a moment later. After
 player must be able to tap again at once. The same goes when the player asks to check a card: answer at once, also if
 the card is still there.
 
-### Fallback card: NTAG215
+### NTAG213, 215 and 216
 
 Recognise it by the type of tag, not by trying commands: a wrong command breaks the connection. On Android it is a tag
-with `NfcA` and without `IsoDep`, with SAK 0. Byte 2 of page 3 is `3E`.
+with `NfcA` and without `IsoDep`, with SAK 0. Byte 2 of page 3 is `12`, `3E` or `6D`. A MIFARE Classic has bit 3 of the SAK set.
 
 - Read: `30` || page; the tag returns 16 bytes, four pages. Write: `A2` || page || 4 bytes; the tag returns `0A`.
 - There is no login. For the pages and the rules, see [CONTRACT.md](CONTRACT.md), section 7.
-- Taking a token follows the same steps as above, with these differences: read the token from page 65 up, empty the
-  tag by writing four zeros to page 64, and skip the public status.
+- Taking a token follows the same steps as above, with these differences: read the token from page 17 up, empty the
+  tag by writing four zeros to page 16, and skip the public status.
 
 ## 3. Messages over Bluetooth LE
 

@@ -1,6 +1,6 @@
 # End-to-end demo
 
-The Linux Master creates the keys, onboards NTAG424 DNA cards (or NTAG215 tags, as a fallback) and loads a signed
+The Linux Master creates the keys, onboards cards (NTAG424 DNA, or NTAG213, 215 and 216) and loads a signed
 token. An Android app takes the token off the card, verifies it, and hands it in to the Master over Bluetooth. No
 network is needed. [PROTOCOL.md](PROTOCOL.md) describes the formats, for building an app on another platform, and
 [CONTRACT.md](CONTRACT.md) the rules for tokens and cards.
@@ -69,7 +69,11 @@ Restoring cards works on real hardware too: two NTAG424 cards and two NTAG215 ta
 Only tested in simulation: forged tokens, a card with a flag's receipt, the other reasons for a refusal, and walking away
 during a hand-in.
 
-Not tested at all: other phones, a copy on a tag with a changeable UID, the longest waiting times, a large hand-in, and two
+Most results with NTAG215 tags above are from the first layout. Since then the token has moved to pages that an NTAG213 has too. With
+that layout, one real NTAG215 went through everything: onboarded, loaded, taken by the phone, handed in, and restored to exactly what
+it was. The NTAG213 and 216 are tested in simulation only.
+
+Not tested at all: the lost and found link on a real card, NTAG213 and 216, other shapes than cards, other phones, a copy on a tag with a changeable UID, the longest waiting times, a large hand-in, and two
 phones handing in at once.
 
 ## Demo steps
@@ -77,6 +81,8 @@ phones handing in at once.
 1. Start the Master with the reader connected: `python3 prototype/demo/master_app.py`
 2. **Create keys** (once). Click **Add a hunter's phone** or **Add a collector's phone** and scan the QR with the
    app. With Bluetooth on at both sides the phone joins by itself, and the QR closes. Each QR is for one phone.
+   Optional: enter a web address under **Lost and found** and click **Save link**. It is written on every card that is onboarded, and any
+   phone shows it, without the app. Onboard a card again to change its link.
 3. Put a card on the reader: **Onboard card**, then **Load token**.
 4. Hold the card against the phone. The app checks the card and the token, takes the token and
    empties the card.
@@ -86,9 +92,7 @@ phones handing in at once.
    captured, those from a collector as delivered.
 7. **Check a card** in the app shows the team and whether there is a token, without taking it. It works on any
    phone with the app, also before joining.
-8. For NTAG215 tags, tick **Allow NTAG215 fallback cards** in the Master first. All steps are the same, and both kinds
-   of card can be used in one game.
-9. **Restore card to factory** when you are done with a card. It can be onboarded again later.
+8. **Restore card to factory** when you are done with a card. It can be onboarded again later.
 
 If the connection breaks, repeat the same step with the same card. Both sides continue where they
 stopped, and a token is never issued or counted twice.

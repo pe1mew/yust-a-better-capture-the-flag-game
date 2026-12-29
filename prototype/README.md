@@ -18,14 +18,14 @@ app that takes tokens off cards and hands them in over Bluetooth.
 | Write, verify and empty a signed token | `03_token_roundtrip.py` | Passed |
 | Copy a token to a second card | `04_copy_test.py` | Passed: the copy is rejected |
 | Pull the card away during a write | `05_pull_away.py` | No damaged contents in 20 pulls |
-| Fallback card: NTAG215 | `07_ntag215.py` | Usable, with lower security; see [below](#fallback-card-ntag215) |
+| NTAG215 | `07_ntag215.py` | Usable, with lower security; see [below](#ntag215) |
 | Replace and restore the factory keys | `06_replace_keys.py` | Passed for key 3 (token file) and key 0 (main key), on card 1 |
 
 ### Cards
 
 Ten NTAG424 DNA cards were checked: all have a valid NXP originality signature. Six MIFARE Classic 1K
 cards are not suitable: their security is broken and iPhones can't read them. They are useful as wrong cards in
-tests. Six NTAG215 tags are a possible fallback.
+tests. Six NTAG215 tags can be used too.
 
 ### Token size and speed
 
@@ -63,7 +63,10 @@ With key 3 replaced, reading and writing the token file without a login was refu
 Beforehand, the script ran on a simulated card with the connection cut before and after every command:
 all 200 runs could be recovered. The real card was not pulled away during a key change.
 
-### Fallback card: NTAG215
+### NTAG215
+
+> The demo now supports the NTAG213, 215 and 216 with one layout, on pages 15 to 39. The results below are from before that, on
+> pages 64 to 87. The rules are the same; see section 7 of the [contract](demo/CONTRACT.md).
 
 A cheaper card that Android and iPhone can both read. Tested on 28 December 2026 with one tag on the ACR1252U,
 and after that with two tags in the [demo](demo/README.md) on an Android phone. **The tag is a copy:** it says it is an NTAG215, but NXP's signature is not valid. The other five
@@ -164,8 +167,8 @@ python3 prototype/01_inspect.py
 - `reader_sound.py off` switches off the reader's beeps. The driver blocks this by default: set
   `ifdDriverOptions` to `0x0001` in `/etc/libccid_Info.plist` and restart `pcscd` first. The reader
   remembers the setting, so the driver option can be set back to `0x0000` afterwards.
-- `07_ntag215.py` works only on the tag labelled E1 in the inventory: `check` (read-only), `roundtrip`, `pull` and
-  `flip`. It only writes pages 64 to 87, and puts back what was there.
+- `07_ntag215.py` works only on one tag, by its label in the inventory: `check` (read-only), `roundtrip`, `pull` and `flip`, for
+  example `07_ntag215.py flip 20 E3`. For an NTAG213, 215 or 216. It only writes pages 16 to 39, and puts back what was there.
 - `card_inventory.py A1 A2 ...` lists labelled cards without changing them, and checks NXP's originality
   signature on NTAG424 DNA cards. The list goes in `inventory/`, which git ignores.
 - `ntag424.py` holds the shared card code: login and encrypted read and write.

@@ -522,7 +522,7 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
                 CardStatus status = found.card.status();  // reads only; fails when the card is gone
                 if (checkNext) {  // the button was pressed while the card was still there
                     Log.i(TAG, "checked a card that was still there");
-                    showChecked(status);
+                    showChecked(status, null);
                 }
                 guard.seen(uid, SystemClock.elapsedRealtime());
                 Thread.sleep(200);
@@ -541,7 +541,7 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
         Connection found = Connection.to(tag);
         if (found == null) {
             vibrate(false);
-            show(RED, "Wrong card", "This kind of card can't be used in the game.");
+            show(RED, "Wrong card", unsuitable(tag));
             return true;
         }
         showReadingSoon();
@@ -604,7 +604,7 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
             NfcA simple = NfcA.get(tag);
             // MIFARE Classic cards give another number here; they don't know the commands of an NTAG.
             if (simple != null && simple.getSak() == 0) {
-                return new Connection(simple, new Ntag215Card(simple::transceive));
+                return new Connection(simple, new Ntag21xCard(simple::transceive));
             }
             return null;
         }
@@ -635,15 +635,23 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
                 found.close();
             }
         }
-        showChecked(card);
+        showChecked(card, found == null ? unsuitable(tag) : null);
         return true;
     }
 
-    private void showChecked(CardStatus card) {
+    /** What to tell about a kind of card that the game can't use. */
+    private static String unsuitable(Tag tag) {
+        NfcA simple = NfcA.get(tag);
+        boolean classic = simple != null && (simple.getSak() & 0x08) != 0;
+        return (classic ? "This is a MIFARE Classic card." : "This kind of card can't be used.")
+                + " The game uses NTAG424 DNA, or NTAG213, 215 and 216.";
+    }
+
+    private void showChecked(CardStatus card, String unknown) {
         checkNext = false;  // only now: if the card moved too early, the next tap is still a check
         buzz(VibrationEffect.createOneShot(80, VibrationEffect.DEFAULT_AMPLITUDE));
         if (card == null || !card.gameCard) {
-            show(RED, "Not a game card", "This card was not prepared for the game.");
+            show(RED, "Not a game card", unknown != null ? unknown : "This card was not prepared for the game.");
         } else {
             show(card.value == CardStatus.CARRIES ? GREEN : GREY, card.describe(),
                     "Checked. Nothing was taken from this card.");

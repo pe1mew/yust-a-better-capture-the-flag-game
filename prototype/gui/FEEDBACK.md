@@ -65,3 +65,15 @@ is for the Game Master to deal with.
 - To decide: what others than the Game Master see on Check. Their phone can recognise a copy only after joining, if it reads the token
   itself and not just the public status. Proposed: the same message as on Hunt.
 - The Simulate panel needs a card "copied token".
+
+## 4. Lost and found
+
+*29 December 2026. Agreed; the contents are specified in section 9 of the [contract](../demo/CONTRACT.md).*
+
+A card can carry a link or telephone number for whoever finds it. In the app:
+
+- Proposed: the Game Master enters it once in the Game screen, under "Lost and found" / "Gevonden voorwerpen": a web address or nothing.
+  The web page is the choice for now; a telephone number can be added later. The app shows how many characters are left, and remembers it for the next game.
+- It is written on every card that is prepared after that. Cards that were prepared earlier keep what they had.
+- Next to the field: "Everyone who holds a card can read this" / "Iedereen die een kaart vasthoudt, kan dit lezen".
+- Check shows it too, small, under the status, so that the Game Master can see whether it is right. (Proposed.)

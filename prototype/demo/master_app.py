@@ -47,9 +47,17 @@ class Window(Gtk.Window):
             grid.attach(button, index % 2, index // 2, 1, 1)
             self.buttons[name] = button
 
-        fallback = Gtk.CheckButton(label="Allow NTAG215 fallback cards (cheaper, less safe)")
-        fallback.connect("toggled", lambda box: setattr(self.master, "allow_fallback", box.get_active()))
-        box.pack_start(fallback, False, False, 0)
+        row = Gtk.Box(spacing=8)
+        row.pack_start(Gtk.Label(label="Lost and found: https://"), False, False, 0)
+        self.link = Gtk.Entry(placeholder_text="example.org/ctf", hexpand=True)
+        self.link.set_text(self.master.found_url().removeprefix("https://"))
+        self.link.connect("activate", lambda _: self.save_link())
+        row.pack_start(self.link, True, True, 0)
+        save = Gtk.Button(label="Save link")
+        save.connect("clicked", lambda _: self.save_link())
+        row.pack_start(save, False, False, 0)
+        self.link_row = row
+        box.pack_start(row, False, False, 0)
 
         self.log = Gtk.TextView(editable=False, cursor_visible=False, monospace=True,
                                 wrap_mode=Gtk.WrapMode.WORD_CHAR, margin=6)
@@ -66,6 +74,7 @@ class Window(Gtk.Window):
         self.keys_label.set_text(f"Keys are ready. Cards onboarded: {count}. "
                                  f"Tokens delivered: {delivered}, captured: {captured}" if have_keys
                                  else "No keys yet. Start with step 1.")
+        self.link_row.set_sensitive(have_keys and not busy)
         for name, button in self.buttons.items():
             button.set_sensitive(not busy and (not have_keys if name == "create" else have_keys))
 
@@ -77,6 +86,13 @@ class Window(Gtk.Window):
         text = self.log.get_buffer()
         text.insert(text.get_end_iter(), line)
         self.log.scroll_to_mark(text.create_mark(None, text.get_end_iter(), False), 0, False, 0, 0)
+
+    def save_link(self):
+        try:
+            self.master.set_found_url(self.link.get_text())
+            self.link.set_text(self.master.found_url().removeprefix("https://"))
+        except (CardError, OSError) as exc:
+            self.say(f"NOT SAVED: {exc}")
 
     def ask(self, title, text):
         dialog = Gtk.MessageDialog(transient_for=self, modal=True, text=title, secondary_text=text,

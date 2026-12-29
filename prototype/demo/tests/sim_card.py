@@ -18,7 +18,9 @@ class SimCard:
     def __init__(self, uid="04112233445566"):
         self.uid = bytes.fromhex(uid)
         self.keys, self.versions = [bytes(16)] * 5, [1] * 5
-        self.files = {2: bytes(256), 3: FACTORY_FILE}
+        # Something that another app left on the card, as was found on a real one.
+        old = b"\x00\x0B\xD1\x01\x07T\x02nlTest" + b"and more"
+        self.files = {2: old.ljust(256, b"\0"), 3: FACTORY_FILE}
         self.settings = {2: bytes.fromhex("00E0EE"), 3: bytes.fromhex("033023")}
         self.auth = None
         self.count, self.cut, self.cut_after, self.failed_logins = 0, None, False, 0
@@ -157,15 +159,19 @@ class SimCard:
 
 
 class SimTag:
-    """Software NTAG215, for the reader and for a phone. Like the real tag it erases a page before it
+    """Software NTAG213, 215 or 216, for the reader and for a phone. Like the real tag it erases a page before it
     writes it, so a connection can also break off with the page all zeros (cut_after="erased")."""
 
-    def __init__(self, uid="04AA11BB22CC33"):
+    SIZES = {213: (45, 0x12, 41), 215: (135, 0x3E, 131), 216: (231, 0x6D, 227)}
+
+    def __init__(self, uid="04AA11BB22CC33", kind=215):
         self.uid = bytes.fromhex(uid)
-        self.memory = bytearray(540)
-        self.memory[12:20] = bytes.fromhex("E1103E000300FE00")
-        self.memory[4 * 131:4 * 133] = bytes.fromhex("040000FF00050000")
-        self.memory[4 * 70:4 * 70 + 4] = b"old!"  # something that was on the tag before the game
+        count, size, settings = self.SIZES[kind]
+        self.memory = bytearray(4 * count)
+        self.memory[12:16] = bytes([0xE1, 0x10, size, 0])
+        text = b"\x03\x60\xD1\x01\x5CT\x02en" + b"something from before the game, right through its pages"
+        self.memory[16:16 + 4 * 35] = text.ljust(4 * 35, b".")
+        self.memory[4 * settings:4 * settings + 8] = bytes.fromhex("040000FF00050000")
         self.count, self.cut, self.cut_after, self.auth, self.written = 0, None, False, None, set()
 
     def connect(self, **_):
