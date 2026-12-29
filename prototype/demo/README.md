@@ -64,9 +64,13 @@ Points for the design:
   risking a failed login.
 - **P-256 instead of Ed25519** for signatures: every Android version supports it, at the same size.
 
-Not tested on real hardware: restoring a card with the token file key, a card with a flag's receipt, the
-other reasons for a refusal, the longest waiting times, other models, forged tokens, copies onto a tag with a changeable UID, walking away during a hand-in (these last two
-only in simulation), a large hand-in, and two phones handing in at once.
+Restoring cards works on real hardware too: two NTAG424 cards and two NTAG215 tags were checked afterwards.
+
+Only tested in simulation: forged tokens, a card with a flag's receipt, the other reasons for a refusal, and walking away
+during a hand-in.
+
+Not tested at all: other phones, a copy on a tag with a changeable UID, the longest waiting times, a large hand-in, and two
+phones handing in at once.
 
 ## Demo steps
 
