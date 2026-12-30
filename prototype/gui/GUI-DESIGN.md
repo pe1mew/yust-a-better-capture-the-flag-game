@@ -36,6 +36,10 @@ input, and not objected to, but not explicitly chosen either. Everything else wa
 - **G12** The app follows the phone; the user can choose light or dark.
 - **G13** Starting the app, the camera and pop-ups are dark too in the dark theme. Only a QR code is light, because it can't
   be scanned otherwise; the screen goes back to dark when it closes. (A)
+- **G65** One layout everywhere: spaces of 4, 8, 16 or 24, and the same rounded corner for buttons, rows and panels. (A)
+- **G66** Buttons have no outline; their fill sets them apart. On a team colour with white text they are white, on one with black text
+  they are black, and on a white panel they are light grey. In the dark theme they are dark grey. Of a few options, the chosen one is
+  filled the other way around. (A)
 
 ### Backgrounds
 
@@ -111,7 +115,8 @@ purple. That is why G6 and G15 matter.
 - **G22** To the left of it are **tabs** for the roles and tasks that are allowed in the current state. What is not allowed
   has no tab.
 - **G23** The tabs are always shown, even if there is only one.
-- **G24** A tab has an icon and a short word, and the colour of its screen. (A)
+- **G24** A tab has an icon and a short word. All tabs are equally high and wide, in one bar. The chosen tab has the colour of its screen
+  and is one with it; the others are quiet, without a background. (A)
 - **G24a** The row of tabs **can be slid sideways** when there are more than fit. An arrow at the end shows that there are more, and
   the active tab always slides into view. (A for the last sentence)
 

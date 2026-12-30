@@ -9,6 +9,7 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.media.AudioManager;
 import android.media.ToneGenerator;
@@ -64,6 +65,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
     private final List<Runnable> everySecond = new ArrayList<>();
     private FrameLayout root, overlay, messages, night;
     private LinearLayout top, sheet;
+    private static final int MENU = 58;
     private HorizontalScrollView tabRow;
     private Pager pager;
     private TextView time;
@@ -390,8 +392,8 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
 
     private TextView button(CharSequence label, Runnable action) {
         TextView button = look.bold(label, 19, look.panelText());
-        button.setBackground(look.button());
-        button.setPadding(look.dp(20), look.dp(16), look.dp(20), look.dp(16));
+        look.button(button);
+        button.setPadding(look.dp(16), look.dp(16), look.dp(16), look.dp(16));
         button.setOnClickListener(view -> action.run());
         return button;
     }
@@ -421,6 +423,12 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
                 getPackageName()));
     }
 
+    /** All equally wide. Up to five fit; more than that can be slid. */
+    private int tabWidth(int count) {
+        int room = getResources().getDisplayMetrics().widthPixels - look.dp(MENU + 4);
+        return count > 5 ? room * 2 / 9 : Math.min(room / count, look.dp(108));
+    }
+
     private void drawTop() {
         if (tabRow != null) {
             tabScroll = tabRow.getScrollX();
@@ -432,40 +440,39 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         LinearLayout row = new LinearLayout(this);
         View[] active = new View[1];
         for (Screen screen : game.tabs()) {
-            int team = screen == Screen.CHECK && game.role != Role.MASTER ? game.team : striped(screen) || screen == Screen.CHECK ? 0 : game.team;
             boolean selected = screen == game.screen();
-            LinearLayout tab = column();
-            tab.setGravity(Gravity.CENTER);
-            int text = striped(screen) ? look.panelText() : look.textOn(team);
-            Drawable back = striped(screen) ? look.stripes() : look.rounded(look.team(team), 10);
-            tab.setBackground(back);
+            int text = !selected ? look.quiet() : striped(screen) ? look.panelText() : look.textOn(teamOf(screen));
             LinearLayout inner = column();
             inner.setGravity(Gravity.CENTER);
-            if (striped(screen)) {
-                inner.setBackground(look.rounded(look.panel(), 6));
-            }
-            inner.setPadding(look.dp(10), look.dp(2), look.dp(10), look.dp(2));
             ImageView image = new ImageView(this);
             image.setImageResource(icon(screen));
             image.setColorFilter(text);
-            inner.addView(image, new LinearLayout.LayoutParams(look.dp(22), look.dp(22)));
+            inner.addView(image, new LinearLayout.LayoutParams(look.dp(24), look.dp(24)));
             TextView label = selected ? look.bold(title(screen), 13, text) : look.text(title(screen), 13, text);
             label.setSingleLine();
             inner.addView(label, new LinearLayout.LayoutParams(WRAP, WRAP));
-            tab.addView(inner, new LinearLayout.LayoutParams(WRAP, WRAP));
-            tab.setPadding(look.dp(5), look.dp(3), look.dp(5), look.dp(3));
-            tab.setAlpha(game.busy ? 0.35f : selected ? 1 : look.dark ? 0.6f : 0.55f);
+            LinearLayout tab = column();
+            tab.setPadding(look.dp(4), look.dp(4), look.dp(4), look.dp(4));
+            tab.addView(inner, new LinearLayout.LayoutParams(MATCH, MATCH));
+            if (selected) {  // it is one with the screen below it
+                HorizontalScrollView slide = tabRow;
+                tab.setBackground(striped(screen) ? look.stripes(() -> tab.getLeft() - slide.getScrollX() - tab.getHeight()) : new ColorDrawable(look.team(teamOf(screen))));
+                look.roundTop(tab);
+                if (striped(screen)) {
+                    inner.setBackground(look.rounded(look.panel(), Look.CORNER - 4));
+                }
+            }
+            tab.setSelected(selected);
+            tab.setAlpha(game.busy ? 0.35f : 1);
             tab.setOnClickListener(view -> game.show(screen));
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(WRAP, look.dp(selected ? 56 : 48));
-            params.gravity = Gravity.BOTTOM;
-            params.leftMargin = look.dp(4);
-            tab.setMinimumWidth(look.dp(68));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(tabWidth(game.tabs().size()), MATCH);
+            params.topMargin = look.dp(4);
             row.addView(tab, params);
             if (selected) {
                 active[0] = tab;
             }
         }
-        row.setPadding(0, 0, look.dp(12), 0);
+        row.setPadding(look.dp(4), 0, 0, 0);
         tabRow.addView(row, new FrameLayout.LayoutParams(WRAP, MATCH));
         holder.addView(tabRow, new FrameLayout.LayoutParams(MATCH, MATCH));
         TextView more = look.bold("›", 26, look.panelText()), less = look.bold("‹", 26, look.panelText());
@@ -483,7 +490,12 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         };
         more.setOnClickListener(view -> thisRow.smoothScrollBy(look.dp(120), 0));
         less.setOnClickListener(view -> thisRow.smoothScrollBy(-look.dp(120), 0));
-        tabRow.setOnScrollChangeListener((view, x, y, oldX, oldY) -> hints.run());
+        tabRow.setOnScrollChangeListener((view, x, y, oldX, oldY) -> {
+            hints.run();
+            if (active[0] != null) {
+                active[0].invalidate();  // its stripes have to stay in line with the screen
+            }
+        });
         tabRow.post(() -> {
             thisRow.scrollTo(tabScroll, 0);
             if (active[0] != null) {
@@ -503,7 +515,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         menu.setContentDescription(getString(R.string.menu));
         menu.setPadding(look.dp(14), look.dp(14), look.dp(14), look.dp(14));
         menu.setOnClickListener(view -> showMenu());
-        top.addView(menu, new LinearLayout.LayoutParams(look.dp(58), look.dp(58)));
+        top.addView(menu, new LinearLayout.LayoutParams(look.dp(MENU), look.dp(MENU)));
     }
 
     // --- screens ---
@@ -512,26 +524,26 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
     private final class Page {
         final FrameLayout view = new FrameLayout(MainActivity.this);
         final LinearLayout body = column(), footer = column();
-        final int color;
+        final int color, team;
         final boolean stripes;
 
         Page(Screen screen) {
             stripes = striped(screen);
-            int team = teamOf(screen);
+            team = teamOf(screen);
             color = stripes ? look.panelText() : look.textOn(team);
             view.setBackground(stripes ? look.stripes() : null);
             if (!stripes) {
                 view.setBackgroundColor(look.team(team));
             }
             body.setGravity(Gravity.CENTER);
-            body.setPadding(look.dp(18), look.dp(18), look.dp(18), look.dp(18));
+            body.setPadding(look.dp(16), look.dp(16), look.dp(16), look.dp(16));
             ScrollView scroll = new ScrollView(MainActivity.this);
             scroll.setFillViewport(true);
             LinearLayout outer = column();
             outer.setGravity(Gravity.CENTER);
-            outer.setPadding(look.dp(20), look.dp(20), look.dp(20), look.dp(20));
+            outer.setPadding(look.dp(16), look.dp(16), look.dp(16), look.dp(16));
             if (stripes) {
-                body.setBackground(look.rounded(look.panel(), 14));
+                body.setBackground(look.rounded(look.panel(), Look.CORNER));
             }
             outer.addView(body, stripes ? new LinearLayout.LayoutParams(MATCH, WRAP) : new LinearLayout.LayoutParams(MATCH, 0, 1));
             if (!stripes) {
@@ -568,19 +580,26 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         }
 
         void button(CharSequence label, Runnable action) {
-            body.addView(MainActivity.this.button(label, action), gap(MATCH, WRAP, 22));
+            body.addView(onPage(MainActivity.this.button(label, action)), gap(MATCH, WRAP, 16));
         }
 
         /** The one large button, at the bottom, near the thumb. */
         void mainButton(CharSequence label, Runnable action) {
-            footer.addView(MainActivity.this.button(label, action), gap(MATCH, WRAP, 12));
+            footer.addView(onPage(MainActivity.this.button(label, action)), gap(MATCH, WRAP, 16));
+        }
+
+        private TextView onPage(TextView button) {
+            if (!stripes) {
+                look.buttonOnTeam(button, team);
+            }
+            return button;
         }
 
         /** Something smaller to tap, that isn't the one large button. */
         void link(CharSequence label, Runnable action) {
-            TextView link = text(label, 17, 14);
+            TextView link = text(label, 17, 16);
             link.setPaintFlags(link.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
-            link.setPadding(0, look.dp(10), 0, look.dp(10));
+            link.setPadding(0, look.dp(8), 0, look.dp(8));
             link.setOnClickListener(view -> action.run());
         }
 
@@ -609,7 +628,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             if (more != null) {
                 row.addView(step("+", more));
             }
-            body.addView(row, gap(MATCH, WRAP, 12));
+            body.addView(row, gap(MATCH, WRAP, 8));
         }
 
         private View step(String sign, Runnable action) {
@@ -624,7 +643,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         Page page = new Page(screen);
         if (game.busy && screen == game.screen()) {
             page.symbol(screen, 72);
-            page.bold(getString(R.string.talking), 26, 20);
+            page.bold(getString(R.string.talking), 26, 16);
             page.mainButton(getString(R.string.stop), game::stopTalking);
             return page.view;
         }
@@ -646,14 +665,14 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
     private void join(Page page) {
         page.symbol(Screen.JOIN, 84);
         if (game.gameNearby) {
-            page.bold(getString(R.string.nearby), 24, 20);
+            page.bold(getString(R.string.nearby), 24, 16);
             StringBuilder teams = new StringBuilder();
             for (int team : game.teamsNearby) {
                 teams.append(teams.length() > 0 ? ", " : "").append(teamName(team));
             }
             page.text(teams.length() > 0 ? getString(R.string.nearby_ready, teams) : getString(R.string.nearby_none), 19, 8);
         }
-        page.text(getString(R.string.join_hint), 20, 20);
+        page.text(getString(R.string.join_hint), 20, 16);
         page.mainButton(getString(R.string.join_game), this::openCamera);
     }
 
@@ -680,7 +699,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         }
         page.text(animal(game.checkedTeam), 120, 0);
         page.bold(teamName(game.checkedTeam), 30, 4);
-        page.text(getString(game.checked == Ports.What.TOKEN ? R.string.checked_token : R.string.checked_empty), 24, 10);
+        page.text(getString(game.checked == Ports.What.TOKEN ? R.string.checked_token : R.string.checked_empty), 24, 8);
         Screen take = game.takeChecked();
         if (take != null) {
             page.mainButton(getString(take == Screen.HUNT ? R.string.capture_this : R.string.take_this), () -> game.show(take));
@@ -704,11 +723,11 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         page.symbol(Screen.HUNT, 40);
         page.number(game.held, R.string.tokens_held);
         if (over()) {
-            page.bold(game.held > 0 ? getString(R.string.go_to_leader, game.held) : getString(R.string.done_back), 22, 18);
+            page.bold(game.held > 0 ? getString(R.string.go_to_leader, game.held) : getString(R.string.done_back), 22, 16);
         } else if (game.phase() == Phase.BEFORE) {
             countdown(page);
         } else {
-            page.text(getString(R.string.hold_card), 21, 18);
+            page.text(getString(R.string.hold_card), 21, 16);
         }
         page.huntingMode();
         if (game.held > 0) {
@@ -721,15 +740,15 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         page.number(game.received, R.string.tokens_received);
         boolean receiver = game.role == Role.RECEIVER;
         if (over() && game.handedInAll) {
-            page.bold(getString(R.string.all_handed_in), 22, 18);
+            page.bold(getString(R.string.all_handed_in), 22, 16);
         } else if (game.phase() == Phase.BEFORE) {
             countdown(page);
         } else if (receiver && !over()) {
-            page.text(getString(R.string.hold_card), 21, 18);
+            page.text(getString(R.string.hold_card), 21, 16);
             page.huntingMode();
         } else if (!receiver) {
             if (game.receiving) {
-                page.text(getString(R.string.receiving_hint), 20, 18);
+                page.text(getString(R.string.receiving_hint), 20, 16);
             }
             page.mainButton(getString(game.receiving ? R.string.receive_off : R.string.receive_on),
                     () -> game.setReceiving(!game.receiving));
@@ -737,7 +756,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         if (over() && !game.handedInAll) {
             page.mainButton(getString(R.string.hand_in_master), game::handInReceived);
         }
-        TextView score = page.text(getString(game.sendScore ? R.string.score_sent : R.string.score_off), 14, 18);
+        TextView score = page.text(getString(game.sendScore ? R.string.score_sent : R.string.score_off), 14, 16);
         score.setAlpha(0.8f);
     }
 
@@ -745,18 +764,18 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         page.symbol(Screen.HAND_OUT, 40);
         if (over()) {
             page.number(game.handedOut, R.string.tokens_out);
-            page.bold(getString(R.string.collect_cards, game.myCards), 22, 18);
+            page.bold(getString(R.string.collect_cards, game.myCards), 22, 16);
         } else if (game.started) {
             page.number(game.limit > 0 ? game.limit - game.handedOut : game.handedOut,
                     game.limit > 0 ? R.string.tokens_left : R.string.tokens_out);
-            page.text(getString(R.string.hold_empty), 21, 18);
+            page.text(getString(R.string.hold_empty), 21, 16);
             page.huntingMode();
         } else if (game.phase() == Phase.BEFORE) {
             countdown(page);
             page.mainButton(getString(R.string.start_now), () -> confirm(getString(R.string.confirm_early, clockTime(game.startAt)),
                     getString(R.string.start_now), game::start));
         } else {
-            page.bold(getString(R.string.its_time), 30, 18);
+            page.bold(getString(R.string.its_time), 30, 16);
             page.mainButton(getString(game.delayed ? R.string.start_now : R.string.start), game::start);
             if (!game.delayed) {
                 page.mainButton(getString(R.string.wait), game::waitForStart);
@@ -768,13 +787,13 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         page.teamAnimal();
         page.bold(teamName(game.team), 28, 0);
         if (game.kind == Kind.UNDECIDED) {
-            page.text(getString(R.string.choose_kind), 22, 18);
+            page.text(getString(R.string.choose_kind), 22, 16);
             page.button(getString(R.string.we_hunted), () -> chooseKind(Kind.HUNTED, R.string.we_hunted));
             page.button(getString(R.string.we_hunters), () -> chooseKind(Kind.HUNTERS, R.string.we_hunters));
             return;
         }
         boolean hunted = game.kind == Kind.HUNTED;
-        page.text(getString(hunted ? R.string.we_hunted : R.string.we_hunters), 20, 2);
+        page.text(getString(hunted ? R.string.we_hunted : R.string.we_hunters), 20, 4);
         if (hunted) {
             page.button(getString(R.string.add_receiver), () -> showCode(Role.RECEIVER, game.team));
             page.button(getString(game.addingCards ? R.string.add_cards_stop : R.string.add_cards), () -> {
@@ -784,14 +803,14 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             page.text(game.addingCards ? getString(R.string.hold_card) + "\n" + getString(R.string.cards_count, game.myCards)
                     : getString(R.string.cards_count, game.myCards), 18, 12);
             if (!over() && game.myCards == 0 && !game.addingCards) {
-                page.text("! " + getString(R.string.missing_cards), 16, 6);
+                page.text("! " + getString(R.string.missing_cards), 16, 8);
             }
         } else {
             page.button(getString(R.string.add_hunters), () -> showCode(Role.HUNTER, game.team));
             page.button((game.alsoHunts ? "☑ " : "☐ ") + getString(R.string.i_hunt_too), () -> game.setAlsoHunts(!game.alsoHunts));
         }
         if (game.phase() == Phase.BEFORE) {
-            TextView change = page.text(getString(R.string.change_kind), 16, 18);
+            TextView change = page.text(getString(R.string.change_kind), 16, 16);
             change.setPaintFlags(change.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
             change.setPadding(0, look.dp(8), 0, look.dp(8));
             change.setOnClickListener(view -> game.chooseKind(Kind.UNDECIDED));
@@ -808,8 +827,8 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             left.setTextSize(over() ? 38 : 64);
             everySecond.add(() -> left.setText(over() ? getString(R.string.game_over) : duration(game.timeLeft())));
             page.text(over() ? "" : getString(game.phase() == Phase.BEFORE ? R.string.until_start : R.string.time_left), 18, 0);
-            page.text(getString(R.string.start_end, clockTime(game.startAt), clockTime(game.endAt)), 17, 12);
-            page.bold(game.countJoined() + " / " + game.teamCount + " " + getString(R.string.teams_joined), 20, 12);
+            page.text(getString(R.string.start_end, clockTime(game.startAt), clockTime(game.endAt)), 17, 8);
+            page.bold(game.countJoined() + " / " + game.teamCount + " " + getString(R.string.teams_joined), 20, 8);
             page.link(getString(R.string.lost_found) + ": " + shown(game.link), this::editLink);
             return;
         }
@@ -826,11 +845,11 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             if (i % 4 == 1) {
                 line = new LinearLayout(this);
                 line.setGravity(Gravity.CENTER);
-                page.body.addView(line, gap(MATCH, WRAP, 6));
+                page.body.addView(line, gap(MATCH, WRAP, 8));
             }
             int which = i;
             TextView team = look.text(animal(i), 28, look.textOn(i));
-            team.setBackground(look.rounded(look.team(i), 10));
+            team.setBackground(look.rounded(look.team(i), Look.CORNER));
             team.setOnClickListener(view -> game.nextAnimal(which));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(look.dp(62), look.dp(54));
             params.rightMargin = look.dp(6);
@@ -864,7 +883,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             return;
         }
         page.number(restore ? game.restored : game.prepared, restore ? R.string.restored : R.string.prepared);
-        page.text(getString(R.string.hold_card), 20, 14);
+        page.text(getString(R.string.hold_card), 20, 16);
         page.button((restore ? "○ " : "● ") + getString(R.string.mode_prepare), () -> game.setCardMode(Game.CardMode.PREPARE));
         page.button((restore ? "● " : "○ ") + getString(R.string.mode_restore), () -> {
             if (!restore) {
@@ -887,8 +906,8 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             int which = i;
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(look.dp(10), look.dp(8), look.dp(10), look.dp(8));
-            row.setBackground(look.rounded(look.team(i), 10));
+            row.setPadding(look.dp(16), look.dp(8), look.dp(16), look.dp(8));
+            row.setBackground(look.rounded(look.team(i), Look.CORNER));
             row.addView(look.text(animal(i), 26, look.textOn(i)));
             LinearLayout words = column();
             TextView name = look.bold(teamName(i) + (game.leading && game.team == i ? "  ★" : ""), 17, look.textOn(i));
@@ -900,7 +919,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             detail.setGravity(Gravity.START);
             words.addView(name);
             words.addView(detail);
-            words.setPadding(look.dp(10), 0, 0, 0);
+            words.setPadding(look.dp(8), 0, 0, 0);
             row.addView(words, new LinearLayout.LayoutParams(0, WRAP, 1));
             row.addView(look.bold(team.handedIn || (team.joined && !over()) ? "✓" : "", 24, look.textOn(i)));
             row.setOnClickListener(view -> teamTapped(which));
@@ -908,7 +927,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         }
         if (over()) {
             if (game.masterReceiving) {
-                page.text(getString(R.string.receiving_master), 16, 14);
+                page.text(getString(R.string.receiving_master), 16, 16);
             }
             page.button(getString(game.masterReceiving ? R.string.receive_off : R.string.receive_on),
                     () -> game.setMasterReceiving(!game.masterReceiving));
@@ -931,10 +950,10 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
                 panel.addView(button(getString(R.string.lead_myself), () -> {
                     closeOverlay();
                     game.lead(which);
-                }), gap(MATCH, WRAP, 12));
+                }), gap(MATCH, WRAP, 8));
             }
         }
-        panel.addView(button(getString(R.string.close), this::closeOverlay), gap(MATCH, WRAP, 12));
+        panel.addView(button(getString(R.string.close), this::closeOverlay), gap(MATCH, WRAP, 8));
         openOverlay(panel);
     }
 
@@ -952,12 +971,12 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             if (ranks.isEmpty()) {
                 continue;
             }
-            page.bold(getString(kind == Kind.HUNTED ? R.string.best_hunted : R.string.best_hunters), 19, 20);
+            page.bold(getString(kind == Kind.HUNTED ? R.string.best_hunted : R.string.best_hunters), 19, 16);
             for (Game.Rank rank : ranks) {
                 LinearLayout row = new LinearLayout(this);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(look.dp(12), look.dp(8), look.dp(12), look.dp(8));
-                row.setBackground(look.rounded(look.team(rank.team), 10));
+                row.setPadding(look.dp(16), look.dp(8), look.dp(16), look.dp(8));
+                row.setBackground(look.rounded(look.team(rank.team), Look.CORNER));
                 int color = look.textOn(rank.team), size = rank.place == 1 ? 22 : 18;
                 row.addView(look.bold(TextUtils.concat(rank.place + " ", animal(rank.team), " "), size, color));
                 TextView name = look.bold(teamName(rank.team), size, color);
@@ -965,7 +984,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
                 look.oneLine(name, size);
                 row.addView(name, new LinearLayout.LayoutParams(0, MATCH, 1));
                 row.addView(look.bold(" " + rank.tokens, size + 2, color));
-                page.body.addView(row, gap(MATCH, WRAP, 6));
+                page.body.addView(row, gap(MATCH, WRAP, 8));
             }
         }
     }
@@ -986,9 +1005,9 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         field.setHint("example.org/ctf");
         field.setHintTextColor(Color.GRAY);
         field.setText(game.link.replaceFirst("(?i)^https://", ""));
-        panel.addView(field, gap(MATCH, WRAP, 12));
+        panel.addView(field, gap(MATCH, WRAP, 8));
         TextView room = look.text("", 15, look.panelText());
-        panel.addView(room, gap(MATCH, WRAP, 2));
+        panel.addView(room, gap(MATCH, WRAP, 4));
         Runnable count = () -> {
             int left = Link.left(field.getText().toString());
             room.setText(left < 0 ? "! " + getString(R.string.link_too_long, -left) : getString(R.string.link_left, left));
@@ -1003,7 +1022,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
                 count.run();
             }
         });
-        panel.addView(look.bold("! " + getString(R.string.link_public), 15, look.panelText()), gap(MATCH, WRAP, 10));
+        panel.addView(look.bold("! " + getString(R.string.link_public), 15, look.panelText()), gap(MATCH, WRAP, 8));
         panel.addView(button(getString(R.string.save), () -> {
             Link.Problem problem = game.setLink(field.getText().toString());
             if (problem == Link.Problem.NONE) {
@@ -1011,8 +1030,8 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             } else if (problem != Link.Problem.TOO_LONG) {
                 room.setText("! " + getString(problem == Link.Problem.NOT_HTTPS ? R.string.link_https : R.string.link_wrong));
             }
-        }), gap(MATCH, WRAP, 14));
-        panel.addView(button(getString(R.string.close), this::closeOverlay), gap(MATCH, WRAP, 10));
+        }), gap(MATCH, WRAP, 16));
+        panel.addView(button(getString(R.string.close), this::closeOverlay), gap(MATCH, WRAP, 8));
         openOverlay(panel);
     }
 
@@ -1029,13 +1048,13 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         panel.addView(look.bold("☾ " + getString(R.string.hunting_mode), 22, look.panelText()));
         TextView why = look.text(getString(R.string.hunting_why), 18, look.panelText());
         why.setGravity(Gravity.START);
-        panel.addView(why, gap(MATCH, WRAP, 10));
+        panel.addView(why, gap(MATCH, WRAP, 8));
         panel.addView(button("OK", () -> {
             settings.edit().putBoolean("explained_hunting", true).apply();
             closeOverlay();
             game.setDimmed(true);
-        }), gap(MATCH, WRAP, 18));
-        panel.addView(button(getString(R.string.close), this::closeOverlay), gap(MATCH, WRAP, 10));
+        }), gap(MATCH, WRAP, 16));
+        panel.addView(button(getString(R.string.close), this::closeOverlay), gap(MATCH, WRAP, 8));
         openOverlay(panel);
     }
 
@@ -1145,7 +1164,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
                 line.addView(look.bold(symbol, 20, color));
             }
             time = look.bold("", 20, color);
-            time.setPadding(look.dp(14), 0, 0, 0);
+            time.setPadding(look.dp(16), 0, 0, 0);
             line.addView(time);
             TextView shown = time;
             everySecond.add(() -> {
@@ -1210,7 +1229,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
 
     private View sheetContent() {
         LinearLayout content = column();
-        content.setPadding(look.dp(20), look.dp(8), look.dp(20), look.dp(20));
+        content.setPadding(look.dp(16), look.dp(8), look.dp(16), look.dp(16));
         content.setBackgroundColor(look.panel());
         if (game.role == Role.NONE) {
             sheetLine(content, getString(R.string.no_game), true, 6);
@@ -1239,7 +1258,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         if (game.role == Role.RECEIVER || (game.leads() && game.kind == Kind.HUNTERS)) {
             TextView send = look.text((game.sendScore ? "☑ " : "☐ ") + getString(R.string.send_score), 17, look.panelText());
             send.setGravity(Gravity.START);
-            send.setPadding(0, look.dp(10), 0, look.dp(10));
+            send.setPadding(0, look.dp(8), 0, look.dp(8));
             send.setOnClickListener(view -> {
                 game.sendScore = !game.sendScore;
                 game.changed();
@@ -1274,19 +1293,19 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         LinearLayout panel = column();
         panel.setGravity(Gravity.CENTER);
         panel.setBackground(look.edged(look.message(message.kind)));
-        panel.setPadding(look.dp(24), look.dp(22), look.dp(24), look.dp(22));
+        panel.setPadding(look.dp(24), look.dp(24), look.dp(24), look.dp(24));
         int color = look.messageText();
         String sign = message.kind == Message.Kind.SUCCESS ? "✓" : message.kind == Message.Kind.WARNING ? "!" : "✕";
         String word = getString(message.kind == Message.Kind.SUCCESS ? R.string.success : message.kind == Message.Kind.WARNING
                 ? R.string.warning : R.string.error);
         panel.addView(look.bold(sign, 54, color));
         panel.addView(look.bold(word, 17, color));
-        panel.addView(look.bold(text(message), 24, color), gap(MATCH, WRAP, 6));
+        panel.addView(look.bold(text(message), 24, color), gap(MATCH, WRAP, 8));
         if (message.team > 0) {
             TextView team = look.text(animal(message.team), 44, look.textOn(message.team));
-            team.setBackground(look.rounded(look.team(message.team), 12));
-            team.setPadding(look.dp(22), look.dp(4), look.dp(22), look.dp(6));
-            LinearLayout.LayoutParams params = gap(WRAP, WRAP, 12);
+            team.setBackground(look.rounded(look.team(message.team), Look.CORNER));
+            team.setPadding(look.dp(16), look.dp(4), look.dp(16), look.dp(4));
+            LinearLayout.LayoutParams params = gap(WRAP, WRAP, 8);
             params.gravity = Gravity.CENTER;
             panel.addView(team, params);
         }
@@ -1300,8 +1319,8 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
 
     private LinearLayout panel() {
         LinearLayout panel = column();
-        panel.setBackground(look.rounded(look.panel(), 16));
-        panel.setPadding(look.dp(20), look.dp(20), look.dp(20), look.dp(20));
+        panel.setBackground(look.rounded(look.panel(), Look.CORNER));
+        panel.setPadding(look.dp(16), look.dp(16), look.dp(16), look.dp(16));
         return panel;
     }
 
@@ -1313,7 +1332,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         scroll.setFillViewport(true);
         FrameLayout middle = new FrameLayout(this);
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER);
-        params.setMargins(look.dp(20), look.dp(20), look.dp(20), look.dp(20));
+        params.setMargins(look.dp(16), look.dp(16), look.dp(16), look.dp(16));
         middle.addView(content, params);
         scroll.addView(middle, new FrameLayout.LayoutParams(MATCH, MATCH));
         overlay.addView(scroll);
@@ -1336,8 +1355,8 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         panel.addView(button(yes, () -> {
             closeOverlay();
             action.run();
-        }), gap(MATCH, WRAP, 18));
-        panel.addView(button(getString(R.string.no), this::closeOverlay), gap(MATCH, WRAP, 12));
+        }), gap(MATCH, WRAP, 16));
+        panel.addView(button(getString(R.string.no), this::closeOverlay), gap(MATCH, WRAP, 8));
         openOverlay(panel);
     }
 
@@ -1347,13 +1366,13 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             settings.edit().putBoolean("explained", true).apply();
             LinearLayout panel = panel();
             panel.addView(look.text(getString(R.string.camera_why), 20, look.panelText()));
-            panel.addView(button("OK", this::openCamera), gap(MATCH, WRAP, 18));
+            panel.addView(button("OK", this::openCamera), gap(MATCH, WRAP, 16));
             openOverlay(panel);
             return;
         }
         LinearLayout panel = column();
-        panel.setBackground(look.rounded(Color.BLACK, 16));
-        panel.setPadding(look.dp(20), look.dp(24), look.dp(20), look.dp(20));
+        panel.setBackground(look.rounded(Color.BLACK, Look.CORNER));
+        panel.setPadding(look.dp(16), look.dp(16), look.dp(16), look.dp(16));
         TextView frame = look.text("[        ]", 90, Color.parseColor("#9E9E9E"));
         frame.setSingleLine();
         panel.addView(frame);
@@ -1368,18 +1387,18 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
     private void showCode(Role role, int team) {
         LinearLayout panel = column();
         panel.setGravity(Gravity.CENTER_HORIZONTAL);
-        panel.setBackground(look.rounded(Color.WHITE, 16));  // light in both themes: it has to be scanned (G13)
-        panel.setPadding(look.dp(20), look.dp(18), look.dp(20), look.dp(18));
+        panel.setBackground(look.rounded(Color.WHITE, Look.CORNER));  // light in both themes: it has to be scanned (G13)
+        panel.setPadding(look.dp(16), look.dp(16), look.dp(16), look.dp(16));
         TextView head = look.bold(TextUtils.concat(animal(team), "  ", teamName(team)), 22, look.textOn(team));
-        head.setBackground(look.rounded(look.team(team), 10));
+        head.setBackground(look.rounded(look.team(team), Look.CORNER));
         head.setPadding(0, look.dp(8), 0, look.dp(8));
         panel.addView(head, new LinearLayout.LayoutParams(MATCH, WRAP));
         panel.addView(look.text(getString(role == Role.HUNTER ? R.string.show_code_hunters : role == Role.RECEIVER
-                ? R.string.show_code_receiver : R.string.show_code_leader), 18, Color.BLACK), gap(MATCH, WRAP, 10));
+                ? R.string.show_code_receiver : R.string.show_code_leader), 18, Color.BLACK), gap(MATCH, WRAP, 8));
         PretendCode code = new PretendCode(this);
-        panel.addView(code, gap(look.dp(270), look.dp(270), 10));
+        panel.addView(code, gap(look.dp(270), look.dp(270), 8));
         TextView refresh = look.text("", 14, Color.DKGRAY);
-        panel.addView(refresh, gap(MATCH, WRAP, 6));
+        panel.addView(refresh, gap(MATCH, WRAP, 8));
         long opened = System.currentTimeMillis();
         codeUpdate = () -> {
             long age = System.currentTimeMillis() - opened;
@@ -1393,7 +1412,8 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             }), gap(MATCH, WRAP, 8));
         }
         TextView close = look.bold(getString(R.string.close), 19, Color.BLACK);
-        close.setPadding(look.dp(30), look.dp(14), look.dp(30), look.dp(14));
+        close.setPadding(look.dp(16), look.dp(16), look.dp(16), look.dp(16));
+        close.setBackground(look.rounded(Color.parseColor("#DDE3E7"), Look.CORNER));
         close.setOnClickListener(view -> closeOverlay());
         panel.addView(close, gap(MATCH, WRAP, 4));
         openOverlay(panel);
@@ -1416,19 +1436,20 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         TextView title = look.text(getString(text), 15, look.panelText());
         title.setGravity(Gravity.START);
         title.setAlpha(0.8f);
-        panel.addView(title, gap(MATCH, WRAP, 14));
+        panel.addView(title, gap(MATCH, WRAP, 16));
     }
 
     private void choice(LinearLayout panel, String[] labels, int selected, java.util.function.IntConsumer chosen) {
         LinearLayout row = new LinearLayout(this);
         for (int i = 0; i < labels.length; i++) {
             int which = i;
-            TextView option = i == selected ? look.bold("● " + labels[i], 15, look.panelText()) : look.text("○ " + labels[i], 15, look.panelText());
-            option.setPadding(look.dp(4), look.dp(12), look.dp(4), look.dp(12));
-            option.setBackground(look.button());
+            TextView option = i == selected ? look.bold(labels[i], 15, 0) : look.text(labels[i], 15, 0);
+            option.setPadding(look.dp(4), look.dp(16), look.dp(4), look.dp(16));
+            option.setSelected(i == selected);
+            look.choice(option, i == selected);
             option.setOnClickListener(view -> chosen.accept(which));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, MATCH, 1);
-            params.rightMargin = look.dp(i < labels.length - 1 ? 6 : 0);
+            params.rightMargin = look.dp(i < labels.length - 1 ? 8 : 0);
             option.setGravity(Gravity.CENTER);
             row.addView(option, params);
         }
@@ -1455,16 +1476,16 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             settings.edit().putBoolean("sound", which == 1).apply();
             showMenu();
         });
-        panel.addView(button(getString(R.string.help) + ": " + title(game.screen()), this::showHelp), gap(MATCH, WRAP, 18));
-        panel.addView(button(getString(R.string.about), () -> info(getString(R.string.about_text))), gap(MATCH, WRAP, 10));
+        panel.addView(button(getString(R.string.help) + ": " + title(game.screen()), this::showHelp), gap(MATCH, WRAP, 16));
+        panel.addView(button(getString(R.string.about), () -> info(getString(R.string.about_text))), gap(MATCH, WRAP, 8));
         if (game.role == Role.NONE) {
-            panel.addView(button(getString(R.string.create_game), this::createGame), gap(MATCH, WRAP, 26));
+            panel.addView(button(getString(R.string.create_game), this::createGame), gap(MATCH, WRAP, 24));
         } else {
             panel.addView(button(getString(R.string.leave), () -> confirm(game.toDo() > 0
                     ? getString(R.string.confirm_leave_tokens, game.toDo()) : getString(R.string.confirm_leave),
-                    getString(R.string.leave), game::leave)), gap(MATCH, WRAP, 26));
+                    getString(R.string.leave), game::leave)), gap(MATCH, WRAP, 24));
         }
-        panel.addView(button(getString(R.string.close), this::closeOverlay), gap(MATCH, WRAP, 10));
+        panel.addView(button(getString(R.string.close), this::closeOverlay), gap(MATCH, WRAP, 8));
         openOverlay(panel);
     }
 
@@ -1480,7 +1501,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
     private void info(String text) {
         LinearLayout panel = panel();
         panel.addView(look.text(text, 19, look.panelText()));
-        panel.addView(button(getString(R.string.close), this::closeOverlay), gap(MATCH, WRAP, 18));
+        panel.addView(button(getString(R.string.close), this::closeOverlay), gap(MATCH, WRAP, 16));
         openOverlay(panel);
     }
 
@@ -1489,10 +1510,10 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         panel.addView(look.text(getString(getResources().getIdentifier("help_" + game.screen().name().toLowerCase(Locale.ROOT),
                 "string", getPackageName())), 19, look.panelText()));
         if (!game.gameLink().isEmpty()) {
-            panel.addView(button(getString(R.string.online_help), this::openOnlineHelp), gap(MATCH, WRAP, 18));
+            panel.addView(button(getString(R.string.online_help), this::openOnlineHelp), gap(MATCH, WRAP, 16));
             panel.addView(look.text(getString(R.string.needs_internet), 14, look.panelText()), gap(MATCH, WRAP, 4));
         }
-        panel.addView(button(getString(R.string.close), this::closeOverlay), gap(MATCH, WRAP, 14));
+        panel.addView(button(getString(R.string.close), this::closeOverlay), gap(MATCH, WRAP, 16));
         openOverlay(panel);
     }
 

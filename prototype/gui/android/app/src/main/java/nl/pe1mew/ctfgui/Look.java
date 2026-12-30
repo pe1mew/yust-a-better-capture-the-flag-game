@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
+import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
@@ -21,7 +22,10 @@ import android.text.style.ReplacementSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewOutlineProvider;
 import android.widget.TextView;
+
+import java.util.function.IntSupplier;
 
 import nl.pe1mew.ctfgui.engine.Message;
 
@@ -33,6 +37,9 @@ final class Look {
     private static final int[] ANIMALS = {R.drawable.animal_fox, R.drawable.animal_owl, R.drawable.animal_frog, R.drawable.animal_tiger,
             R.drawable.animal_bear, R.drawable.animal_wolf, R.drawable.animal_bee, R.drawable.animal_rabbit, R.drawable.animal_eagle,
             R.drawable.animal_hedgehog, R.drawable.animal_squirrel, R.drawable.animal_turtle};
+
+    /** The one corner for buttons, rows and panels. Spaces are 4, 8, 16 or 24. */
+    static final int CORNER = 14;
 
     final boolean dark;
     private final Context context;
@@ -72,6 +79,11 @@ final class Look {
         return Color.parseColor(dark ? "#C8C8C8" : "#111111");
     }
 
+    /** For what is there, but not chosen. */
+    int quiet() {
+        return Color.parseColor(dark ? "#9A9A9A" : "#455056");
+    }
+
     int message(Message.Kind kind) {
         switch (kind) {
             case SUCCESS: return Color.parseColor(dark ? "#12401F" : "#1B7837");
@@ -86,7 +98,7 @@ final class Look {
 
     /** White edge with a thin dark line outside it, so that it also shows on light colours (G17). */
     Drawable edged(int color) {
-        GradientDrawable outside = rounded(Color.parseColor("#111111"), 14);
+        GradientDrawable outside = rounded(Color.parseColor("#111111"), CORNER);
         GradientDrawable edge = rounded(Color.parseColor(dark ? "#9E9E9E" : "#FFFFFF"), 13);
         GradientDrawable inside = rounded(color, 9);
         LayerDrawable all = new LayerDrawable(new Drawable[]{outside, edge, inside});
@@ -103,15 +115,49 @@ final class Look {
         return shape;
     }
 
-    /** A button that stands out on any background. */
-    Drawable button() {
-        GradientDrawable shape = rounded(Color.parseColor(dark ? "#2C2C2C" : "#FFFFFF"), 28);
-        shape.setStroke(dp(2), Color.parseColor(dark ? "#8A8A8A" : "#111111"));
-        return shape;
+    /** A button on a white or dark panel. Without an outline: the fill sets it apart. */
+    void button(TextView view) {
+        fill(view, dark ? "#383838" : "#DDE3E7", panelText());
+    }
+
+    /** On the colour of a team it is the opposite of the text there, so that it also stands out on yellow. */
+    void buttonOnTeam(TextView view, int team) {
+        boolean whiteText = textOn(team) == Color.WHITE;
+        fill(view, dark ? "#383838" : whiteText ? "#FFFFFF" : "#111111", dark || whiteText ? panelText() : Color.WHITE);
+    }
+
+    /** One of a few options: the chosen one is dark on light, or the other way around. */
+    void choice(TextView view, boolean chosen) {
+        if (chosen) {
+            fill(view, dark ? "#8A8A8A" : "#111111", dark ? Color.parseColor("#111111") : Color.WHITE);
+        } else {
+            button(view);
+        }
+    }
+
+    private void fill(TextView view, String color, int text) {
+        view.setBackground(rounded(Color.parseColor(color), CORNER));
+        view.setTextColor(text);
+    }
+
+    /** Cuts the upper corners round, also of the stripes. */
+    void roundTop(View view) {
+        view.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View of, Outline outline) {
+                outline.setRoundRect(0, 0, of.getWidth(), of.getHeight() + dp(CORNER), dp(CORNER));
+            }
+        });
+        view.setClipToOutline(true);
     }
 
     Drawable stripes() {
-        return new Stripes(Color.parseColor(dark ? "#4D4300" : "#FDD835"), Color.parseColor(dark ? "#4F0D0D" : "#C62828"), dp(26));
+        return stripes(() -> 0);
+    }
+
+    /** Stripes that run on from another view. The shift is how far this one is to the right of it, plus how far below it. */
+    Drawable stripes(IntSupplier shift) {
+        return new Stripes(shift, Color.parseColor(dark ? "#4D4300" : "#FDD835"), Color.parseColor(dark ? "#4F0D0D" : "#C62828"), dp(26));
     }
 
     TextView text(CharSequence value, float size, int color) {
@@ -225,8 +271,10 @@ final class Look {
     private static final class Stripes extends Drawable {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final int first, second, width;
+        private final IntSupplier shift;
 
-        Stripes(int first, int second, int width) {
+        Stripes(IntSupplier shift, int first, int second, int width) {
+            this.shift = shift;
             this.first = first;
             this.second = second;
             this.width = width;
@@ -240,7 +288,7 @@ final class Look {
             canvas.clipRect(0, 0, w, h);
             canvas.drawColor(first);
             paint.setColor(second);
-            for (int x = -h; x < w; x += 2 * width) {
+            for (int x = -h - Math.floorMod(shift.getAsInt(), 2 * width); x < w; x += 2 * width) {
                 Path stripe = new Path();
                 stripe.moveTo(x, h);
                 stripe.lineTo(x + h, 0);
