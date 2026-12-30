@@ -19,6 +19,7 @@ import android.os.Looper;
 import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -373,8 +374,8 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         return teamColor(team) + " – " + getResources().getStringArray(R.array.animals)[animalOf(team)];
     }
 
-    private String animal(int team) {
-        return Look.ANIMALS[animalOf(team)];
+    private CharSequence animal(int team) {
+        return look.animal(animalOf(team));
     }
 
     private String clockTime(long at) {
@@ -590,8 +591,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         }
 
         void teamAnimal() {
-            TextView text = text(animal(game.team), 44, 0);
-            text.setAlpha(look.dark ? 0.55f : 1);
+            text(animal(game.team), 60, 0);
         }
 
         void row(CharSequence label, CharSequence value, Runnable less, Runnable more) {
@@ -678,8 +678,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             page.bold(getString(game.role == Role.MASTER ? R.string.checked_copy : R.string.msg_copied), 28, 8);
             return;
         }
-        TextView symbol = page.text(animal(game.checkedTeam), 88, 0);
-        symbol.setAlpha(look.dark ? 0.55f : 1);
+        page.text(animal(game.checkedTeam), 120, 0);
         page.bold(teamName(game.checkedTeam), 30, 4);
         page.text(getString(game.checked == Ports.What.TOKEN ? R.string.checked_token : R.string.checked_empty), 24, 10);
         Screen take = game.takeChecked();
@@ -830,7 +829,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
                 page.body.addView(line, gap(MATCH, WRAP, 6));
             }
             int which = i;
-            TextView team = look.text(Look.ANIMALS[game.teams[i].animal], 28, look.textOn(i));
+            TextView team = look.text(animal(i), 28, look.textOn(i));
             team.setBackground(look.rounded(look.team(i), 10));
             team.setOnClickListener(view -> game.nextAnimal(which));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(look.dp(62), look.dp(54));
@@ -854,8 +853,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         boolean restore = game.cardMode == Game.CardMode.RESTORE;
         page.symbol(Screen.CARDS, 40);
         if (game.clearing()) {
-            TextView team = page.text(animal(game.clearingTeam), 54, 8);
-            team.setAlpha(look.dark ? 0.55f : 1);
+            page.text(animal(game.clearingTeam), 72, 8);
             if (game.clearingSure) {
                 page.bold(getString(R.string.clear_again), 24, 8);
             } else {
@@ -891,7 +889,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(look.dp(10), look.dp(8), look.dp(10), look.dp(8));
             row.setBackground(look.rounded(look.team(i), 10));
-            row.addView(look.text(Look.ANIMALS[team.animal], 26, look.textOn(i)));
+            row.addView(look.text(animal(i), 26, look.textOn(i)));
             LinearLayout words = column();
             TextView name = look.bold(teamName(i) + (game.leading && game.team == i ? "  ★" : ""), 17, look.textOn(i));
             name.setGravity(Gravity.START);
@@ -919,7 +917,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
 
     private void teamTapped(int which) {
         LinearLayout panel = panel();
-        TextView title = look.bold(animal(which) + "  " + teamName(which), 22, look.panelText());
+        TextView title = look.bold(TextUtils.concat(animal(which), "  ", teamName(which)), 22, look.panelText());
         panel.addView(title);
         if (game.teams[which].joined) {
             panel.addView(button(getString(R.string.replace_leader), () -> confirm(getString(R.string.confirm_replace, teamName(which)),
@@ -961,7 +959,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
                 row.setPadding(look.dp(12), look.dp(8), look.dp(12), look.dp(8));
                 row.setBackground(look.rounded(look.team(rank.team), 10));
                 int color = look.textOn(rank.team), size = rank.place == 1 ? 22 : 18;
-                row.addView(look.bold(rank.place + "   " + animal(rank.team) + "  ", size, color));
+                row.addView(look.bold(TextUtils.concat(rank.place + "   ", animal(rank.team), "  "), size, color));
                 TextView name = look.bold(teamName(rank.team), size, color);
                 name.setGravity(Gravity.START);
                 row.addView(name, new LinearLayout.LayoutParams(0, WRAP, 1));
@@ -1134,9 +1132,10 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         line.setGravity(Gravity.CENTER_VERTICAL);
         line.setPadding(look.dp(16), 0, look.dp(16), 0);
         if (game.role != Role.NONE) {
-            String symbol = game.team > 0 ? animal(game.team) : "★";
+            CharSequence symbol = game.team > 0 ? animal(game.team) : "★";
             if (game.team > 0) {
                 TextView mark = look.text(symbol, 20, look.textOn(game.team));
+                mark.setContentDescription(teamName(game.team));
                 mark.setBackground(look.rounded(look.team(game.team), 8));
                 mark.setPadding(look.dp(8), look.dp(1), look.dp(8), look.dp(1));
                 line.addView(mark);
@@ -1214,7 +1213,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         if (game.role == Role.NONE) {
             sheetLine(content, getString(R.string.no_game), true, 6);
         } else {
-            sheetLine(content, roleName() + (game.team > 0 ? "  ·  " + animal(game.team) + " " + teamName(game.team) : ""), true, 6);
+            sheetLine(content, TextUtils.concat(roleName(), game.team > 0 ? TextUtils.concat("  ·  ", animal(game.team), " ", teamName(game.team)) : ""), true, 6);
             if (game.phase() != Phase.NONE) {
                 sheetLine(content, getString(R.string.start_end, clockTime(game.startAt), clockTime(game.endAt)), false, 6);
             }
@@ -1369,7 +1368,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         panel.setGravity(Gravity.CENTER_HORIZONTAL);
         panel.setBackground(look.rounded(Color.WHITE, 16));  // light in both themes: it has to be scanned (G13)
         panel.setPadding(look.dp(20), look.dp(18), look.dp(20), look.dp(18));
-        TextView head = look.bold(animal(team) + "  " + teamName(team), 22, look.textOn(team));
+        TextView head = look.bold(TextUtils.concat(animal(team), "  ", teamName(team)), 22, look.textOn(team));
         head.setBackground(look.rounded(look.team(team), 10));
         head.setPadding(0, look.dp(8), 0, look.dp(8));
         panel.addView(head, new LinearLayout.LayoutParams(MATCH, WRAP));

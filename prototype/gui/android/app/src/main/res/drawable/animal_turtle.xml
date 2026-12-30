@@ -1,0 +1,5 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp"
+    android:viewportWidth="100" android:viewportHeight="100">
+    <!-- Made by artwork/animals.py -->
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M9 62 C9 38 23 21 42 21 C61 21 75 38 75 62 Z M42 29 L52 37 L48 50 L36 50 L32 37 Z M23 41 L29 52 L25 57 L15 57 C16 50 19 45 23 41 Z M61 41 L55 52 L59 57 L69 57 C68 50 65 45 61 41 Z M5 67 L78 67 C81 62 79 52 81 46 C83 39 92 37 96 43 C99 49 97 56 92 58 C91 68 86 76 77 78 L77 89 L61 89 L59 79 L33 79 L31 89 L15 89 L15 78 C11 76 7 72 5 67 Z M87.1 47 C87.1 45.6745 88.1745 44.6 89.5 44.6 C90.8255 44.6 91.9 45.6745 91.9 47 C91.9 48.3255 90.8255 49.4 89.5 49.4 C88.1745 49.4 87.1 48.3255 87.1 47 Z" />
+</vector>

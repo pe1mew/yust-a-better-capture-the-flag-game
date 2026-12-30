@@ -11,6 +11,9 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ReplacementSpan;
 import android.view.Gravity;
 import android.widget.TextView;
 
@@ -20,8 +23,10 @@ import nl.pe1mew.ctfgui.engine.Message;
 final class Look {
     private static final String[] LIGHT = {"#ECEFF1", "#C62828", "#1565C0", "#2E7D32", "#F57C00", "#FDD835", "#6A1B9A", "#F48FB1"};
     private static final String[] DARK = {"#141414", "#4F0D0D", "#0B2C5C", "#0F3B16", "#6B3300", "#5A5200", "#33124D", "#6B2A48"};
-    static final String[] ANIMALS = {"\uD83E\uDD8A", "\uD83E\uDD89", "\uD83D\uDC38", "\uD83D\uDC2F", "\uD83D\uDC3B", "\uD83D\uDC3A",
-            "\uD83D\uDC1D", "\uD83D\uDC30", "\uD83E\uDD85", "\uD83E\uDD94", "\uD83D\uDC3F\uFE0F", "\uD83D\uDC22"};
+    /** In the order of the names in strings.xml. */
+    private static final int[] ANIMALS = {R.drawable.animal_fox, R.drawable.animal_owl, R.drawable.animal_frog, R.drawable.animal_tiger,
+            R.drawable.animal_bear, R.drawable.animal_wolf, R.drawable.animal_bee, R.drawable.animal_rabbit, R.drawable.animal_eagle,
+            R.drawable.animal_hedgehog, R.drawable.animal_squirrel, R.drawable.animal_turtle};
 
     final boolean dark;
     private final Context context;
@@ -113,6 +118,43 @@ final class Look {
         TextView view = text(value, size, color);
         view.setTypeface(Typeface.DEFAULT_BOLD);
         return view;
+    }
+
+    /** An animal as a character in a text: as large as the text, and in its colour. */
+    CharSequence animal(int which) {
+        SpannableString text = new SpannableString("\uFFFC");
+        text.setSpan(new Animal(context.getDrawable(ANIMALS[which]).mutate(), dark), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return text;
+    }
+
+    private static final class Animal extends ReplacementSpan {
+        private static final float SIZE = 1.15f;  // of the size of the text
+        private final Drawable drawable;
+        private final boolean dark;
+
+        Animal(Drawable drawable, boolean dark) {
+            this.drawable = drawable;
+            this.dark = dark;
+        }
+
+        @Override
+        public int getSize(Paint paint, CharSequence text, int start, int end, Paint.FontMetricsInt line) {
+            if (line != null) {
+                paint.getFontMetricsInt(line);  // without this, a line with only an animal has no height
+            }
+            return Math.round(paint.getTextSize() * SIZE);
+        }
+
+        @Override
+        public void draw(Canvas canvas, CharSequence text, int start, int end, float x, int top, int y, int bottom, Paint paint) {
+            int size = Math.round(paint.getTextSize() * SIZE);
+            Paint.FontMetrics font = paint.getFontMetrics();
+            int up = Math.round(y + (font.ascent + font.descent) / 2 - size / 2f);
+            drawable.setBounds(Math.round(x), up, Math.round(x) + size, up + size);
+            // In the dark, a large shape gives more light than text does.
+            drawable.setTint(dark ? Color.parseColor("#A8A8A8") : paint.getColor());
+            drawable.draw(canvas);
+        }
     }
 
     private static final class Stripes extends Drawable {
