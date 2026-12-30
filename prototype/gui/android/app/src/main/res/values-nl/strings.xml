@@ -10,7 +10,7 @@
     <string name="tab_hand_out">Uitdelen</string>
     <string name="tab_receive">Ontvang</string>
     <string name="tab_hunt">Jagen</string>
-    <string name="menu">Menu</string>
+    <string name="menu">Instellingen</string>
     <string name="success">Gelukt</string>
     <string name="warning">Let op</string>
     <string name="error">Fout</string>
@@ -156,8 +156,6 @@
     <string name="light">Licht</string>
     <string name="dark">Donker</string>
     <string name="sound">Geluid</string>
-    <string name="on">aan</string>
-    <string name="off">uit</string>
     <string name="help">Uitleg</string>
     <string name="about">Over deze app</string>
     <string name="about_text">Dit is een app om het ontwerp te beoordelen. Hij gebruikt geen echte kaarten, codes of bluetooth.</string>
@@ -208,7 +206,7 @@
     <string name="link_https">Het adres moet met https:// beginnen</string>
     <string name="link_wrong">Dit is geen webadres</string>
     <string name="online_help">Online uitleg</string>
-    <string name="needs_internet">Hiervoor is internet nodig</string>
+    <string name="needs_internet">Opent in je browser. Hiervoor is internet nodig</string>
     <string name="save">Bewaar</string>
     <string-array name="animals">
         <item>Vos</item>
@@ -224,4 +222,8 @@
         <item>Eekhoorn</item>
         <item>Schildpad</item>
     </string-array>
+    <string name="general">Algemeen</string>
+    <string name="sound_hint">Anderen kunnen horen waar je bent</string>
+    <string name="help_with">Uitleg bij: %1$s</string>
+    <string name="the_game">Spel</string>
 </resources>

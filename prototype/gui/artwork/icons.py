@@ -92,6 +92,10 @@ ICONS = {
 }
 # Not a tab: for the button of hunting mode.
 MOON = "M62 6 C36 10 18 30 18 54 C18 78 38 96 62 96 C74 96 84 92 92 84 C64 86 44 70 44 46 C44 30 50 16 62 6 Z"
+# For the settings: back, and "this opens outside the app".
+BACK = "M48 14 L57 23 L36 44 L88 44 L88 56 L36 56 L57 77 L48 86 L12 50 Z"
+OUTSIDE = ("M14 22 L46 22 L46 34 L26 34 L26 76 L68 76 L68 56 L80 56 L80 88 L14 88 Z "
+           "M56 10 L90 10 L90 44 L78 44 L78 30.5 L47 61.5 L38.5 53 L69.5 22 L56 22 Z")
 ORDER = ("join", "hunt", "receive", "hand_out", "team", "check", "game", "cards", "teams", "result")
 
 
@@ -117,7 +121,7 @@ def examples(file):
 if __name__ == "__main__":
     out = HERE / "icons"
     out.mkdir(exist_ok=True)
-    for name, path in {**ICONS, "moon": MOON}.items():
+    for name, path in {**ICONS, "moon": MOON, "back": BACK, "outside": OUTSIDE}.items():
         (out / f"{name}.svg").write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path fill-rule="evenodd" d="{path}"/></svg>\n')
         (APP / f"ic_{name}.xml").write_text(
             '<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp"\n'

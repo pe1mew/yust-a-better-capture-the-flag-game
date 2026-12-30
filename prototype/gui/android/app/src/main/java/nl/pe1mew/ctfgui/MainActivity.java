@@ -1,5 +1,6 @@
 package nl.pe1mew.ctfgui;
 
+import android.app.AlertDialog;
 import android.app.Activity;
 import android.app.UiModeManager;
 import android.content.BroadcastReceiver;
@@ -64,6 +65,8 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<Runnable> everySecond = new ArrayList<>();
     private FrameLayout root, overlay, messages, night;
+    private SettingsScreen settingsScreen;  // only while it is open
+    private AlertDialog dialog;
     private LinearLayout top, sheet;
     private static final int MENU = 58;
     private HorizontalScrollView tabRow;
@@ -143,6 +146,9 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         }
         registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF));
         changed();
+        if (state != null && state.getBoolean("settings")) {  // after choosing another language or theme
+            showSettings();
+        }
     }
 
     @Override
@@ -150,10 +156,14 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         super.onSaveInstanceState(state);
         state.putString("screen", game.screen().name());
         state.putBoolean("dimmed", game.dimmed());
+        state.putBoolean("settings", settingsScreen != null);
     }
 
     @Override
     protected void onDestroy() {
+        if (dialog != null) {
+            dialog.dismiss();
+        }
         super.onDestroy();
         unregisterReceiver(screenOff);
         handler.removeCallbacksAndMessages(null);
@@ -514,7 +524,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         menu.setColorFilter(look.panelText());
         menu.setContentDescription(getString(R.string.menu));
         menu.setPadding(look.dp(14), look.dp(14), look.dp(14), look.dp(14));
-        menu.setOnClickListener(view -> showMenu());
+        menu.setOnClickListener(view -> showSettings());
         top.addView(menu, new LinearLayout.LayoutParams(look.dp(MENU), look.dp(MENU)));
     }
 
@@ -1376,7 +1386,16 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         return panel;
     }
 
+    private void leaveSettings() {
+        if (settingsScreen != null) {
+            settingsScreen = null;
+            root.setBackgroundColor(barColor());
+            messages.setTranslationZ(0);
+        }
+    }
+
     public void openOverlay(View content) {
+        leaveSettings();
         overlay.removeAllViews();
         overlay.setBackgroundColor(Color.argb(look.dark ? 200 : 140, 0, 0, 0));
         overlay.setClickable(true);
@@ -1393,6 +1412,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
     }
 
     public void closeOverlay() {
+        leaveSettings();
         overlay.removeAllViews();
         overlay.setBackground(null);
         overlay.setClickable(false);
@@ -1482,63 +1502,48 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         }, 500);
     }
 
-    // --- menu ---
+    // --- settings: outside the game, and in the style of the phone (G68) ---
 
-    private void menuTitle(LinearLayout panel, int text) {
-        TextView title = look.text(getString(text), 15, look.panelText());
-        title.setGravity(Gravity.START);
-        title.setAlpha(0.8f);
-        panel.addView(title, gap(MATCH, WRAP, 16));
-    }
-
-    private void choice(LinearLayout panel, String[] labels, int selected, java.util.function.IntConsumer chosen) {
-        LinearLayout row = new LinearLayout(this);
-        for (int i = 0; i < labels.length; i++) {
-            int which = i;
-            TextView option = i == selected ? look.bold(labels[i], 15, 0) : look.text(labels[i], 15, 0);
-            option.setPadding(look.dp(4), look.dp(16), look.dp(4), look.dp(16));
-            option.setSelected(i == selected);
-            look.choice(option, i == selected);
-            option.setOnClickListener(view -> chosen.accept(which));
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, MATCH, 1);
-            params.rightMargin = look.dp(i < labels.length - 1 ? 8 : 0);
-            option.setGravity(Gravity.CENTER);
-            row.addView(option, params);
-        }
-        panel.addView(row, gap(MATCH, WRAP, 4));
-    }
-
-    private void showMenu() {
+    private void showSettings() {
         if (game.busy) {
             return;
         }
-        LinearLayout panel = panel();
-        menuTitle(panel, R.string.language);
+        SettingsScreen screen = new SettingsScreen(this, look.dark, getString(R.string.menu), getString(R.string.close), this::closeOverlay);
+        screen.section(getString(R.string.general));
         String language = settings.getString("language", "");
-        choice(panel, new String[]{getString(R.string.like_phone), "Nederlands", "English"},
+        screen.pullDown(getString(R.string.language), new String[]{getString(R.string.like_phone), "Nederlands", "English"},
                 language.isEmpty() ? 0 : language.equals("nl") ? 1 : 2, which -> {
                     settings.edit().putString("language", new String[]{"", "nl", "en"}[which]).commit();
                     recreate();
                 });
-        menuTitle(panel, R.string.theme);
-        choice(panel, new String[]{getString(R.string.like_phone), getString(R.string.light), getString(R.string.dark)},
-                settings.getInt("theme", 0), this::setNight);
-        menuTitle(panel, R.string.sound);
-        choice(panel, new String[]{getString(R.string.off), getString(R.string.on)}, settings.getBoolean("sound", false) ? 1 : 0, which -> {
-            settings.edit().putBoolean("sound", which == 1).apply();
-            showMenu();
-        });
-        panel.addView(button(getString(R.string.help) + ": " + title(game.screen()), this::showHelp), gap(MATCH, WRAP, 16));
-        panel.addView(button(getString(R.string.about), () -> info(getString(R.string.about_text))), gap(MATCH, WRAP, 8));
-        if (game.role == Role.NONE) {
-            panel.addView(button(getString(R.string.create_game), this::createGame), gap(MATCH, WRAP, 24));
-        } else {
-            panel.addView(button(getString(R.string.leave), () -> confirm(game.toDo() > 0
-                    ? getString(R.string.confirm_leave_tokens, game.toDo()) : getString(R.string.confirm_leave),
-                    getString(R.string.leave), game::leave)), gap(MATCH, WRAP, 24));
+        screen.pullDown(getString(R.string.theme), new String[]{getString(R.string.like_phone), getString(R.string.light),
+                getString(R.string.dark)}, settings.getInt("theme", 0), this::setNight);
+        screen.checkBox(getString(R.string.sound), getString(R.string.sound_hint), settings.getBoolean("sound", false),
+                on -> settings.edit().putBoolean("sound", on).apply());
+
+        screen.section(getString(R.string.help));
+        screen.item(getString(R.string.help_with, title(game.screen())), "", this::showHelp);
+        if (!game.gameLink().isEmpty()) {
+            screen.outside(getString(R.string.online_help), getString(R.string.needs_internet), this::openOnlineHelp);
         }
-        panel.addView(button(getString(R.string.close), this::closeOverlay), gap(MATCH, WRAP, 8));
-        openOverlay(panel);
+        screen.item(getString(R.string.about), "", () -> info(getString(R.string.about), getString(R.string.about_text)));
+
+        screen.section(getString(R.string.the_game));
+        if (game.role == Role.NONE) {
+            screen.item(getString(R.string.create_game), "", this::createGame);
+        } else {
+            screen.item(getString(R.string.leave), "", () -> ask(getString(R.string.leave), game.toDo() > 0
+                    ? getString(R.string.confirm_leave_tokens, game.toDo()) : getString(R.string.confirm_leave),
+                    getString(R.string.leave), game::leave));
+        }
+
+        overlay.removeAllViews();
+        overlay.setClickable(true);
+        overlay.addView(screen.view, new FrameLayout.LayoutParams(MATCH, MATCH));
+        root.setBackgroundColor(screen.background);
+        messages.setTranslationZ(look.dp(1));  // what happens in the game stays visible
+        simulate.setVisibility(View.GONE);
+        settingsScreen = screen;
     }
 
     private void setNight(int which) {
@@ -1550,23 +1555,28 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         recreate();
     }
 
-    private void info(String text) {
-        LinearLayout panel = panel();
-        panel.addView(look.text(text, 19, look.panelText()));
-        panel.addView(button(getString(R.string.close), this::closeOverlay), gap(MATCH, WRAP, 16));
-        openOverlay(panel);
+    private void info(String title, String text) {
+        show(dialog(title, text).setPositiveButton(getString(R.string.close), null));
+    }
+
+    private void ask(String title, String text, String yes, Runnable action) {
+        show(dialog(title, text).setNegativeButton(getString(R.string.no), null).setPositiveButton(yes, (dialog, which) -> {
+            closeOverlay();
+            action.run();
+        }));
+    }
+
+    private AlertDialog.Builder dialog(String title, String text) {
+        return new AlertDialog.Builder(settingsScreen.context).setTitle(title).setMessage(text);
+    }
+
+    private void show(AlertDialog.Builder builder) {
+        dialog = builder.show();
     }
 
     private void showHelp() {
-        LinearLayout panel = panel();
-        panel.addView(look.text(getString(getResources().getIdentifier("help_" + game.screen().name().toLowerCase(Locale.ROOT),
-                "string", getPackageName())), 19, look.panelText()));
-        if (!game.gameLink().isEmpty()) {
-            panel.addView(button(getString(R.string.online_help), this::openOnlineHelp), gap(MATCH, WRAP, 16));
-            panel.addView(look.text(getString(R.string.needs_internet), 14, look.panelText()), gap(MATCH, WRAP, 4));
-        }
-        panel.addView(button(getString(R.string.close), this::closeOverlay), gap(MATCH, WRAP, 16));
-        openOverlay(panel);
+        info(getString(R.string.help_with, title(game.screen())), getString(getResources().getIdentifier(
+                "help_" + game.screen().name().toLowerCase(Locale.ROOT), "string", getPackageName())));
     }
 
     /** In the phone's browser, so this app needs no internet itself (G64). */
@@ -1574,15 +1584,16 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(game.gameLink())));
         } catch (android.content.ActivityNotFoundException e) {
-            info(game.gameLink());  // no browser: then at least show the address
+            info(getString(R.string.online_help), game.gameLink());  // no browser: then at least show the address
         }
     }
 
     private void createGame() {
+        String title = getString(R.string.create_game);
         if (game.gameNearby) {
-            confirm(getString(R.string.create_locked), getString(R.string.create_anyway), game::createGame);
+            ask(title, getString(R.string.create_locked), getString(R.string.create_anyway), game::createGame);
         } else {
-            confirm(getString(R.string.confirm_create), getString(R.string.yes), game::createGame);
+            ask(title, getString(R.string.confirm_create), getString(R.string.yes), game::createGame);
         }
     }
 }

@@ -1,0 +1,5 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp"
+    android:viewportWidth="100" android:viewportHeight="100">
+    <!-- Made by artwork/icons.py -->
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M48 14 L57 23 L36 44 L88 44 L88 56 L36 56 L57 77 L48 86 L12 50 Z" />
+</vector>

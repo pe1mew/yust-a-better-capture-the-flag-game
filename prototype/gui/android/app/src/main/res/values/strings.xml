@@ -10,7 +10,7 @@
     <string name="tab_hand_out">Hand out</string>
     <string name="tab_receive">Receive</string>
     <string name="tab_hunt">Hunt</string>
-    <string name="menu">Menu</string>
+    <string name="menu">Settings</string>
     <string name="success">Done</string>
     <string name="warning">Note</string>
     <string name="error">Wrong</string>
@@ -156,8 +156,6 @@
     <string name="light">Light</string>
     <string name="dark">Dark</string>
     <string name="sound">Sound</string>
-    <string name="on">on</string>
-    <string name="off">off</string>
     <string name="help">Help</string>
     <string name="about">About this app</string>
     <string name="about_text">This is an app to judge the design. It uses no real cards, codes or Bluetooth.</string>
@@ -208,7 +206,7 @@
     <string name="link_https">The address must start with https://</string>
     <string name="link_wrong">This is not a web address</string>
     <string name="online_help">Online help</string>
-    <string name="needs_internet">Needs internet</string>
+    <string name="needs_internet">Opens in your browser. Needs internet</string>
     <string name="save">Save</string>
     <string-array name="animals">
         <item>Fox</item>
@@ -224,4 +222,8 @@
         <item>Squirrel</item>
         <item>Turtle</item>
     </string-array>
+    <string name="general">General</string>
+    <string name="sound_hint">Others can hear where you are</string>
+    <string name="help_with">Help with: %1$s</string>
+    <string name="the_game">Game</string>
 </resources>

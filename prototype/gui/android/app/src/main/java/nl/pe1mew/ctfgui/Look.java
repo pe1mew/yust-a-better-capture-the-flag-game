@@ -132,15 +132,6 @@ final class Look {
         fill(view, !dark && textOn(team) != Color.WHITE ? "#1F000000" : "#2E000000", textOn(team));
     }
 
-    /** One of a few options: the chosen one is dark on light, or the other way around. */
-    void choice(TextView view, boolean chosen) {
-        if (chosen) {
-            fill(view, dark ? "#8A8A8A" : "#111111", dark ? Color.parseColor("#111111") : Color.WHITE);
-        } else {
-            button(view);
-        }
-    }
-
     /** The same fill, for a row that is a button. */
     Drawable buttonFill() {
         return rounded(Color.parseColor(dark ? "#383838" : "#DDE3E7"), CORNER);

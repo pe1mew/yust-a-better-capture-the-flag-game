@@ -38,8 +38,7 @@ input, and not objected to, but not explicitly chosen either. Everything else wa
   be scanned otherwise; the screen goes back to dark when it closes. (A)
 - **G65** One layout everywhere: spaces of 4, 8, 16 or 24, and the same rounded corner for buttons, rows and panels. (A)
 - **G66** Buttons have no outline; their fill sets them apart. On a team colour with white text they are white, on one with black text
-  they are black, and on a white panel they are light grey. In the dark theme they are dark grey. Of a few options, the chosen one is
-  filled the other way around. (A)
+  they are black, and on a white panel they are light grey. In the dark theme they are dark grey. (A)
 - **G67** Below the one large button there may be a quieter one, in a shade of the team's colour, such as **Hunting mode**. There are no
   underlined links. (A)
 
@@ -93,7 +92,7 @@ purple. That is why G6 and G15 matter.
 
 - Vibrations that say something are marked as an **alarm** on Android. Otherwise it takes them for touch feedback, which people switch off,
   and ignores them when the screen is off.
-- **G20** Vibration by default. Sound is off, and can be switched on in the menu: it gives a hunter away. (A)
+- **G20** Vibration by default. Sound is off, and can be switched on in the settings: it gives a hunter away. (A)
 
 ## 3. Layout
 
@@ -113,7 +112,7 @@ purple. That is why G6 and G15 matter.
 └──────────────────────────────────┘
 ```
 
-- **G21** At the top right is the menu button with three bars, on every screen in the same place.
+- **G21** At the top right is the button for the settings with three bars, on every screen in the same place.
 - **G22** To the left of it are **tabs** for the roles and tasks that are allowed in the current state. What is not allowed
   has no tab.
 - **G23** The tabs are always shown, even if there is only one.
@@ -256,7 +255,7 @@ Hand out is there before the start too, because a leader may start early.
 
 ### Game Master (yellow-red stripes)
 
-**G45** Creating a game is a deliberate action: menu, **Create a game**, and one confirmation. It is locked while a game is being
+**G45** Creating a game is a deliberate action: settings, **Create a game**, and one confirmation. It is locked while a game is being
 set up nearby: "There is already a game being set up nearby". After a clear warning it can be started anyway (A).
 
 **Game**, before the start, step by step: (A for the order)
@@ -350,15 +349,19 @@ row. A team that hasn't joined yet is grey. (A)
 - **Hand in to leader**, when there is something to hand in. After that the number is 0. The phone keeps a copy until the
   game is left, and the sheet says "3 handed in". (A)
 
-### Menu
+### Settings
 
-- Language, theme, sound (A), help (A), about this app (A)
+- **G68** Settings are about the app, not part of the game, so this screen steps out of the style of the game. It fills the whole screen,
+  without tabs, strip or team colour, and uses the phone's own font, checkboxes, pull-downs and dialogs. A message from the game still
+  appears over it.
+- **G69** Whatever opens outside the app has an icon behind it that shows this: a square with an arrow going out.
+- General: language and theme as pull-downs, sound as a checkbox (A). Then help (A) and about this app (A)
 - Not in a game: **Create a game**
 - In a game: **Leave the game**, with a warning if there are still tokens on the phone (A)
 - **Help** has one or two sentences and a picture for each screen. (A)
-- **G64** In a game, Help also has the button **Online help** / **Online uitleg**, "Needs internet". It opens the web page of the game (G62)
+- **G64** In a game, Settings also has **Online help** / **Online uitleg**, "Opens in your browser. Needs internet". It opens the web page of the game (G62)
   in the phone's browser. The address comes with the code that a player scans to join: from the Game Master to the leader, and from
-  the leader to the team. Without an address there is no button. After leaving the game it is forgotten.
+  the leader to the team. Without an address it isn't there. After leaving the game it is forgotten.
 
 ## 9. Course of a game
 
@@ -377,7 +380,7 @@ row. A team that hasn't joined yet is grey. (A)
 | Leader of hunters, receiver | "Hand in to the Game Master" |
 | Leader of hunted | "Collect your cards", with how many there are |
 
-A phone leaves the game by itself 5 minutes after the end, if everything is handed in, and otherwise only from the menu. (A)
+A phone leaves the game by itself 5 minutes after the end, if everything is handed in, and otherwise only from the settings. (A)
 Opening the app during a game goes straight back to it. (A)
 
 ## 10. Texts
