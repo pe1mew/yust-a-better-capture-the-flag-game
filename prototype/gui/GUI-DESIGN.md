@@ -40,6 +40,8 @@ input, and not objected to, but not explicitly chosen either. Everything else wa
 - **G66** Buttons have no outline; their fill sets them apart. On a team colour with white text they are white, on one with black text
   they are black, and on a white panel they are light grey. In the dark theme they are dark grey. Of a few options, the chosen one is
   filled the other way around. (A)
+- **G67** Below the one large button there may be a quieter one, in a shade of the team's colour, such as **Hunting mode**. There are no
+  underlined links. (A)
 
 ### Backgrounds
 
@@ -270,6 +272,9 @@ During the game it shows the time left, very large, and how many teams have join
    Then hold the cards against the phone one by one; a number counts along. Can be done long
   before a game, or in between. (A)
 - **G46** Restoring asks for one confirmation, not one for every card. (A) During the game G60 applies as well.
+
+**During the game**, Game shows the time left, a bar that fills from the start time to the end time, and the animals of all teams in one
+row. A team that hasn't joined yet is grey. (A)
 
 **Lost and found**
 - **G62** On the Game screen, the Game Master can enter one web address for whoever finds a card. Any phone shows it, without the app. The

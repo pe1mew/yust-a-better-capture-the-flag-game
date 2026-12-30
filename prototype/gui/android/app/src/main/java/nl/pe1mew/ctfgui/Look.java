@@ -25,6 +25,7 @@ import android.view.View;
 import android.view.ViewOutlineProvider;
 import android.widget.TextView;
 
+import java.util.function.DoubleSupplier;
 import java.util.function.IntSupplier;
 
 import nl.pe1mew.ctfgui.engine.Message;
@@ -126,6 +127,11 @@ final class Look {
         fill(view, dark ? "#383838" : whiteText ? "#FFFFFF" : "#111111", dark || whiteText ? panelText() : Color.WHITE);
     }
 
+    /** Next to the one large button there may be a quieter one: a shade of the colour of the team. */
+    void secondButton(TextView view, int team) {
+        fill(view, !dark && textOn(team) != Color.WHITE ? "#1F000000" : "#2E000000", textOn(team));
+    }
+
     /** One of a few options: the chosen one is dark on light, or the other way around. */
     void choice(TextView view, boolean chosen) {
         if (chosen) {
@@ -135,9 +141,31 @@ final class Look {
         }
     }
 
+    /** The same fill, for a row that is a button. */
+    Drawable buttonFill() {
+        return rounded(Color.parseColor(dark ? "#383838" : "#DDE3E7"), CORNER);
+    }
+
     private void fill(TextView view, String color, int text) {
         view.setBackground(rounded(Color.parseColor(color), CORNER));
         view.setTextColor(text);
+    }
+
+    /** A bar that fills from left to right; the supplier gives the part from 0 to 1. */
+    Drawable progress(DoubleSupplier part) {
+        Drawable track = rounded(Color.parseColor(dark ? "#383838" : "#DDE3E7"), 5), done = rounded(quiet(), 5);
+        return new Plain() {
+            @Override
+            public void draw(Canvas canvas) {
+                track.setBounds(getBounds());
+                track.draw(canvas);
+                int width = (int) Math.round(getBounds().width() * Math.max(0, Math.min(1, part.getAsDouble())));
+                if (width > 0) {
+                    done.setBounds(getBounds().left, getBounds().top, getBounds().left + Math.max(width, getBounds().height()), getBounds().bottom);
+                    done.draw(canvas);
+                }
+            }
+        };
     }
 
     /** Cuts the upper corners round, also of the stripes. */
@@ -191,8 +219,12 @@ final class Look {
 
     /** An animal as a character in a text: as large as the text, and in its colour. */
     CharSequence animal(int which) {
+        return drawing(ANIMALS[which]);
+    }
+
+    CharSequence drawing(int id) {
         SpannableString text = new SpannableString("\uFFFC");
-        text.setSpan(new Animal(context.getDrawable(ANIMALS[which]).mutate(), dark), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        text.setSpan(new Animal(context.getDrawable(id).mutate(), dark), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return text;
     }
 
@@ -265,6 +297,21 @@ final class Look {
             // In the dark, a large shape gives more light than text does.
             drawable.setTint(dark ? Color.parseColor("#A8A8A8") : paint.getColor());
             drawable.draw(canvas);
+        }
+    }
+
+    private abstract static class Plain extends Drawable {
+        @Override
+        public void setAlpha(int alpha) {
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter filter) {
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
         }
     }
 

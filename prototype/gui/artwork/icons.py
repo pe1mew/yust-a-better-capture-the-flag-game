@@ -90,6 +90,8 @@ ICONS = {
     "result": " ".join([symmetric("M50 5 L25 5 L25 13 L6 13 C6 35 14 47 29 50 C33 57 38 61 44 63 L44 78 L31 78 C27 78 25 81 25 85 L25 95 L50 95"),
                         both("M25 22 L15.500 22 C16.500 31 20 37 26.500 40 C25 34 25 28 25 22 Z"), star(50, 32, 16)]),
 }
+# Not a tab: for the button of hunting mode.
+MOON = "M62 6 C36 10 18 30 18 54 C18 78 38 96 62 96 C74 96 84 92 92 84 C64 86 44 70 44 46 C44 30 50 16 62 6 Z"
 ORDER = ("join", "hunt", "receive", "hand_out", "team", "check", "game", "cards", "teams", "result")
 
 
@@ -115,7 +117,7 @@ def examples(file):
 if __name__ == "__main__":
     out = HERE / "icons"
     out.mkdir(exist_ok=True)
-    for name, path in ICONS.items():
+    for name, path in {**ICONS, "moon": MOON}.items():
         (out / f"{name}.svg").write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path fill-rule="evenodd" d="{path}"/></svg>\n')
         (APP / f"ic_{name}.xml").write_text(
             '<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp"\n'

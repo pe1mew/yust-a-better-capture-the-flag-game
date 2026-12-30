@@ -524,6 +524,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
     private final class Page {
         final FrameLayout view = new FrameLayout(MainActivity.this);
         final LinearLayout body = column(), footer = column();
+        private TextView second;
         final int color, team;
         final boolean stripes;
 
@@ -575,8 +576,10 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         }
 
         void number(int value, int label) {
-            bold(String.valueOf(value), 110, 0);
-            text(getString(label), 22, 0);
+            TextView number = bold(String.valueOf(value), 150, 0);
+            number.setIncludeFontPadding(false);
+            look.oneLine(number, 150);
+            bold(getString(label), 24, 0);
         }
 
         void button(CharSequence label, Runnable action) {
@@ -585,7 +588,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
 
         /** The one large button, at the bottom, near the thumb. */
         void mainButton(CharSequence label, Runnable action) {
-            footer.addView(onPage(MainActivity.this.button(label, action)), gap(MATCH, WRAP, 16));
+            footer.addView(onPage(MainActivity.this.button(label, action)), second == null ? -1 : footer.indexOfChild(second), gap(MATCH, WRAP, 16));
         }
 
         private TextView onPage(TextView button) {
@@ -595,18 +598,35 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             return button;
         }
 
-        /** Something smaller to tap, that isn't the one large button. */
-        void link(CharSequence label, Runnable action) {
-            TextView link = text(label, 17, 16);
-            link.setPaintFlags(link.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
-            link.setPadding(0, look.dp(8), 0, look.dp(8));
-            link.setOnClickListener(view -> action.run());
+        /** Below the one large button, and quieter. */
+        void secondButton(CharSequence label, Runnable action) {
+            second = MainActivity.this.button(label, action);
+            look.secondButton(second, team);
+            footer.addView(second, gap(MATCH, WRAP, 8));
         }
 
         void huntingMode() {
             if (game.canDim()) {
-                link("☾ " + getString(R.string.hunting_mode), MainActivity.this::startHuntingMode);
+                secondButton(TextUtils.concat(look.drawing(R.drawable.ic_moon), " ", getString(R.string.hunting_mode)), MainActivity.this::startHuntingMode);
             }
+        }
+
+        /** On a panel: what it is, what is chosen, and an arrow because it opens something. */
+        void setting(String label, String value, Runnable action) {
+            LinearLayout row = new LinearLayout(MainActivity.this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(look.dp(16), look.dp(16), look.dp(16), look.dp(16));
+            row.setBackground(look.buttonFill());
+            row.addView(look.text(label, 17, color));
+            TextView chosen = look.text(value, 17, look.quiet());
+            chosen.setGravity(Gravity.END);
+            chosen.setSingleLine();
+            chosen.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+            chosen.setPadding(look.dp(16), 0, look.dp(8), 0);
+            row.addView(chosen, new LinearLayout.LayoutParams(0, WRAP, 1));
+            row.addView(look.bold("›", 22, color));
+            row.setOnClickListener(view -> action.run());
+            body.addView(row, gap(MATCH, WRAP, 16));
         }
 
         void teamAnimal() {
@@ -720,14 +740,13 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
     }
 
     private void hunt(Page page) {
-        page.symbol(Screen.HUNT, 40);
         page.number(game.held, R.string.tokens_held);
         if (over()) {
             page.bold(game.held > 0 ? getString(R.string.go_to_leader, game.held) : getString(R.string.done_back), 22, 16);
         } else if (game.phase() == Phase.BEFORE) {
             countdown(page);
         } else {
-            page.text(getString(R.string.hold_card), 21, 16);
+            page.text(getString(R.string.hold_card), 19, 8);
         }
         page.huntingMode();
         if (game.held > 0) {
@@ -736,7 +755,6 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
     }
 
     private void receive(Page page) {
-        page.symbol(Screen.RECEIVE, 40);
         page.number(game.received, R.string.tokens_received);
         boolean receiver = game.role == Role.RECEIVER;
         if (over() && game.handedInAll) {
@@ -744,7 +762,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         } else if (game.phase() == Phase.BEFORE) {
             countdown(page);
         } else if (receiver && !over()) {
-            page.text(getString(R.string.hold_card), 21, 16);
+            page.text(getString(R.string.hold_card), 19, 8);
             page.huntingMode();
         } else if (!receiver) {
             if (game.receiving) {
@@ -761,14 +779,16 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
     }
 
     private void handOut(Page page) {
-        page.symbol(Screen.HAND_OUT, 40);
+        if (!over() && !game.started) {
+            page.symbol(Screen.HAND_OUT, 40);
+        }
         if (over()) {
             page.number(game.handedOut, R.string.tokens_out);
             page.bold(getString(R.string.collect_cards, game.myCards), 22, 16);
         } else if (game.started) {
             page.number(game.limit > 0 ? game.limit - game.handedOut : game.handedOut,
                     game.limit > 0 ? R.string.tokens_left : R.string.tokens_out);
-            page.text(getString(R.string.hold_empty), 21, 16);
+            page.text(getString(R.string.hold_empty), 19, 8);
             page.huntingMode();
         } else if (game.phase() == Phase.BEFORE) {
             countdown(page);
@@ -810,10 +830,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             page.button((game.alsoHunts ? "☑ " : "☐ ") + getString(R.string.i_hunt_too), () -> game.setAlsoHunts(!game.alsoHunts));
         }
         if (game.phase() == Phase.BEFORE) {
-            TextView change = page.text(getString(R.string.change_kind), 16, 16);
-            change.setPaintFlags(change.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
-            change.setPadding(0, look.dp(8), 0, look.dp(8));
-            change.setOnClickListener(view -> game.chooseKind(Kind.UNDECIDED));
+            page.secondButton(getString(R.string.change_kind), () -> game.chooseKind(Kind.UNDECIDED));
         }
     }
 
@@ -827,9 +844,10 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             left.setTextSize(over() ? 38 : 64);
             everySecond.add(() -> left.setText(over() ? getString(R.string.game_over) : duration(game.timeLeft())));
             page.text(over() ? "" : getString(game.phase() == Phase.BEFORE ? R.string.until_start : R.string.time_left), 18, 0);
-            page.text(getString(R.string.start_end, clockTime(game.startAt), clockTime(game.endAt)), 17, 8);
-            page.bold(game.countJoined() + " / " + game.teamCount + " " + getString(R.string.teams_joined), 20, 8);
-            page.link(getString(R.string.lost_found) + ": " + shown(game.link), this::editLink);
+            progress(page);
+            page.text(game.countJoined() + " / " + game.teamCount + " " + getString(R.string.teams_joined), 17, 24);
+            teamsJoined(page);
+            page.setting(getString(R.string.lost_found), shown(game.link), this::editLink);
             return;
         }
         page.text(getString(R.string.key), 17, 0);
@@ -864,8 +882,42 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         });
         page.row(getString(R.string.start_time), clockTime(game.startAt), () -> game.moveStart(-5), () -> game.moveStart(5));
         page.row(getString(R.string.end_time), clockTime(game.endAt), () -> game.moveEnd(-5), () -> game.moveEnd(5));
-        page.link(getString(R.string.lost_found) + ": " + shown(game.link), this::editLink);
+        page.setting(getString(R.string.lost_found), shown(game.link), this::editLink);
         page.button(getString(R.string.game_ready), game::ready);
+    }
+
+    /** How far the game is, between the times at which it starts and ends. */
+    private void progress(Page page) {
+        View bar = new View(this);
+        bar.setBackground(look.progress(() -> over() ? 1 : game.phase() == Phase.BEFORE ? 0
+                : 1 - game.timeLeft() / (double) Math.max(1, game.endAt - game.startAt)));
+        bar.setContentDescription(getString(R.string.start_end, clockTime(game.startAt), clockTime(game.endAt)));
+        page.body.addView(bar, gap(MATCH, look.dp(10), 16));
+        everySecond.add(bar::invalidate);
+        LinearLayout ends = new LinearLayout(this);
+        TextView start = look.text(clockTime(game.startAt), 16, look.panelText());
+        start.setGravity(Gravity.START);
+        ends.addView(start, new LinearLayout.LayoutParams(0, WRAP, 1));
+        ends.addView(look.text(clockTime(game.endAt), 16, look.panelText()));
+        page.body.addView(ends, gap(MATCH, WRAP, 4));
+    }
+
+    /** All teams in one row. A team that hasn't joined yet is grey. */
+    private void teamsJoined(Page page) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER);
+        int room = getResources().getDisplayMetrics().widthPixels - look.dp(4 * 16 + 6 * 8);
+        for (int i = 1; i <= game.teamCount; i++) {
+            boolean joined = game.teams[i].joined;
+            TextView team = look.text(animal(i), 23, joined ? look.textOn(i) : look.quiet());
+            team.setBackground(joined ? look.rounded(look.team(i), 8) : look.buttonFill());
+            team.setAlpha(joined ? 1 : 0.6f);
+            team.setContentDescription(teamName(i) + (joined ? ", " + getString(R.string.joined) : ""));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(Math.min(look.dp(38), room / Game.MAX_TEAMS), look.dp(38));
+            params.leftMargin = look.dp(i > 1 ? 8 : 0);
+            row.addView(team, params);
+        }
+        page.body.addView(row, gap(MATCH, WRAP, 8));
     }
 
     private void masterCards(Page page) {
@@ -1045,7 +1097,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             return;
         }
         LinearLayout panel = panel();
-        panel.addView(look.bold("☾ " + getString(R.string.hunting_mode), 22, look.panelText()));
+        panel.addView(look.bold(TextUtils.concat(look.drawing(R.drawable.ic_moon), " ", getString(R.string.hunting_mode)), 22, look.panelText()));
         TextView why = look.text(getString(R.string.hunting_why), 18, look.panelText());
         why.setGravity(Gravity.START);
         panel.addView(why, gap(MATCH, WRAP, 8));

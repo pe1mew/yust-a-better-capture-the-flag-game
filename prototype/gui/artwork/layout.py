@@ -3,9 +3,7 @@
     python3 layout.py         writes layout/examples.html
 """
 from animals import ANIMALS, HERE, TEAMS
-from icons import ICONS
-
-MOON = "M62 6 C36 10 18 30 18 54 C18 78 38 96 62 96 C74 96 84 92 92 84 C64 86 44 70 44 46 C44 30 50 16 62 6 Z"
+from icons import ICONS, MOON
 
 
 def drawing(path, size):
