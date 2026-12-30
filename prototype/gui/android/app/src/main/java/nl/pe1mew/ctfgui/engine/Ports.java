@@ -8,7 +8,8 @@ public final class Ports {
     private Ports() {
     }
 
-    public enum What { TOKEN, EMPTY, NOT_GAME, MOVED }
+    /** COPY: its token was made for another card. OTHER_GAME: locked with the keys of another game. */
+    public enum What { TOKEN, EMPTY, NOT_GAME, MOVED, COPY, OTHER_GAME }
 
     /** DONE; MOVED: nothing happened; HALF: the same card must come back; INVALID: refused. */
     public enum Outcome { DONE, MOVED, HALF, INVALID }
@@ -17,6 +18,9 @@ public final class Ports {
     public interface Card {
         What look();
 
+        /** Tells cards apart. */
+        String id();
+
         /** Team number, 1 to 7. Only for game cards. */
         int team();
 
@@ -24,7 +28,7 @@ public final class Ports {
 
         Outcome load();
 
-        Outcome prepare();
+        Outcome prepare(String link);
 
         Outcome restore();
     }
@@ -36,11 +40,14 @@ public final class Ports {
         public final CodeState state;
         public final Game.Role role;
         public final int team;
+        /** The web address of the game, or an empty text (G64). */
+        public final String link;
 
-        public Code(CodeState state, Game.Role role, int team) {
+        public Code(CodeState state, Game.Role role, int team, String link) {
             this.state = state;
             this.role = role;
             this.team = team;
+            this.link = link;
         }
     }
 

@@ -244,6 +244,14 @@ for a group that wants it to work without internet **[not built]**.
 A link and not plain text, because an iPhone shows only links when the app isn't used. After the first part (`https://`, `https://www.`
 or `tel:`) there is room for **36 characters**, on every kind of card.
 
+The web page serves two kinds of people, because it can't tell who holds the card:
+
+1. **Whoever finds a card**, at the top: that it belongs to a scouting game, and where it can be handed in.
+2. **Players**: a link to the online help for the game.
+
+The page is the same for everyone, so it says nothing about a game that is being played: no place, time or teams. The app keeps its own
+help, because that works without internet.
+
 ### Where it is
 
 | Card | Place | Contents |
@@ -274,8 +282,10 @@ Without a message, an NTAG21x has `03 00 FE 00` on page 4, and an NTAG424 has `0
 
 The worked example is in `tests/examples.json`, under `lost_and_found`.
 
+A phone **with** the app, but with another app open, may show the page too when a card touches it. That is accepted: players keep the app
+open during a game.
+
 ### To test before it is final
 
 - That an iPhone shows the message on both kinds of card. Android does: tested with an NTAG215 and an NTAG424 DNA, both onboarded.
-- That it doesn't get in the way: a phone **with** the app, but with another app open, shows the message too when a card touches it.
 - That the app still reads game cards as fast as before.

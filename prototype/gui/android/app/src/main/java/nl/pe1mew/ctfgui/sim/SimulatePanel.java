@@ -161,7 +161,8 @@ public final class SimulatePanel {
                 set(">", () -> cardTeam = cardTeam % 7 + 1));
         rows(activity, content, 2, card("with token", What.TOKEN, Outcome.DONE), card("empty", What.EMPTY, Outcome.DONE),
                 card("moved too early", What.MOVED, Outcome.DONE), card("half taken", What.TOKEN, Outcome.HALF),
-                card("false token", What.TOKEN, Outcome.INVALID), card("not a game card", What.NOT_GAME, Outcome.DONE));
+                card("false token", What.TOKEN, Outcome.INVALID), card("not a game card", What.NOT_GAME, Outcome.DONE),
+                card("copied token", What.COPY, Outcome.DONE), card("of another game", What.OTHER_GAME, Outcome.DONE));
 
         head("OTHER PHONES");
         rows(activity, content, 2,
@@ -247,6 +248,8 @@ public final class SimulatePanel {
             }
         } else {
             boolean answers = world.answers;
+            // Join as with a code, so that everything that comes with it is there too.
+            game.scanned(new Ports.Code(CodeState.OK, role == Role.LEADER ? Role.HUNTER : role, team, "https://example.org/ctf"));
             game.role = role;
             game.team = team;
             game.animal = team - 1;
@@ -285,7 +288,7 @@ public final class SimulatePanel {
     private static TextView code(MainActivity activity, Game game, Runnable close, String label, CodeState state, Role role, int team) {
         return small(activity, label, () -> {
             close.run();
-            game.scanned(new Ports.Code(state, role, team));
+            game.scanned(new Ports.Code(state, role, team, "https://example.org/ctf"));
         });
     }
 }

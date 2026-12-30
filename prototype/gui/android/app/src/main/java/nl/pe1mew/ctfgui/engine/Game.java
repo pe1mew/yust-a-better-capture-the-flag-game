@@ -71,6 +71,10 @@ public final class Game {
     public boolean leading;
     public int teamCount = 5, prepared, restored;
     public final Team[] teams = new Team[MAX_TEAMS + 1];
+    /** The web address for whoever finds a card. Kept for the next game (G62). */
+    public String link = "";
+    /** The address that came with the join code. Forgotten when the game is left. */
+    private String joinedLink = "";
 
     // State of this moment.
     private Screen screen = Screen.JOIN;
@@ -83,6 +87,14 @@ public final class Game {
     public final List<Integer> teamsNearby = new ArrayList<>();
     public Ports.What checked;
     public int checkedTeam;
+    /** Hunting mode: the app is open but looks switched off (G55). */
+    private boolean dimmed;
+    /** The card that was only half taken, or null. */
+    private String half;
+    /** The card with a real token that the Game Master wants to clear, or null (G60). */
+    private String clearing;
+    public int clearingTeam;
+    public boolean clearingSure;
     public Message message;
     public boolean unseen;
     public final List<Event> events = new ArrayList<>();
@@ -228,6 +240,7 @@ public final class Game {
         if (wanted != screen) {
             addingCards = false;
             cardMode = CardMode.PREPARE;  // restoring is always a deliberate choice
+            clearing = null;
             if (wanted == Screen.CHECK) {
                 checked = null;
             }
@@ -242,6 +255,31 @@ public final class Game {
         List<Screen> tabs = tabs();
         int index = tabs.indexOf(screen) + offset;
         return index < 0 || index >= tabs.size() ? null : tabs.get(index);
+    }
+
+    // --- hunting mode ---
+
+    /** Only on a screen that changes a card, and only while it does so (G55). */
+    public boolean canDim() {
+        return !busy && (screen == Screen.HAND_OUT ? handingOut()
+                : phase() == Phase.RUNNING && (screen == Screen.HUNT || (screen == Screen.RECEIVE && role == Role.RECEIVER)));
+    }
+
+    public boolean dimmed() {
+        return dimmed;
+    }
+
+    public void setDimmed(boolean on) {
+        dimmed = on && canDim();
+        if (dimmed) {
+            message = null;
+        }
+        changed();
+    }
+
+    /** A card was only half taken and has not come back yet. */
+    public boolean halfOpen() {
+        return half != null;
     }
 
     // --- cards ---
@@ -271,8 +309,9 @@ public final class Game {
         } else if (screen == Screen.TEAM && addingCards) {
             addCard(card, what);
         } else {
-            checked = what;
-            checkedTeam = what == Ports.What.NOT_GAME ? 0 : card.team();
+            // Before joining, a phone knows only the public status of a card, and that can't tell a copy.
+            checked = what == Ports.What.COPY && role == Role.NONE ? Ports.What.TOKEN : what;
+            checkedTeam = checked == Ports.What.TOKEN || checked == Ports.What.EMPTY ? card.team() : 0;
             message = null;
             screen = Screen.CHECK;
             changed();
@@ -287,17 +326,29 @@ public final class Game {
         return false;
     }
 
-    private void take(Ports.Card card, Ports.What what, boolean ownTeam) {
-        if (!playing()) {
-            return;
-        }
+    /** False, with a message, if it is a card that nobody can play with. */
+    private boolean playable(Ports.What what) {
         if (what == Ports.What.NOT_GAME) {
             warn(Message.Key.NOT_GAME_CARD);
-        } else if (ownTeam != (card.team() == team)) {
+        } else if (what == Ports.What.OTHER_GAME) {
+            warn(Message.Key.OTHER_GAME);
+        } else if (what == Ports.What.COPY) {
+            say(Message.Kind.ERROR, Message.Key.COPIED, 0, 0);
+        } else {
+            return true;
+        }
+        return false;
+    }
+
+    private void take(Ports.Card card, Ports.What what, boolean ownTeam) {
+        if (!playing() || !playable(what)) {
+            return;
+        }
+        if (ownTeam != (card.team() == team)) {
             warn(ownTeam ? Message.Key.OTHER_TEAM : Message.Key.OWN_TEAM);
         } else if (what == Ports.What.EMPTY) {
             warn(Message.Key.CARD_EMPTY);
-        } else if (done(card.take())) {
+        } else if (done(card, card.take())) {
             if (ownTeam) {
                 received++;
                 score();
@@ -312,55 +363,73 @@ public final class Game {
     private void loadToken(Ports.Card card, Ports.What what) {
         if (!handingOut()) {
             warn(phase() == Phase.OVER ? Message.Key.OVER : Message.Key.NOT_STARTED);
-        } else if (what == Ports.What.NOT_GAME) {
-            warn(Message.Key.NOT_GAME_CARD);
+        } else if (!playable(what)) {
+            return;
         } else if (card.team() != team) {
             warn(Message.Key.OTHER_TEAM);
         } else if (what == Ports.What.TOKEN) {
             warn(Message.Key.ALREADY_LOADED);
         } else if (limit > 0 && handedOut >= limit) {
             warn(Message.Key.NONE_LEFT);
-        } else if (done(card.load())) {
+        } else if (done(card, card.load())) {
             handedOut++;
             say(Message.Kind.SUCCESS, Message.Key.LOADED, 0, 0);
         }
     }
 
     private void prepare(Ports.Card card, Ports.What what) {
-        if (cardMode == CardMode.RESTORE) {
+        if (what == Ports.What.OTHER_GAME) {
+            warn(Message.Key.OTHER_GAME);
+        } else if (cardMode == CardMode.RESTORE) {
+            boolean playing = phase() == Phase.RUNNING;
             if (what == Ports.What.NOT_GAME) {
                 warn(Message.Key.NOT_GAME_CARD);
-            } else if (done(card.restore())) {
+            } else if (playing && what == Ports.What.TOKEN && !(clearingSure && card.id().equals(clearing))) {
+                clearing = card.id();
+                clearingTeam = card.team();
+                clearingSure = false;
+                message = null;
+                changed();
+            } else if (done(card, card.restore())) {
                 restored++;
-                say(Message.Kind.SUCCESS, Message.Key.CARD_RESTORED, 0, restored);
+                clearing = null;
+                if (playing) {
+                    cardMode = CardMode.PREPARE;  // one card at a time, so that no other card is cleared by mistake
+                }
+                boolean copy = what == Ports.What.COPY;
+                say(Message.Kind.SUCCESS, copy ? Message.Key.COPY_CLEARED : Message.Key.CARD_RESTORED, 0, restored);
             }
-        } else if (done(card.prepare())) {
+        } else if (what == Ports.What.COPY) {
+            warn(Message.Key.COPY_RESTORE_FIRST);
+        } else if (done(card, card.prepare(link))) {
             prepared++;
             say(Message.Kind.SUCCESS, Message.Key.CARD_PREPARED, 0, prepared);
         }
     }
 
     private void addCard(Ports.Card card, Ports.What what) {
-        if (what == Ports.What.NOT_GAME) {
-            warn(Message.Key.NOT_GAME_CARD);
-        } else {
+        if (playable(what)) {
             myCards++;
             say(Message.Kind.SUCCESS, Message.Key.CARD_ADDED, 0, myCards);
         }
     }
 
-    private boolean done(Ports.Outcome outcome) {
+    private boolean done(Ports.Card card, Ports.Outcome outcome) {
         switch (outcome) {
             case MOVED:
                 warn(Message.Key.MOVED);
                 return false;
             case HALF:
+                half = card.id();
                 say(Message.Kind.ERROR, Message.Key.HALF, 0, 0);
                 return false;
             case INVALID:
                 say(Message.Kind.ERROR, Message.Key.INVALID_TOKEN, 0, 0);
                 return false;
             default:
+                if (card.id().equals(half)) {
+                    half = null;
+                }
                 return true;
         }
     }
@@ -378,7 +447,31 @@ public final class Game {
 
     public void setCardMode(CardMode mode) {
         cardMode = mode;
+        clearing = null;
         changed();
+    }
+
+    /** True if the Game Master has to say whether the real token on a card may be cleared, or has said so. */
+    public boolean clearing() {
+        return clearing != null;
+    }
+
+    /** With true, the same card must be held against the phone again. */
+    public void clearAnyway(boolean sure) {
+        clearingSure = sure;
+        if (!sure) {
+            clearing = null;
+        }
+        changed();
+    }
+
+    public Link.Problem setLink(String text) {
+        Link.Problem problem = Link.check(text);
+        if (problem == Link.Problem.NONE) {
+            link = Link.tidy(text);
+            changed();
+        }
+        return problem;
     }
 
     // --- joining and the team ---
@@ -391,14 +484,26 @@ public final class Game {
         }
         if (code.role != Role.LEADER) {
             join(code.role, code.team, code.role == Role.HUNTER ? Kind.HUNTERS : Kind.HUNTED);
+            joinedLink = safe(code.link);
             say(Message.Kind.SUCCESS, code.role == Role.HUNTER ? Message.Key.JOINED_HUNTER
                     : Message.Key.JOINED_RECEIVER, code.team, 0);
             return;
         }
         talk(answer -> contact.joinAsLeader(answer), () -> {
             join(Role.LEADER, code.team, Kind.UNDECIDED);
+            joinedLink = safe(code.link);
             say(Message.Kind.SUCCESS, Message.Key.JOINED_LEADER, code.team, 0);
         });
+    }
+
+    /** A scanned address is only used if the Game Master could have entered it. */
+    private static String safe(String text) {
+        return Link.check(text) == Link.Problem.NONE ? Link.tidy(text) : "";
+    }
+
+    /** The web address of this game: for online help, and for the codes that this phone shows (G64). Empty if there is none. */
+    public String gameLink() {
+        return role == Role.MASTER ? link : joinedLink;
     }
 
     private void join(Role newRole, int newTeam, Kind newKind) {
@@ -740,6 +845,7 @@ public final class Game {
     }
 
     public void changed() {
+        dimmed &= canDim();
         save();
         if (listener != null) {
             listener.changed();
@@ -761,6 +867,9 @@ public final class Game {
         cardMode = CardMode.PREPARE;
         sendScore = true;
         checked = null;
+        dimmed = clearingSure = false;
+        half = clearing = null;
+        joinedLink = "";
         message = null;
         events.clear();
         screen = Screen.JOIN;
@@ -777,7 +886,7 @@ public final class Game {
             Team t = teams[i];
             text.append(t.animal + "," + t.joined + "," + t.handedIn + "," + t.kind + "," + t.tokens).append(' ');
         }
-        store.save(text.toString().trim());
+        store.save(text.append(link.isEmpty() ? "-" : link).append(' ').append(joinedLink.isEmpty() ? "-" : joinedLink).toString());
     }
 
     private void load() {
@@ -819,6 +928,9 @@ public final class Game {
                 teams[i].kind = Kind.valueOf(t[3]);
                 teams[i].tokens = Integer.parseInt(t[4]);
             }
+            link = v.length > n && !v[n].equals("-") ? v[n] : "";
+            n++;
+            joinedLink = v.length > n && !v[n].equals("-") ? v[n] : "";
         } catch (RuntimeException e) {
             reset();  // saved by another version
             clearTeams();

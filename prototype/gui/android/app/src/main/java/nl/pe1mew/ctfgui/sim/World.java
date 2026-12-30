@@ -74,6 +74,11 @@ public final class World implements Ports.Clock, Ports.Contact, Ports.Store {
             }
 
             @Override
+            public String id() {
+                return "card of team " + team;  // so there is one card for each team
+            }
+
+            @Override
             public int team() {
                 return team;
             }
@@ -89,7 +94,7 @@ public final class World implements Ports.Clock, Ports.Contact, Ports.Store {
             }
 
             @Override
-            public Ports.Outcome prepare() {
+            public Ports.Outcome prepare(String link) {
                 return outcome;
             }
 

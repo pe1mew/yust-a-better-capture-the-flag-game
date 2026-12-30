@@ -8,8 +8,8 @@ android {
         applicationId = "nl.pe1mew.ctfgui"  // next to the demo app, not instead of it
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "behaviour 1"
+        versionCode = 2
+        versionName = "behaviour 2"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

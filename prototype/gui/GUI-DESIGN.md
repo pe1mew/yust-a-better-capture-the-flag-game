@@ -1,7 +1,8 @@
 # GUI design
 
-Design of the phone app's user interface. Version 2, 29 December 2026. Version 1 was approved for building the
-behavioural app; version 2 adds sliding tabs, a Game Master who also leads a team, and what building it brought up.
+Design of the phone app's user interface. Version 3, 30 December 2026. Version 1 was approved for building the
+behavioural app; version 2 added sliding tabs, a Game Master who also leads a team, and what building it brought up. Version 3
+adds hunting mode, copied cards, and lost and found.
 
 It describes what people see and do, not how it works underneath. After approval, an app is built that behaves as
 described here with nothing real behind it (section 12), to try out and accept.
@@ -82,6 +83,7 @@ purple. That is why G6 and G15 matter.
 | Success | ✓ | `#1B7837` | `#12401F` | One long |
 | Warning | ! | `#B45309` | `#5C2E00` | Two short |
 | Error | ✕ | `#B3261E` | `#571310` | Two short |
+| Token half taken | ✕ | As an error | As an error | Three long (G58) |
 
 - **G20** Vibration by default. Sound is off, and can be switched on in the menu: it gives a hunter away. (A)
 
@@ -166,6 +168,37 @@ tab, and from the right edge as the next one. Whether that feels right must be t
 | Token | "Blue – Owl. This card carries a token" |
 | Empty | "Blue – Owl. This card is empty" |
 | Not prepared, or another kind of card | "This is not a game card" |
+| Copied token | "This token was copied from another card. Take this card to the Game Master". For the Game Master: "This card is a copy" |
+| Locked for another game | "This card belongs to another game" |
+
+### Hunting mode
+
+A phone reads no cards when its screen is off. In hunting mode the app stays open and only *looks* switched off.
+
+- **G55** A hunter, a receiver, and a leader who hands out tokens can switch it on, from their own screen: Hunt, Receive or Hand
+  out. It is there only while that screen changes cards. The first time, it is explained.
+- **G56** The screen is almost black, with only a very dim number and the time left. Touching it does nothing. **Holding for one second**
+  brings the normal screen back; a second finger cancels that. The first 5 seconds say so (A). If the last card gave a warning, it is
+  still there, to explain the vibration (A).
+- **G57** A card is handled as on that screen. The answer is a vibration only, as in section 2. Nothing lights up, and there is no
+  sound, even if sound is on.
+- **G58** If a token is only half taken, the phone gives **three long** vibrations. It repeats them every 5 seconds until the same card is
+  back, for at most 30 seconds. Another card doesn't stop this.
+- **G59** If the power button switches the screen off, the phone warns with five quick pulses, because nothing is captured then. At the
+  end of the game hunting mode stops by itself. (A for the last sentence)
+
+The screen stays on, which costs battery: advise a full battery or a power bank for a whole evening. An iPhone needs a tap before every
+card, so the mode helps less there.
+
+### Copied cards
+
+- **G60** A card with a copied token is refused everywhere, and nothing on it changes. **Only the Game Master can clear it**, with Restore on
+  the Cards screen, also during the game. After that it is prepared again like any other, and belongs to no team until a leader adds it.
+  - A copy is cleared without asking. **During the game**, a card with a real token asks first. After "Clear", the same card must be held
+    against the phone again.
+  - During the game, Restore goes back to Prepare after one card. Before and after the game it stays on, for a whole stack.
+- **G61** A copy can be recognised only while it carries a token, and only by a phone that has joined. Before joining, Check shows it as a
+  token.
 
 ## 7. Who has which tabs
 
@@ -228,7 +261,18 @@ During the game it shows the time left, very large, and how many teams have join
 - Switch: **Prepare** or **Restore**; it goes back to Prepare when the screen is left. (A)
    Then hold the cards against the phone one by one; a number counts along. Can be done long
   before a game, or in between. (A)
-- **G46** Restoring asks for one confirmation, not one for every card. (A)
+- **G46** Restoring asks for one confirmation, not one for every card. (A) During the game G60 applies as well.
+
+**Lost and found**
+- **G62** On the Game screen, the Game Master can enter one web address for whoever finds a card. Any phone shows it, without the app. The
+  app shows how many characters are left, refuses what is not an `https` address, and says "Everyone who holds a card can read this". It
+  can be changed at any time, also during a game, and is kept for the next one. Leaving it empty is fine.
+  The page behind it says where to hand in the card, and also links to the **online help** for the game. The help in the app stays, for
+  use without internet (G4).
+- **G63** It is written on every card that is prepared after that. Cards that were prepared earlier keep the old address until they are
+  prepared again. The app itself doesn't show the address on a card.
+- With **another** app open, a phone may show the web page when a card touches it. That is accepted; Help says to keep the app open. What is
+  on the card is in section 9 of the [contract](../demo/CONTRACT.md).
 
 **Teams**
 - A row for each team: colour, animal, hunted or hunters, joined or not, handed in or not.
@@ -299,6 +343,9 @@ During the game it shows the time left, very large, and how many teams have join
 - Not in a game: **Create a game**
 - In a game: **Leave the game**, with a warning if there are still tokens on the phone (A)
 - **Help** has one or two sentences and a picture for each screen. (A)
+- **G64** In a game, Help also has the button **Online help** / **Online uitleg**, "Needs internet". It opens the web page of the game (G62)
+  in the phone's browser. The address comes with the code that a player scans to join: from the Game Master to the leader, and from
+  the leader to the team. Without an address there is no button. After leaving the game it is forgotten.
 
 ## 9. Course of a game
 
@@ -339,6 +386,11 @@ The most important ones. The rest follows the same style: short, friendly, and a
 | Card of the own team, on Hunt | ! | This card is from your own team | Deze kaart is van je eigen team |
 | Limit reached | ! | All tokens have been handed out | Alle tokens zijn uitgedeeld |
 | Card with a wrong token | ✕ | This token is not valid | Dit token is niet geldig |
+| Copied token | ✕ | This token was copied from another card. Take this card to the Game Master | Dit token is van een andere kaart gekopieerd. Breng deze kaart naar de spelleider |
+| Copy cleared | ✓ | Card cleared. It was a copy | Kaart gewist. Het was een kopie |
+| Preparing a copy | ! | This card is a copy. Choose Restore first | Deze kaart is een kopie. Kies eerst Herstel |
+| Clearing a real token | Question | This card has a real token from Blue. Clear it anyway? | Deze kaart heeft een echt token van Blauw. Toch wissen? |
+| Card of another game | ! | This card belongs to another game | Deze kaart is van een ander spel |
 | Not a game card | ! | This is not a game card | Dit is geen spelkaart |
 | Code too old | ! | This code is too old. Scan the new one | Deze code is te oud. Scan de nieuwe |
 | Wrong code | ✕ | This is not a game code | Dit is geen spelcode |
@@ -377,7 +429,7 @@ judge the design, and to be filled with real functions later.
 
 - **B1** Every screen, tab, message, colour, language and theme in this document, on a real Android phone.
 - **B2** Everything from outside is pretended with a **Simulate** panel, clearly not part of the design: hold a card against the phone
-  (token of a chosen team, empty, not a game card, moved too early), scan a code, a phone nearby answers or doesn't, NFC or
+  (token of a chosen team, empty, copied, of another game, not a game card, moved too early), scan a code, a phone nearby answers or doesn't, NFC or
   Bluetooth off, low battery.
 - **B3** The time can be moved: to just before the start, the 10-minute warning, or the end.
 - **B4** It can switch to any role and state at once, to judge screens separately.
@@ -396,6 +448,8 @@ behavioural app.
 
 - **One code for all hunters** holds the token file key, which the contract now says is never in a QR code. A photo of the code can
   be misused with a modified app, for as long as that game lasts.
+- **The codes for joining also hold the web address** (G64), at most 48 characters. The app accepts only an `https` address, by the same
+  rules as for the Game Master.
 - **Hunters have no signed grant of their own**, because nothing goes back to the leader. The hunters' code must hold something that
   the leader and the Game Master can recognise.
 - **Handing in to the leader** instead of the Master. The hunters' code holds the leader's public key.

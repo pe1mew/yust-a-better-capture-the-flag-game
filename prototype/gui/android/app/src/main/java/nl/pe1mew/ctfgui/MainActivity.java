@@ -2,7 +2,10 @@ package nl.pe1mew.ctfgui;
 
 import android.app.Activity;
 import android.app.UiModeManager;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -13,6 +16,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.view.Gravity;
@@ -20,6 +24,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
@@ -38,6 +43,7 @@ import nl.pe1mew.ctfgui.engine.Game.Kind;
 import nl.pe1mew.ctfgui.engine.Game.Phase;
 import nl.pe1mew.ctfgui.engine.Game.Role;
 import nl.pe1mew.ctfgui.engine.Game.Screen;
+import nl.pe1mew.ctfgui.engine.Link;
 import nl.pe1mew.ctfgui.engine.Message;
 import nl.pe1mew.ctfgui.engine.Ports;
 import nl.pe1mew.ctfgui.sim.SimulatePanel;
@@ -46,7 +52,8 @@ import nl.pe1mew.ctfgui.sim.World;
 /** Draws the state of the engine. All behaviour is in {@link Game}; numbers such as G26 refer to GUI-DESIGN.md. */
 public class MainActivity extends Activity implements Game.Listener, Pager.Host {
     private static final int MATCH = LinearLayout.LayoutParams.MATCH_PARENT, WRAP = LinearLayout.LayoutParams.WRAP_CONTENT;
-    private static final long SUCCESS_MS = 4000, CODE_MS = 30_000;
+    private static final long SUCCESS_MS = 4000, CODE_MS = 30_000, HOLD_MS = 1000, HINT_MS = 5000, HALF_AGAIN_MS = 5000;
+    private static final int HALF_TIMES = 6;
 
     private SharedPreferences settings;
     private World world;
@@ -54,7 +61,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
     private Look look;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<Runnable> everySecond = new ArrayList<>();
-    private FrameLayout root, overlay, messages;
+    private FrameLayout root, overlay, messages, night;
     private LinearLayout top, sheet;
     private HorizontalScrollView tabRow;
     private Pager pager;
@@ -107,6 +114,8 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         root.addView(messages);
         sheet = column();
         root.addView(sheet, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM));
+        night = new FrameLayout(this);
+        root.addView(night);
         overlay = new FrameLayout(this);
         root.addView(overlay);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -128,8 +137,44 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             BackSwipe.install(this, pager, this::closeSomething);
         }
         game.listen(this);
+        if (state != null) {  // for example when the phone switches to its dark theme in the evening
+            game.show(Screen.valueOf(state.getString("screen", game.screen().name())));
+            game.setDimmed(state.getBoolean("dimmed"));
+        }
+        registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF));
         changed();
     }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putString("screen", game.screen().name());
+        state.putBoolean("dimmed", game.dimmed());
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        unregisterReceiver(screenOff);
+        handler.removeCallbacksAndMessages(null);
+    }
+
+    /** The power button was pressed: nothing is captured then (G59). */
+    private final BroadcastReceiver screenOff = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            Vibrator vibrator = getSystemService(Vibrator.class);
+            if (!game.dimmed() || vibrator == null) {
+                return;
+            }
+            VibrationEffect effect = VibrationEffect.createWaveform(new long[]{0, 80, 80, 80, 80, 80, 80, 80, 80, 80}, -1);
+            if (Build.VERSION.SDK_INT >= 33) {  // with the screen off, Android ignores other vibrations of an app
+                vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM));
+            } else {
+                vibrator.vibrate(effect);
+            }
+        }
+    };
 
     private void lightBars() {
         if (Build.VERSION.SDK_INT >= 30) {
@@ -165,6 +210,9 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
 
     /** What a real back button does. */
     private boolean closeSomething() {
+        if (game.dimmed() && overlay.getChildCount() == 0) {
+            return true;  // touching does nothing (G56)
+        }
         if (overlay.getChildCount() > 0) {
             closeOverlay();
         } else if (sheetOpen) {
@@ -202,6 +250,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         pager.show(build(game.screen()));
         drawSheet();
         drawMessage();
+        drawNight();
         handler.post(() -> {
             for (Runnable update : new ArrayList<>(everySecond)) {
                 update.run();
@@ -211,9 +260,16 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
 
     @Override
     public void message(Message message) {
-        buzz(message.kind == Message.Kind.SUCCESS ? VibrationEffect.createOneShot(400, VibrationEffect.DEFAULT_AMPLITUDE)
+        handler.removeCallbacks(halfAgain);
+        if (message.key == Message.Key.HALF) {
+            halfTimes = 0;
+            halfAgain.run();
+        } else {
+            buzz(message.kind == Message.Kind.SUCCESS ? VibrationEffect.createOneShot(400, VibrationEffect.DEFAULT_AMPLITUDE)
                 : VibrationEffect.createWaveform(new long[]{0, 80, 100, 80}, -1));
-        if (settings.getBoolean("sound", false)) {
+            handler.postDelayed(halfAgain, HALF_AGAIN_MS);  // if a card is still only half taken
+        }
+        if (!game.dimmed() && settings.getBoolean("sound", false)) {
             try {
                 new ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80).startTone(message.kind == Message.Kind.SUCCESS
                         ? ToneGenerator.TONE_PROP_ACK : ToneGenerator.TONE_PROP_NACK, 200);
@@ -227,6 +283,21 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         }
     }
 
+    private int halfTimes;
+
+    /** Three long: the same card must come back (G58). In hunting mode there is nothing to read, so it is repeated. */
+    private final Runnable halfAgain = new Runnable() {
+        @Override
+        public void run() {
+            if (!game.halfOpen() || halfTimes >= HALF_TIMES || (halfTimes > 0 && !game.dimmed())) {
+                return;
+            }
+            halfTimes++;
+            buzz(VibrationEffect.createWaveform(new long[]{0, 400, 200, 400, 200, 400}, -1));
+            handler.postDelayed(this, HALF_AGAIN_MS);
+        }
+    };
+
     private final Runnable fade = () -> game.dismiss();
 
     private void buzz(VibrationEffect effect) {
@@ -238,7 +309,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
 
     @Override
     public View neighbour(int offset) {
-        Screen screen = game.busy || overlay.getChildCount() > 0 ? null : game.neighbour(offset);
+        Screen screen = game.busy || game.dimmed() || overlay.getChildCount() > 0 ? null : game.neighbour(offset);
         return screen == null ? null : build(screen);
     }
 
@@ -311,7 +382,8 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
 
     private int teamOf(Screen screen) {
         if (screen == Screen.CHECK) {
-            return game.checked != null && game.checked != Ports.What.NOT_GAME ? game.checkedTeam
+            return game.checked == Ports.What.TOKEN || game.checked == Ports.What.EMPTY ? game.checkedTeam
+                    : game.checked != null ? 0
                     : game.role == Role.MASTER ? 0 : game.team;
         }
         return striped(screen) ? 0 : game.team;
@@ -483,6 +555,20 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             footer.addView(MainActivity.this.button(label, action), gap(MATCH, WRAP, 12));
         }
 
+        /** Something smaller to tap, that isn't the one large button. */
+        void link(CharSequence label, Runnable action) {
+            TextView link = text(label, 17, 14);
+            link.setPaintFlags(link.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
+            link.setPadding(0, look.dp(10), 0, look.dp(10));
+            link.setOnClickListener(view -> action.run());
+        }
+
+        void huntingMode() {
+            if (game.canDim()) {
+                link("☾ " + getString(R.string.hunting_mode), MainActivity.this::startHuntingMode);
+            }
+        }
+
         void teamAnimal() {
             TextView text = text(animal(game.team), 44, 0);
             text.setAlpha(look.dark ? 0.55f : 1);
@@ -562,6 +648,16 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             page.bold(getString(R.string.checked_not_game), 26, 8);
             return;
         }
+        if (game.checked == Ports.What.OTHER_GAME) {
+            page.bold("?", 90, 0);
+            page.bold(getString(R.string.msg_other_game), 26, 8);
+            return;
+        }
+        if (game.checked == Ports.What.COPY) {
+            page.bold("✕", 90, 0);
+            page.bold(getString(game.role == Role.MASTER ? R.string.checked_copy : R.string.msg_copied), 28, 8);
+            return;
+        }
         TextView symbol = page.text(animal(game.checkedTeam), 88, 0);
         symbol.setAlpha(look.dark ? 0.55f : 1);
         page.bold(teamName(game.checkedTeam), 30, 4);
@@ -570,6 +666,10 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         if (take != null) {
             page.mainButton(getString(take == Screen.HUNT ? R.string.capture_this : R.string.take_this), () -> game.show(take));
         }
+    }
+
+    private String shown(String link) {
+        return link.isEmpty() ? getString(R.string.no_link) : link.replaceFirst("(?i)^https://", "");
     }
 
     private boolean over() {
@@ -591,6 +691,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         } else {
             page.text(getString(R.string.hold_card), 21, 18);
         }
+        page.huntingMode();
         if (game.held > 0) {
             page.mainButton(getString(game.leads() ? R.string.add_to_team : R.string.hand_in_leader), game::handInHeld);
         }
@@ -606,6 +707,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             countdown(page);
         } else if (receiver && !over()) {
             page.text(getString(R.string.hold_card), 21, 18);
+            page.huntingMode();
         } else if (!receiver) {
             if (game.receiving) {
                 page.text(getString(R.string.receiving_hint), 20, 18);
@@ -629,6 +731,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             page.number(game.limit > 0 ? game.limit - game.handedOut : game.handedOut,
                     game.limit > 0 ? R.string.tokens_left : R.string.tokens_out);
             page.text(getString(R.string.hold_empty), 21, 18);
+            page.huntingMode();
         } else if (game.phase() == Phase.BEFORE) {
             countdown(page);
             page.mainButton(getString(R.string.start_now), () -> confirm(getString(R.string.confirm_early, clockTime(game.startAt)),
@@ -688,6 +791,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             page.text(over() ? "" : getString(game.phase() == Phase.BEFORE ? R.string.until_start : R.string.time_left), 18, 0);
             page.text(getString(R.string.start_end, clockTime(game.startAt), clockTime(game.endAt)), 17, 12);
             page.bold(game.countJoined() + " / " + game.teamCount + " " + getString(R.string.teams_joined), 20, 12);
+            page.link(getString(R.string.lost_found) + ": " + shown(game.link), this::editLink);
             return;
         }
         page.text(getString(R.string.key), 17, 0);
@@ -722,12 +826,25 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         });
         page.row(getString(R.string.start_time), clockTime(game.startAt), () -> game.moveStart(-5), () -> game.moveStart(5));
         page.row(getString(R.string.end_time), clockTime(game.endAt), () -> game.moveEnd(-5), () -> game.moveEnd(5));
+        page.link(getString(R.string.lost_found) + ": " + shown(game.link), this::editLink);
         page.button(getString(R.string.game_ready), game::ready);
     }
 
     private void masterCards(Page page) {
         boolean restore = game.cardMode == Game.CardMode.RESTORE;
         page.symbol(Screen.CARDS, 40);
+        if (game.clearing()) {
+            TextView team = page.text(animal(game.clearingTeam), 54, 8);
+            team.setAlpha(look.dark ? 0.55f : 1);
+            if (game.clearingSure) {
+                page.bold(getString(R.string.clear_again), 24, 8);
+            } else {
+                page.bold(getString(R.string.clear_real, teamName(game.clearingTeam)), 24, 8);
+                page.button(getString(R.string.clear), () -> game.clearAnyway(true));
+            }
+            page.button(getString(R.string.no), () -> game.clearAnyway(false));
+            return;
+        }
         page.number(restore ? game.restored : game.prepared, restore ? R.string.restored : R.string.prepared);
         page.text(getString(R.string.hold_card), 20, 14);
         page.button((restore ? "○ " : "● ") + getString(R.string.mode_prepare), () -> game.setCardMode(Game.CardMode.PREPARE));
@@ -833,6 +950,135 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             }
         }
     }
+
+    // --- lost and found ---
+
+    /** One address for all cards that are prepared from now on (G62). */
+    private void editLink() {
+        LinearLayout panel = panel();
+        panel.addView(look.bold(getString(R.string.lost_found), 22, look.panelText()));
+        panel.addView(look.text(getString(R.string.lost_found_why), 17, look.panelText()), gap(MATCH, WRAP, 8));
+        EditText field = new EditText(this);
+        field.setSingleLine();
+        field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        field.setTextSize(19);
+        field.setTextColor(look.panelText());
+        field.setHint("example.org/ctf");
+        field.setHintTextColor(Color.GRAY);
+        field.setText(game.link.replaceFirst("(?i)^https://", ""));
+        panel.addView(field, gap(MATCH, WRAP, 12));
+        TextView room = look.text("", 15, look.panelText());
+        panel.addView(room, gap(MATCH, WRAP, 2));
+        Runnable count = () -> {
+            int left = Link.left(field.getText().toString());
+            room.setText(left < 0 ? "! " + getString(R.string.link_too_long, -left) : getString(R.string.link_left, left));
+        };
+        count.run();
+        field.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence text, int start, int before, int after) { }
+
+            public void onTextChanged(CharSequence text, int start, int before, int after) { }
+
+            public void afterTextChanged(android.text.Editable text) {
+                count.run();
+            }
+        });
+        panel.addView(look.bold("! " + getString(R.string.link_public), 15, look.panelText()), gap(MATCH, WRAP, 10));
+        panel.addView(button(getString(R.string.save), () -> {
+            Link.Problem problem = game.setLink(field.getText().toString());
+            if (problem == Link.Problem.NONE) {
+                closeOverlay();
+            } else if (problem != Link.Problem.TOO_LONG) {
+                room.setText("! " + getString(problem == Link.Problem.NOT_HTTPS ? R.string.link_https : R.string.link_wrong));
+            }
+        }), gap(MATCH, WRAP, 14));
+        panel.addView(button(getString(R.string.close), this::closeOverlay), gap(MATCH, WRAP, 10));
+        openOverlay(panel);
+    }
+
+    // --- hunting mode ---
+
+    private boolean nightShown;
+
+    private void startHuntingMode() {
+        if (settings.getBoolean("explained_hunting", false)) {
+            game.setDimmed(true);
+            return;
+        }
+        LinearLayout panel = panel();
+        panel.addView(look.bold("☾ " + getString(R.string.hunting_mode), 22, look.panelText()));
+        TextView why = look.text(getString(R.string.hunting_why), 18, look.panelText());
+        why.setGravity(Gravity.START);
+        panel.addView(why, gap(MATCH, WRAP, 10));
+        panel.addView(button("OK", () -> {
+            settings.edit().putBoolean("explained_hunting", true).apply();
+            closeOverlay();
+            game.setDimmed(true);
+        }), gap(MATCH, WRAP, 18));
+        panel.addView(button(getString(R.string.close), this::closeOverlay), gap(MATCH, WRAP, 10));
+        openOverlay(panel);
+    }
+
+    private void brightness(boolean dim) {
+        WindowManager.LayoutParams window = getWindow().getAttributes();
+        window.screenBrightness = dim ? 0.01f : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+        getWindow().setAttributes(window);
+    }
+
+    /** Almost black, with only the number and the time (G56). */
+    private void drawNight() {
+        boolean on = game.dimmed();
+        if (on != nightShown) {
+            nightShown = on;
+            brightness(on && overlay.getChildCount() == 0);
+            if (Build.VERSION.SDK_INT >= 30 && root.getWindowInsetsController() != null) {
+                if (on) {
+                    root.getWindowInsetsController().setSystemBarsBehavior(
+                            android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    root.getWindowInsetsController().hide(WindowInsets.Type.systemBars());
+                } else {
+                    root.getWindowInsetsController().show(WindowInsets.Type.systemBars());
+                }
+            }
+            root.setBackgroundColor(on ? Color.BLACK : barColor());
+            simulate.setAlpha(on ? 0.35f : 0.8f);
+            nightSince = System.currentTimeMillis();
+        }
+        night.removeAllViews();
+        night.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (!on) {
+            handler.removeCallbacks(leaveNight);
+            return;
+        }
+        int color = Color.parseColor("#4A4A4A");
+        int number = game.screen() == Screen.HUNT ? game.held : game.screen() == Screen.RECEIVE ? game.received
+                : game.limit > 0 ? game.limit - game.handedOut : game.handedOut;
+        LinearLayout middle = column();
+        middle.setGravity(Gravity.CENTER);
+        middle.addView(look.bold(String.valueOf(number), 110, color));
+        TextView left = look.text("", 30, color);
+        middle.addView(left);
+        TextView hint = look.text(getString(R.string.hunting_back), 16, color);
+        middle.addView(hint, gap(MATCH, WRAP, 24));
+        everySecond.add(() -> {
+            left.setText(duration(game.timeLeft()));
+            hint.setVisibility(System.currentTimeMillis() - nightSince < HINT_MS ? View.VISIBLE : View.INVISIBLE);
+        });
+        night.setBackgroundColor(Color.BLACK);
+        night.addView(middle, new FrameLayout.LayoutParams(MATCH, MATCH));
+        night.setOnTouchListener((view, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                handler.postDelayed(leaveNight, HOLD_MS);
+            } else if (event.getActionMasked() != MotionEvent.ACTION_MOVE) {
+                handler.removeCallbacks(leaveNight);  // let go, or a second finger: probably a pocket
+            }
+            return true;
+        });
+    }
+
+    private long nightSince;
+
+    private final Runnable leaveNight = () -> game.setDimmed(false);
 
     // --- strip and sheet ---
 
@@ -1032,6 +1278,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         middle.addView(content, params);
         scroll.addView(middle, new FrameLayout.LayoutParams(MATCH, MATCH));
         overlay.addView(scroll);
+        brightness(false);
         simulate.setVisibility(View.GONE);
     }
 
@@ -1040,6 +1287,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         overlay.setBackground(null);
         overlay.setClickable(false);
         codeUpdate = null;
+        brightness(game.dimmed());
         simulate.setVisibility(View.VISIBLE);
     }
 
@@ -1198,7 +1446,24 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
     }
 
     private void showHelp() {
-        info(getString(getResources().getIdentifier("help_" + game.screen().name().toLowerCase(Locale.ROOT), "string", getPackageName())));
+        LinearLayout panel = panel();
+        panel.addView(look.text(getString(getResources().getIdentifier("help_" + game.screen().name().toLowerCase(Locale.ROOT),
+                "string", getPackageName())), 19, look.panelText()));
+        if (!game.gameLink().isEmpty()) {
+            panel.addView(button(getString(R.string.online_help), this::openOnlineHelp), gap(MATCH, WRAP, 18));
+            panel.addView(look.text(getString(R.string.needs_internet), 14, look.panelText()), gap(MATCH, WRAP, 4));
+        }
+        panel.addView(button(getString(R.string.close), this::closeOverlay), gap(MATCH, WRAP, 14));
+        openOverlay(panel);
+    }
+
+    /** In the phone's browser, so this app needs no internet itself (G64). */
+    private void openOnlineHelp() {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(game.gameLink())));
+        } catch (android.content.ActivityNotFoundException e) {
+            info(game.gameLink());  // no browser: then at least show the address
+        }
     }
 
     private void createGame() {
