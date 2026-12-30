@@ -16,8 +16,8 @@ dark theme. Later: an own set of 12 animals and icons in one style, a font, a na
 examples to choose from.
 
 Decided on 30 December 2026: the first examples are **simple silhouettes**, one solid shape in one colour, which can be dim at night.
-The style was accepted on the fox and the owl, and all twelve animals are drawn: see `artwork/`. They are in the app too, instead of the emoji. The icons,
-font, name and app icon are still to do.
+The style was accepted on the fox and the owl, and all twelve animals are drawn: see `artwork/`. They are in the app too, instead of the emoji.
+The tab icons are drawn in the same style, see `artwork/icons/`, and are in the app as well. The font, name and app icon are still to do.
 
 ## To test
 

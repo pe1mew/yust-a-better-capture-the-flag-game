@@ -1,3 +1,5 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M11,1h2v3.1A8,8 0,0 1,19.9 11H23v2h-3.1A8,8 0,0 1,13 19.9V23h-2v-3.1A8,8 0,0 1,4.1 13H1v-2h3.1A8,8 0,0 1,11 4.1V1zM12,6a6,6 0,1 0,0.01 0zM12,9a3,3 0,1 1,-0.01 0z" />
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp"
+    android:viewportWidth="100" android:viewportHeight="100">
+    <!-- Made by artwork/icons.py -->
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M56.50 13.58 C71.76 16.30 83.70 28.24 86.42 43.50 L98.0 43.5 L98.0 56.5 L86.42 56.50 C83.70 71.76 71.76 83.70 56.50 86.42 L56.5 98.0 L43.5 98.0 L43.50 86.42 C28.24 83.70 16.30 71.76 13.58 56.50 L2.0 56.5 L2.0 43.5 L13.58 43.50 C16.30 28.24 28.24 16.30 43.50 13.58 L43.5 2.0 L56.5 2.0 L56.50 13.58 Z M26 50 C26 36.7448 36.7448 26 50 26 C63.2552 26 74 36.7448 74 50 C74 63.2552 63.2552 74 50 74 C36.7448 74 26 63.2552 26 50 Z M39 50 C39 43.9247 43.9247 39 50 39 C56.0753 39 61 43.9247 61 50 C61 56.0753 56.0753 61 50 61 C43.9247 61 39 56.0753 39 50 Z" />
 </vector>

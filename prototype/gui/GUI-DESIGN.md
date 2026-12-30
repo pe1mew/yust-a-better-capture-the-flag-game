@@ -412,9 +412,9 @@ The most important ones. The rest follows the same style: short, friendly, and a
 | Receive | Receive | Ontvang | Tray with an arrow down |
 | Hand out | Hand out | Uitdelen | Card with an arrow up |
 | Team | Team | Team | Group |
-| Game | Game | Spel | Clock |
-| Cards | Cards | Kaarten | Stack of cards |
-| Teams | Teams | Teams | Coloured dots |
+| Game | Game | Spel | Stopwatch |
+| Cards | Cards | Kaarten | Stack of cards with NFC waves |
+| Teams | Teams | Teams | Paw print |
 | Result | Result | Uitslag | Cup |
 
 ## 11. Not in this version

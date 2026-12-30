@@ -1,3 +1,5 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M5,20h14v-2H5V20zM9,16h6v-6h4l-7,-7l-7,7h4V16z" />
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp"
+    android:viewportWidth="100" android:viewportHeight="100">
+    <!-- Made by artwork/icons.py -->
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M27 3 L73 3 C75.65 3.00 78.20 4.05 80.07 5.93 C81.95 7.80 83.00 10.35 83.00 13.00 L83 87 C83.00 89.65 81.95 92.20 80.07 94.07 C78.20 95.95 75.65 97.00 73.00 97.00 L27 97 C24.35 97.00 21.80 95.95 19.93 94.07 C18.05 92.20 17.00 89.65 17.00 87.00 L17 13 C17.00 10.35 18.05 7.80 19.93 5.93 C21.80 4.05 24.35 3.00 27.00 3.00 Z M50 20 L73 48 L59 48 L59 79 L41 79 L41 48 L27 48 Z" />
 </vector>
