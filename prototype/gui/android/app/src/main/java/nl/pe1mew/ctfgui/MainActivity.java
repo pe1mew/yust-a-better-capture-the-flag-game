@@ -91,10 +91,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         settings = settings(this);
-        int theme = settings.getInt("theme", 0);
-        boolean phoneDark = (getApplicationContext().getResources().getConfiguration().uiMode
-                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        look = new Look(this, theme == 2 || (theme == 0 && phoneDark));
+        look = new Look(this, dark(getApplicationContext().getResources().getConfiguration()));
         world = new World(getSharedPreferences("game", MODE_PRIVATE));
         game = new Game(world, world, world);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -163,18 +160,28 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
     private final BroadcastReceiver screenOff = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            Vibrator vibrator = getSystemService(Vibrator.class);
-            if (!game.dimmed() || vibrator == null) {
-                return;
-            }
-            VibrationEffect effect = VibrationEffect.createWaveform(new long[]{0, 80, 80, 80, 80, 80, 80, 80, 80, 80}, -1);
-            if (Build.VERSION.SDK_INT >= 33) {  // with the screen off, Android ignores other vibrations of an app
-                vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM));
-            } else {
-                vibrator.vibrate(effect);
+            if (game.dimmed()) {
+                signal(VibrationEffect.createWaveform(new long[]{0, 80, 80, 80, 80, 80, 80, 80, 80, 80}, -1));
             }
         }
     };
+
+    private boolean dark(Configuration phone) {
+        int theme = settings.getInt("theme", 0);
+        return theme == 2 || (theme == 0 && (phone.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES);
+    }
+
+    private boolean otherTheme;
+
+    /** The phone went dark or light. In hunting mode that waits: a new window would light up for a moment. */
+    @Override
+    public void onConfigurationChanged(Configuration phone) {
+        super.onConfigurationChanged(phone);
+        otherTheme = dark(phone) != look.dark;
+        if (otherTheme && !game.dimmed()) {
+            recreate();
+        }
+    }
 
     private void lightBars() {
         if (Build.VERSION.SDK_INT >= 30) {
@@ -265,7 +272,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             halfTimes = 0;
             halfAgain.run();
         } else {
-            buzz(message.kind == Message.Kind.SUCCESS ? VibrationEffect.createOneShot(400, VibrationEffect.DEFAULT_AMPLITUDE)
+            signal(message.kind == Message.Kind.SUCCESS ? VibrationEffect.createOneShot(400, VibrationEffect.DEFAULT_AMPLITUDE)
                 : VibrationEffect.createWaveform(new long[]{0, 80, 100, 80}, -1));
             handler.postDelayed(halfAgain, HALF_AGAIN_MS);  // if a card is still only half taken
         }
@@ -293,12 +300,25 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
                 return;
             }
             halfTimes++;
-            buzz(VibrationEffect.createWaveform(new long[]{0, 400, 200, 400, 200, 400}, -1));
+            signal(VibrationEffect.createWaveform(new long[]{0, 400, 200, 400, 200, 400}, -1));
             handler.postDelayed(this, HALF_AGAIN_MS);
         }
     };
 
     private final Runnable fade = () -> game.dismiss();
+
+    /**
+     * A vibration that says something. Marked as an alarm: Android takes other ones for touch feedback, which people switch
+     * off, and ignores them when the screen is off.
+     */
+    private void signal(VibrationEffect effect) {
+        Vibrator vibrator = getSystemService(Vibrator.class);
+        if (vibrator != null && Build.VERSION.SDK_INT >= 33) {
+            vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM));
+        } else {
+            buzz(effect);
+        }
+    }
 
     private void buzz(VibrationEffect effect) {
         Vibrator vibrator = getSystemService(Vibrator.class);
@@ -1025,21 +1045,35 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         getWindow().setAttributes(window);
     }
 
+    /** Coming back from the lock screen, for example. */
+    @Override
+    public void onWindowFocusChanged(boolean focus) {
+        super.onWindowFocusChanged(focus);
+        if (focus && game.dimmed()) {
+            showBars(false);
+        }
+    }
+
+    private void showBars(boolean show) {
+        if (Build.VERSION.SDK_INT < 30 || root.getWindowInsetsController() == null) {
+            return;
+        }
+        if (show) {
+            root.getWindowInsetsController().show(WindowInsets.Type.systemBars());
+        } else {
+            root.getWindowInsetsController().setSystemBarsBehavior(
+                    android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            root.getWindowInsetsController().hide(WindowInsets.Type.systemBars());
+        }
+    }
+
     /** Almost black, with only the number and the time (G56). */
     private void drawNight() {
         boolean on = game.dimmed();
         if (on != nightShown) {
             nightShown = on;
             brightness(on && overlay.getChildCount() == 0);
-            if (Build.VERSION.SDK_INT >= 30 && root.getWindowInsetsController() != null) {
-                if (on) {
-                    root.getWindowInsetsController().setSystemBarsBehavior(
-                            android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-                    root.getWindowInsetsController().hide(WindowInsets.Type.systemBars());
-                } else {
-                    root.getWindowInsetsController().show(WindowInsets.Type.systemBars());
-                }
-            }
+            showBars(!on);
             root.setBackgroundColor(on ? Color.BLACK : barColor());
             simulate.setAlpha(on ? 0.35f : 0.8f);
             nightSince = System.currentTimeMillis();
@@ -1048,6 +1082,10 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         night.setVisibility(on ? View.VISIBLE : View.GONE);
         if (!on) {
             handler.removeCallbacks(leaveNight);
+            if (otherTheme) {
+                otherTheme = false;
+                recreate();
+            }
             return;
         }
         int color = Color.parseColor("#4A4A4A");

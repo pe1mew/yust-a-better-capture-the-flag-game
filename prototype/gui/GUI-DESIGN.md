@@ -85,6 +85,8 @@ purple. That is why G6 and G15 matter.
 | Error | ✕ | `#B3261E` | `#571310` | Two short |
 | Token half taken | ✕ | As an error | As an error | Three long (G58) |
 
+- Vibrations that say something are marked as an **alarm** on Android. Otherwise it takes them for touch feedback, which people switch off,
+  and ignores them when the screen is off.
 - **G20** Vibration by default. Sound is off, and can be switched on in the menu: it gives a hunter away. (A)
 
 ## 3. Layout
@@ -181,7 +183,8 @@ A phone reads no cards when its screen is off. In hunting mode the app stays ope
   brings the normal screen back; a second finger cancels that. The first 5 seconds say so (A). If the last card gave a warning, it is
   still there, to explain the vibration (A).
 - **G57** A card is handled as on that screen. The answer is a vibration only, as in section 2. Nothing lights up, and there is no
-  sound, even if sound is on.
+  sound, even if sound is on. If the phone switches between light and dark meanwhile, the app follows only after hunting mode, because
+  that would light up the screen for a moment.
 - **G58** If a token is only half taken, the phone gives **three long** vibrations. It repeats them every 5 seconds until the same card is
   back, for at most 30 seconds. Another card doesn't stop this.
 - **G59** If the power button switches the screen off, the phone warns with five quick pulses, because nothing is captured then. At the

@@ -19,7 +19,10 @@ Decided on 30 December 2026: the first examples are **simple silhouettes**, one 
 
 ## To test
 
-- Hunting mode on a real phone in the dark: the brightness, the vibrations through clothing, the warning of the power button, and what it
-  costs in battery.
+- Hunting mode in the dark: the brightness, whether the vibrations can be told apart through clothing, and what it costs in battery.
 - The lost and found link on an iPhone. The iPhone app comes after the design is accepted.
 - A real NTAG213; a few will be bought. The NTAG216 stays untested.
+
+Already seen on a Galaxy S23: the new screens of version 3 in Dutch with the light theme, and most of them in English with the dark theme.
+Not viewed: a card of another game, and hunting mode for the receiver and the leader. The vibrations, including the warning of the power
+button with the screen off, were played according to the phone's own log; nobody has judged how they feel.
