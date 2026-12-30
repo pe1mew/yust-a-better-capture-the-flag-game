@@ -18,7 +18,9 @@ examples to choose from.
 Decided on 30 December 2026: the first examples are **simple silhouettes**, one solid shape in one colour, which can be dim at night.
 The style was accepted on the fox and the owl, and all twelve animals are drawn: see `artwork/`. They are in the app too, instead of the emoji.
 The tab icons are drawn in the same style, see `artwork/icons/`, and are in the app as well.
-The app icon is a flag with a paw on red and blue, for the two sides: see `artwork/app_icon/`. The font and the name are still to do.
+The app icon is a flag with a paw on red and blue, for the two sides: see `artwork/app_icon/`. The font is
+Atkinson Hyperlegible Next, chosen from three: see `artwork/fonts/`. It only has a zero with a slash, so the app draws the letter O as wide as a digit instead.
+The name is still to do.
 
 ## To test
 

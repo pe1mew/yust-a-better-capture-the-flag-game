@@ -944,8 +944,8 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             page.bold("! " + getString(R.string.msg_not_complete), 16, 0);
         }
         if (both) {
-            page.bold(getString(R.string.total_hunted) + " " + game.total(Kind.HUNTED) + "  –  " + getString(R.string.total_hunters)
-                    + " " + game.total(Kind.HUNTERS), 24, 10);
+            look.oneLine(page.bold(getString(R.string.total_hunted) + " " + game.total(Kind.HUNTED) + "  –  " + getString(R.string.total_hunters)
+                    + " " + game.total(Kind.HUNTERS), 24, 10), 24);
         }
         for (Kind kind : new Kind[]{Kind.HUNTED, Kind.HUNTERS}) {
             List<Game.Rank> ranks = game.ranking(kind);
@@ -959,11 +959,12 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
                 row.setPadding(look.dp(12), look.dp(8), look.dp(12), look.dp(8));
                 row.setBackground(look.rounded(look.team(rank.team), 10));
                 int color = look.textOn(rank.team), size = rank.place == 1 ? 22 : 18;
-                row.addView(look.bold(TextUtils.concat(rank.place + "   ", animal(rank.team), "  "), size, color));
+                row.addView(look.bold(TextUtils.concat(rank.place + " ", animal(rank.team), " "), size, color));
                 TextView name = look.bold(teamName(rank.team), size, color);
-                name.setGravity(Gravity.START);
-                row.addView(name, new LinearLayout.LayoutParams(0, WRAP, 1));
-                row.addView(look.bold(String.valueOf(rank.tokens), size + 2, color));
+                name.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                look.oneLine(name, size);
+                row.addView(name, new LinearLayout.LayoutParams(0, MATCH, 1));
+                row.addView(look.bold(" " + rank.tokens, size + 2, color));
                 page.body.addView(row, gap(MATCH, WRAP, 6));
             }
         }
@@ -977,6 +978,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         panel.addView(look.bold(getString(R.string.lost_found), 22, look.panelText()));
         panel.addView(look.text(getString(R.string.lost_found_why), 17, look.panelText()), gap(MATCH, WRAP, 8));
         EditText field = new EditText(this);
+        look.write(field);
         field.setSingleLine();
         field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
         field.setTextSize(19);

@@ -7,14 +7,20 @@ import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
+import android.os.Build;
 import android.text.SpannableString;
 import android.text.Spanned;
+import android.text.TextUtils;
+import android.text.method.TransformationMethod;
 import android.text.style.ReplacementSpan;
+import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.TextView;
 
 import nl.pe1mew.ctfgui.engine.Message;
@@ -31,11 +37,14 @@ final class Look {
     final boolean dark;
     private final Context context;
     private final float density;
+    private final Typeface font, boldFont;
 
     Look(Context context, boolean dark) {
         this.context = context;
         this.dark = dark;
         density = context.getResources().getDisplayMetrics().density;
+        font = context.getResources().getFont(R.font.atkinson);
+        boldFont = Typeface.create(font, Typeface.BOLD);
     }
 
     int dp(float value) {
@@ -111,12 +120,26 @@ final class Look {
         view.setTextSize(size);
         view.setTextColor(color);
         view.setGravity(Gravity.CENTER);
+        write(view);
+        view.setTransformationMethod(new PlainZeros());
         return view;
+    }
+
+    /** Our font, with digits of the same width: otherwise the clock wobbles. */
+    void write(TextView view) {
+        view.setTypeface(font);
+        view.setFontFeatureSettings("tnum");
+    }
+
+    /** Smaller letters if it does not fit, instead of a second line. */
+    void oneLine(TextView view, int size) {
+        view.setMaxLines(1);
+        view.setAutoSizeTextTypeUniformWithConfiguration(12, size, 1, TypedValue.COMPLEX_UNIT_SP);
     }
 
     TextView bold(CharSequence value, float size, int color) {
         TextView view = text(value, size, color);
-        view.setTypeface(Typeface.DEFAULT_BOLD);
+        view.setTypeface(boldFont);
         return view;
     }
 
@@ -125,6 +148,48 @@ final class Look {
         SpannableString text = new SpannableString("\uFFFC");
         text.setSpan(new Animal(context.getDrawable(ANIMALS[which]).mutate(), dark), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return text;
+    }
+
+    /** Our font only has a zero with a slash. This shows a zero without one; the text itself stays the same. */
+    private static final class PlainZeros implements TransformationMethod {
+        @Override
+        public CharSequence getTransformation(CharSequence source, View view) {
+            if (TextUtils.indexOf(source, '0') < 0) {
+                return source;
+            }
+            SpannableString text = new SpannableString(source);
+            for (int i = TextUtils.indexOf(text, '0'); i >= 0; i = TextUtils.indexOf(text, '0', i + 1)) {
+                text.setSpan(new PlainZero(), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            return text;
+        }
+
+        @Override
+        public void onFocusChanged(View view, CharSequence source, boolean focused, int direction, Rect previous) {
+        }
+    }
+
+    /** The letter O, as wide as a digit. */
+    private static final class PlainZero extends ReplacementSpan {
+        @Override
+        public int getSize(Paint paint, CharSequence text, int start, int end, Paint.FontMetricsInt line) {
+            if (line != null) {
+                if (Build.VERSION.SDK_INT >= 33) {  // as high as a line of ordinary text
+                    paint.getFontMetricsInt("0", 0, 1, 0, 1, false, line);
+                } else {
+                    paint.getFontMetricsInt(line);
+                }
+            }
+            return Math.round(paint.measureText("0"));
+        }
+
+        @Override
+        public void draw(Canvas canvas, CharSequence text, int start, int end, float x, int top, int y, int bottom, Paint paint) {
+            float scale = paint.getTextScaleX();
+            paint.setTextScaleX(scale * paint.measureText("0") / paint.measureText("O"));
+            canvas.drawText("O", x, y, paint);
+            paint.setTextScaleX(scale);
+        }
     }
 
     private static final class Animal extends ReplacementSpan {
