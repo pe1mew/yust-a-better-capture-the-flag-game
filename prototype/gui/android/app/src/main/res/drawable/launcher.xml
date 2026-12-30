@@ -1,4 +1,6 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#455A64" android:pathData="M0,0h24v24H0z" />
-    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M11,1h2v3.1A8,8 0,0 1,19.9 11H23v2h-3.1A8,8 0,0 1,13 19.9V23h-2v-3.1A8,8 0,0 1,4.1 13H1v-2h3.1A8,8 0,0 1,11 4.1V1zM12,6a6,6 0,1 0,0.01 0zM12,9a3,3 0,1 1,-0.01 0z" />
-</vector>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/launcher_back" />
+    <foreground android:drawable="@drawable/launcher_flag" />
+    <!-- For themed icons: the phone picks the colour. -->
+    <monochrome android:drawable="@drawable/launcher_flag" />
+</adaptive-icon>
