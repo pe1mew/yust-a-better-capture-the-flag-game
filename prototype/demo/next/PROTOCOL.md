@@ -189,8 +189,8 @@ receiver stores the result before it makes the answer available, and the sender 
 | 3 | The pass is not valid here, also when its role doesn't fit (a leader takes hunters, the Game Master receivers), or this is not the current leader |
 | 5 | The receiver has a problem, such as a full disk |
 
-A receiver that can't read a message answers with one part, not encrypted: `FF FF 00 00 04`. Anyone could send that, so the sender shows it
-and keeps looking until its time is over.
+A receiver that can't read a message answers with one part, not encrypted: `FF FF 00 00 04`. Anyone could send that, so the sender keeps
+trying until its time is over. After the second time it already tells the user, who may have to scan a new leader's code.
 
 ### Waiting times
 

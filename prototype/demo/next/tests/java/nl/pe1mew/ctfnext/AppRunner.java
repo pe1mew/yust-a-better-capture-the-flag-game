@@ -214,6 +214,15 @@ public class AppRunner {
                         + link.closed + " " + link.steps + " " + link.clock.now;
             }
 
+            case "cantread": {  // hunter-file phone-key phone-public leader-file broken: when the user hears that the receiver can't read it
+                Link link = new Link(leaders.get(p[4]), 517, Link.Fault.BEFORE, 0, Integer.parseInt(p[5]));
+                StringBuilder told = new StringBuilder();
+                Sender sender = new Sender(link::open, link.clock);
+                sender.cantRead = () -> told.append(' ').append(link.connections).append(' ').append(link.clock.now);
+                boolean finished = sender.send(players.get(p[1]).handIn(phone(p[2], p[3]))).finished;
+                return "ok " + finished + " " + link.connections + told;
+            }
+
             // to the Game Master, with test_master.py as the radio
             case "visitjoin": {  // file code now phone-key phone-public hunted folder
                 Visit visit = Visit.join(code(p[2], p[3]), p[6].equals("yes"), new File(p[1]), new File(p[7]));

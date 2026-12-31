@@ -11,6 +11,7 @@ import java.io.File;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.text.DateFormat;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.Set;
@@ -20,6 +21,7 @@ import java.util.Set;
 public class HunterActivity extends CardActivity {
     private static final String READY = "Hold a card against the back of the phone.";
     private static final String LEFT = "left-";
+    private static final String NEW_LEADER = "You have another leader now.\n\nGo there, and press Hand in.";
 
     // Once for the whole app, as in CardActivity.
     /** Cards that refused our key. Trying again would count as another failed login on the card (C10). */
@@ -78,7 +80,10 @@ public class HunterActivity extends CardActivity {
                     + "\nTokens: " + now.count() + "   To hand in: " + now.toHandIn().size() + (half == 0 ? "" : "\nHalf taken: " + half + ". Tap the same card again!");
         }
         String shown = text;
-        runOnUiThread(() -> game.setText(shown));
+        runOnUiThread(() -> {
+            game.setText(shown);
+            showTeam(now == null ? 0 : now.code().team, now == null || now.code().kind == Codes.HUNTER ? "HUNTER" : "RECEIVER");
+        });
     }
 
     // --- the code of the leader
@@ -109,8 +114,12 @@ public class HunterActivity extends CardActivity {
                     player = Player.join(file, code);
                     text = "You have joined.";
                 } else {
-                    text = player.scan(code, confirmed) == Codes.Meaning.SAME ? "The code is refreshed." : "You have another leader now. "
-                            + "Your tokens are kept.";
+                    boolean same = player.scan(code, confirmed) == Codes.Meaning.SAME;
+                    text = same ? "The code is refreshed." : "You have another leader now. Your tokens are kept.";
+                    Sender old = sender;
+                    if (!same && sending && old != null) {
+                        old.stop();  // it still tries to reach the old leader
+                    }
                 }
                 otherGame.clear();
             }
@@ -285,6 +294,12 @@ public class HunterActivity extends CardActivity {
         sending = true;
         show(GREY, "Handing in ...\n\nStay close to " + (toLeader(mine) ? "your leader." : "the Game Master."));
         Sender now = sender = new Sender(() -> new BluetoothRadio(getApplicationContext(), receiver), CLOCK);
+        byte[] key = mine.code().handInKey;
+        now.cantRead = () -> {
+            buzz(REFUSED);
+            show(ORANGE, (toLeader(mine) ? "Your leader's phone" : "The Game Master") + " can't read this.\n\n" + (toLeader(mine)
+                    ? "Do you have a new leader? Press Scan code, and scan your leader's code." : "Is it for another game?") + "\n\nStill trying ...");
+        };
         new Thread(() -> {
             try {
                 long start = SystemClock.elapsedRealtime();
@@ -292,13 +307,18 @@ public class HunterActivity extends CardActivity {
                 Sender.Result result = now.send(handIn);
                 Log.i(TAG, "handing in took " + (SystemClock.elapsedRealtime() - start) + " ms: " + result.total() + " tokens, finished "
                         + result.finished + ", refusal " + result.refusal, result.problem);
-                sent(result, mine);
+                if (!result.finished && !Arrays.equals(key, mine.code().handInKey)) {
+                    show(ORANGE, NEW_LEADER);
+                } else {
+                    sent(result, mine);
+                }
             } catch (GameFile.StorageException e) {
                 Log.e(TAG, "saving", e);
                 buzz(REFUSED);
                 show(RED, "The phone could not save. Your tokens are still here. Try again.");
             } catch (InterruptedException e) {
-                show(GREY, "Stopped.\n\n" + mine.toHandIn().size() + " to hand in are still on this phone.");
+                boolean moved = !Arrays.equals(key, mine.code().handInKey);
+                show(moved ? ORANGE : GREY, moved ? NEW_LEADER : "Stopped.\n\n" + mine.toHandIn().size() + " to hand in are still on this phone.");
             } catch (IOException | GeneralSecurityException | RuntimeException e) {
                 Log.e(TAG, "handing in", e);
                 buzz(REFUSED);
@@ -331,9 +351,9 @@ public class HunterActivity extends CardActivity {
         } else if (result.refusal != 0) {
             show(RED, other + " refused the message (" + result.refusal + ")." + rest);
         } else if (result.problem == null) {
-            show(ORANGE, "You have another leader now. Hand in again." + rest);
+            show(ORANGE, NEW_LEADER);
         } else if (result.problem instanceof Parts.WrongPart && ((Parts.WrongPart) result.problem).unreadable) {
-            show(RED, other + " can't read this. Scan your leader's code again." + rest);
+            show(RED, other + " can't read this. " + (toLeader(mine) ? "Scan your leader's code again." : "Is it for another game?") + rest);
         } else {
             show(ORANGE, (done.isEmpty() ? "" : done + "\n\n") + "The connection broke. Go closer and try again." + rest);
         }

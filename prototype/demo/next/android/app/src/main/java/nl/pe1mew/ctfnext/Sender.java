@@ -71,6 +71,11 @@ final class Sender {
     private final Clock clock;
     /** Held while the phone saves: stopping in the middle of that could leave half a change. */
     private final Object saving = new Object();
+    /**
+     * Called once, on the thread in send(), when the receiver couldn't read this phone for the second time. Trying goes on, because a stranger
+     * can answer that too, but the user can already do something about it.
+     */
+    Runnable cantRead = () -> { };
     /** The thread in send(). */
     private Thread busy;
 
@@ -129,6 +134,7 @@ final class Sender {
     private Result sendAll(Work work) throws InterruptedException {
         Result result = new Result();
         long until = clock.ms() + KEEP_TRYING_MS;
+        int unread = 0;
         while (true) {
             Radio radio = radios.open();
             try {
@@ -138,6 +144,7 @@ final class Sender {
                         result.statuses[status]++;
                     }
                     until = clock.ms() + KEEP_TRYING_MS;
+                    unread = 0;
                 }
                 result.finished = work.finished();
                 result.problem = null;
@@ -148,6 +155,12 @@ final class Sender {
                 return result;
             } catch (IOException | GeneralSecurityException | Parts.WrongPart e) {
                 result.problem = e;
+                if (e instanceof Parts.WrongPart && ((Parts.WrongPart) e).unreadable && ++unread == 2) {
+                    try {
+                        cantRead.run();
+                    } catch (RuntimeException ignored) {  // a message on the screen must not end the hand-in
+                    }
+                }
             } finally {
                 radio.close();
             }

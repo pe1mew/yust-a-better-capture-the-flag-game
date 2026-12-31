@@ -35,6 +35,12 @@ source; the same request with raw bytes works at once.
 **Fix**: `setRawDataFilter` with exactly 62 bytes, one filter for each place where the ID can stand, and an own time limit of 21 s. See
 `Chooser.java` in the trial app.
 
+### [OPEN] A leader's phone can't announce itself, so hunters never find it (2026-12-31)
+**Problem**: A Huawei SNE-LX1 (Android 10) leads a team, but `onAdvertisingSetStarted` gives status 2, every time. Hunters get "not found".
+**Root cause**: The phone has no free announcement: its log says "no free advertiser instance". Google's Quick Share also announces itself there. Which
+app holds it is not proven.
+**Fix**: None yet. The app says it large, and what to try. Try next: Quick Share off, then Bluetooth off and on, and look for "announcing" in the log.
+
 ## Promoted
 
 <!-- Lessons moved up to a topic file, the memory index or CLAUDE.md. Keep counting after promotion: a recurrence means

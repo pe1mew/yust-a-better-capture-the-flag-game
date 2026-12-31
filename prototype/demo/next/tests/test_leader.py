@@ -787,6 +787,12 @@ def test_link(folder):
     said = answer(h.app.ask("send", path, *who, other.java, 517, "BEFORE", 0, 0)).split()
     expect("a leader who can't read it might be a stranger, so it keeps trying", said[3:6] == ["false", "0", "WrongPart"] and int(said[6]) > 20
            and len(hunter.player.to_hand_in()) == 3)
+    told = answer(h.app.ask("cantread", path, *who, other.java, 0)).split()
+    expect("the user hears that once, after the second time, while it keeps trying", len(told) == 4 and told[0] == "false" and int(told[1]) > 20
+           and told[2] == "2", str(told))
+    told = [answer(h.app.ask("cantread", path, *who, leader.java, broken)).split() for broken in (99, 0)]
+    expect("but not without a connection, or after a good answer", [len(each) for each in told] == [2, 2] and [each[0] for each in told]
+           == ["false", "true"], str(told))
 
 
 def test_link_slow(folder):

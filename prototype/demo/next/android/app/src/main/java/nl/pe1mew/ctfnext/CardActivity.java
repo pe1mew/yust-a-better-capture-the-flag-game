@@ -7,6 +7,7 @@ import android.bluetooth.BluetoothManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.nfc.NfcAdapter;
 import android.nfc.Tag;
 import android.nfc.tech.IsoDep;
@@ -32,12 +33,15 @@ import com.journeyapps.barcodescanner.DefaultDecoderFactory;
 
 import java.io.IOException;
 import java.util.Collections;
+import java.util.Locale;
 
 /** What the screens of hunters and leaders share: the camera for a code, the connection to a card, and a line with the result. */
 abstract class CardActivity extends Activity implements NfcAdapter.ReaderCallback {
     static final String TAG = "ctfnext";
     static final int GREEN = 0xFF2E7D32, RED = 0xFFC62828, ORANGE = 0xFFE65100, GREY = 0xFF455A64;
     static final String[] TEAMS = {"", "red", "blue", "green", "orange", "yellow", "purple", "pink"};
+    /** The same colours as in the GUI app (Look). 0 is for a phone that isn't in a game. */
+    private static final int[] TEAM_COLORS = {0xFF9E9E9E, 0xFFC62828, 0xFF1565C0, 0xFF2E7D32, 0xFFF57C00, 0xFFFDD835, 0xFF6A1B9A, 0xFFF48FB1};
     static final long[] DONE = {0, 400}, REFUSED = {0, 80, 100, 80}, HALF = {0, 500, 200, 500, 200, 500};
     /** Not like any of the others: someone may be holding a card at that moment. */
     static final long[] RECEIVED = {0, 60, 60, 60, 60, 60};
@@ -65,6 +69,7 @@ abstract class CardActivity extends Activity implements NfcAdapter.ReaderCallbac
     private NfcAdapter nfc;
     private PendingIntent comeBack;
     private LinearLayout page;
+    private TextView band;
     TextView game, result;
     FrameLayout stage;
     private DecoratedBarcodeView camera;
@@ -93,6 +98,12 @@ abstract class CardActivity extends Activity implements NfcAdapter.ReaderCallbac
         nfc = NfcAdapter.getDefaultAdapter(this);
         page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
+        band = new TextView(this);
+        band.setTextSize(26);
+        band.setTypeface(Typeface.DEFAULT_BOLD);
+        band.setGravity(Gravity.CENTER);
+        band.setPadding(16, 28, 16, 28);
+        page.addView(band);
         addButtons();
         game = new TextView(this);
         game.setTextSize(18);
@@ -112,6 +123,32 @@ abstract class CardActivity extends Activity implements NfcAdapter.ReaderCallbac
         });
         page.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
         setContentView(page);
+    }
+
+    /** The band at the top, in the colour of the team: one phone can be in two teams, with one app for each. team 0: not in a game. */
+    final void showTeam(int team, String role) {
+        band.setBackgroundColor(TEAM_COLORS[team]);
+        band.setTextColor(team == 1 || team == 2 || team == 3 || team == 6 ? Color.WHITE : 0xFF111111);
+        band.setText(team == 0 ? role + ": no team" : role + " " + TEAMS[team].toUpperCase(Locale.ROOT));
+    }
+
+    /** Makes room for a code or the camera, and returns the largest size at which it is not cut off at the bottom, with a line of text below it. */
+    final int square() {
+        game.setVisibility(View.GONE);
+        int room = page.getHeight() - page.getPaddingTop() - page.getPaddingBottom() - 4 * result.getLineHeight();
+        for (int i = 0; i < page.getChildCount(); i++) {
+            View child = page.getChildAt(i);
+            if (child != game && child != stage && child != result) {
+                room -= child.getHeight();
+            }
+        }
+        int width = getResources().getDisplayMetrics().widthPixels;
+        return Math.min(width, Math.max(room, width / 2));
+    }
+
+    final void emptyStage() {
+        stage.removeAllViews();
+        game.setVisibility(View.VISIBLE);
     }
 
     final LinearLayout row() {
@@ -157,10 +194,14 @@ abstract class CardActivity extends Activity implements NfcAdapter.ReaderCallbac
             requestPermissions(new String[]{"android.permission.CAMERA"}, CAMERA);
             return;
         }
+        if (page.getHeight() == 0) {  // Android made this screen again while its question about the camera was open
+            page.post(this::scanCode);
+            return;
+        }
         camera = new DecoratedBarcodeView(this);
         camera.setStatusText("");
         camera.getBarcodeView().setDecoderFactory(new DefaultDecoderFactory(Collections.singletonList(BarcodeFormat.QR_CODE)));
-        int size = Math.min(getResources().getDisplayMetrics().widthPixels, getResources().getDisplayMetrics().heightPixels / 2);
+        int size = square();
         stage.addView(camera, new FrameLayout.LayoutParams(size, size));
         lastCode = null;
         camera.decodeContinuous(found -> {
@@ -176,7 +217,7 @@ abstract class CardActivity extends Activity implements NfcAdapter.ReaderCallbac
         if (camera != null) {
             camera.pause();
             camera = null;
-            stage.removeAllViews();
+            emptyStage();
             askForCards();  // some phones ignored that while the camera was on
         }
     }

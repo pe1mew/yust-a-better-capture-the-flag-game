@@ -126,6 +126,9 @@ final class BluetoothReceiver {
         return problem != null && SystemClock.elapsedRealtime() - started > START_MS;
     }
 
+    /** A problem that the user may solve: Android has no announcement left. */
+    static final String BUSY = "other apps keep Bluetooth busy";
+
     /** Null while this phone is receiving; otherwise why not. */
     String problem() {
         return problem;
@@ -193,7 +196,8 @@ final class BluetoothReceiver {
                 return;
             }
             if (status != ADVERTISE_SUCCESS) {
-                problem("this phone could not announce itself (Bluetooth error " + status + ")");
+                problem(status == ADVERTISE_FAILED_TOO_MANY_ADVERTISERS ? BUSY
+                        : "this phone could not announce itself (Bluetooth error " + status + ")");
                 return;
             }
             announcing = set;

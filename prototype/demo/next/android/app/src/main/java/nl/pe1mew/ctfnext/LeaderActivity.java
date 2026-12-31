@@ -54,6 +54,8 @@ public class LeaderActivity extends CardActivity {
     /** This phone is talking to the Game Master. Hunters wait until that is done, so that no token comes in between unnoticed. */
     private static volatile boolean visiting;
     private static volatile Sender visitor;
+    /** Why hunters can't hand in, as far as the screen said it large. */
+    private String toldProblem;
     /** What came of it, for a screen that Android made meanwhile. */
     private static volatile String outcome = "";
     private static volatile int outcomeColor;
@@ -206,9 +208,32 @@ public class LeaderActivity extends CardActivity {
             Leader.Received received = mine.receive(message);
             runOnUiThread(() -> received(received, mine));
             return received;
-        }, worker), score -> Announcement.uuid(Announcement.LEADER_RECEIVES, mine.joined.team, mine.gameId(), score), mine.score(), this::showGame);
+        }, worker), score -> Announcement.uuid(Announcement.LEADER_RECEIVES, mine.joined.team, mine.gameId(), score), mine.score(), this::receiverChanged);
         receiver.start(this);
         showGame();
+    }
+
+    /**
+     * Comes on the main thread. A problem is also shown large, once: without that, hunters stand there and nobody knows why. But never over
+     * a result that the leader must read: then it waits, and only the line above says it.
+     */
+    private void receiverChanged() {
+        String problem = receiver == null ? null : receiver.problem(), shown = result.getText().toString();
+        if (problem != null && !problem.equals(toldProblem) && shownRole == 0 && shown.equals(idle())) {
+            toldProblem = problem;
+            show(ORANGE, largeProblem(problem));
+        } else if (problem == null && toldProblem != null) {
+            if (shown.equals(largeProblem(toldProblem))) {
+                show(GREY, idle());
+            }
+            toldProblem = null;
+        }
+        showGame();
+    }
+
+    private static String largeProblem(String problem) {
+        return "Hunters can't hand in to this phone: " + problem + "."
+                + (problem.equals(BluetoothReceiver.BUSY) ? "\n\nSwitch off Quick Share, then Bluetooth off and on." : "");
     }
 
     private void stopReceiving() {
@@ -241,12 +266,16 @@ public class LeaderActivity extends CardActivity {
             if (received.reason == Message.RECEIVER_PROBLEM) {
                 buzz(RECEIVED);
                 handedIn = time + "THE TOKENS OF A HUNTER COULD NOT BE SAVED. Free some space, and let the hunter try again.";
+                show(RED, handedIn);
             } else if (received.reason == Message.NOT_ALLOWED) {
                 handedIn = time + "a player with an old code, or of another team, tried to hand in. Hunters of your team can scan your code again.";
             }  // the rest is a stranger, or a damaged message that is sent again
         }
         if (receiver != null && receiving == mine) {
             receiver.score(mine.score());
+        }
+        if (shownRole != 0 && received.reason != Message.RECEIVER_PROBLEM && !handedIn.isEmpty()) {  // the code hides the line above it
+            show(GREY, handedIn);
         }
         showGame();
     }
@@ -277,6 +306,8 @@ public class LeaderActivity extends CardActivity {
                     + "\nFrom hunters: " + now.score() + "   To hand in: " + now.toHandIn() + "\n" + receivingState() + (handedIn.isEmpty() ? "" : "\n" + handedIn);
         }
         game.setText(text);
+        game.setTextColor(receiver != null && receiver.problem() != null ? RED : 0xFF616161);
+        showTeam(now == null || now.replaced() ? 0 : now.joined.team, now != null && now.replaced() ? "REPLACED" : "LEADER");
     }
 
     private void mode(boolean add) {
@@ -436,6 +467,7 @@ public class LeaderActivity extends CardActivity {
         hideCode();
         show(GREY, TALKING);
         Sender now = visitor = new Sender(() -> new BluetoothRadio(getApplicationContext(), master), CLOCK);
+        now.cantRead = () -> show(ORANGE, "The Game Master can't read this. Is it for another game?\n\nStill trying ...");
         new Thread(() -> {
             try {
                 long start = SystemClock.elapsedRealtime();
@@ -548,7 +580,7 @@ public class LeaderActivity extends CardActivity {
             }
             try {
                 ImageView picture = new ImageView(LeaderActivity.this);
-                int size = Math.min(getResources().getDisplayMetrics().widthPixels, getResources().getDisplayMetrics().heightPixels * 3 / 5);
+                int size = square();
                 picture.setImageBitmap(draw(now.playerCode(shownRole, now()), size));
                 picture.setScaleType(ImageView.ScaleType.CENTER);
                 stage.removeAllViews();
@@ -581,7 +613,7 @@ public class LeaderActivity extends CardActivity {
         result.removeCallbacks(refresh);
         if (shownRole != 0) {
             shownRole = 0;
-            stage.removeAllViews();
+            emptyStage();
             brightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE);
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
             show(GREY, idle());
@@ -625,6 +657,7 @@ public class LeaderActivity extends CardActivity {
                     Leader.leaveDamaged(file, getFilesDir(), now());
                 }
                 leader = null;
+                toldProblem = null;
                 handedIn = "";
                 early = false;
                 confirmed = "";
