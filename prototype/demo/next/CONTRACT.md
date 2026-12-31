@@ -5,9 +5,10 @@ teams, a phone as Game Master, one join code for all hunters, and handing in to 
 
 **Status:** draft, 31 December 2026. **Built in Python:** the formats; the rules for
 joining, handing in, counting and replacing a leader ([rules.py](rules.py)); and preparing and restoring cards, adding them to a team, and
-loading and taking tokens ([cards.py](cards.py)). On the reader this ran on a real NTAG424: the
-whole chain, and every command that changes the card with the connection broken off before and after it. Not yet on a real NTAG213, 215 or
-216, not with a card that is really pulled away, and not with a phone ([real_card.py](tests/real_card.py)). **Not built:** a Game
+loading and taking tokens ([cards.py](cards.py)). On the reader this ran
+on a real NTAG424 and a real NTAG215: the whole chain, every command that changes the card with the connection broken off before and after
+it (43 and 158 breaks), and 60 seconds of loading and taking while the card was pulled away (27 tokens with 24 broken connections, and 49
+with 20; none lost). Not yet on a real NTAG213 or 216, and not with a phone ([real_card.py](tests/real_card.py)). **Not built:** a Game
 Master who also leads a team, Bluetooth, and the apps. The demo and its tests follow the current contract until this one is
 built; then it replaces the sections it names. Everything that isn't named stays as it is. Section 8 has the decisions of the project
 owner.

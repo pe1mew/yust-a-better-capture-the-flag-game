@@ -7,7 +7,7 @@ usage: real_card.py look                    only reads
                                             that changes the card
        real_card.py pull [SECONDS]          loads and takes while you pull the card away and put it back
        real_card.py restore                 after a test that stopped
-       ... --simulate NTAG424 | NTAG213     the same on a simulated card, to test this script
+       ... --simulate NTAG424 | NTAG213     the same on a simulated card, to test this script; pull then breaks off at random
 
 The key of the card and what was on it are in prototype/keys/next-test/ (never in git). Without that file the card can't be restored.
 It refuses a card that something else uses, and stops at the first refused login (C10).
@@ -16,6 +16,7 @@ import json
 import sys
 import tempfile
 import time
+from random import Random
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -28,6 +29,7 @@ from smartcard.Exceptions import CardConnectionException, SmartcardException  # 
 
 KEYS = HERE.parents[2] / "keys"
 CHANGES = {0x8D, 0xC4, 0x5F, 0xD6}  # write, change key, change settings, write a page
+unplanned = []  # connections that broke off by themselves
 ACTIONS = ("prepare", "add", "load", "take", "restore")
 
 
@@ -65,6 +67,8 @@ class Reader:
             self.chip.versions[:] = [0] * 5  # as on a new card
         self.card = self.uid = None
         self.next_cut = (0, False)
+        self.random = Random(1)
+        self.flaky = False  # only for a simulated card
 
     def tap(self, _=None):
         if self.card:
@@ -74,6 +78,8 @@ class Reader:
         if self.uid not in (None, card.uid):
             card.close()
             sys.exit("STOP: this is another card. Nothing was written to it.")
+        if self.flaky and self.chip and self.random.random() < .5:
+            self.next_cut = (self.random.randrange(1, 4), self.random.random() < .5)
         card.conn = Cut(card.conn, *self.next_cut)
         self.next_cut = (0, False)
         self.card, self.uid = card, card.uid
@@ -89,8 +95,12 @@ class Reader:
         self.next_cut = (n, after)
         try:
             action()
-        except SmartcardException:
-            pass
+        except cards.CardRefused:
+            raise
+        except (CardError, SmartcardException) as exc:
+            if not self.card.conn.gone:  # a real one: as good as a planned one, but we want to know
+                unplanned.append(str(exc))
+                return True
         return self.card.conn.gone
 
 
@@ -98,6 +108,20 @@ def ok(what, right, detail=""):
     if not right:
         sys.exit(f"FAIL: {what} {detail}\nStopped. The card may still be prepared: run 'restore'.")
     print(f"PASS: {what}", flush=True)
+
+
+def steady(action, *args, **options):
+    """Until it works: the card may still be moving. A refusal is never repeated (C10)."""
+    for _ in range(40):
+        try:
+            return action(*args, **options)
+        except cards.CardRefused:
+            raise
+        except (CardError, SmartcardException) as exc:
+            last = exc
+            unplanned.append(str(exc))
+            time.sleep(.3)
+    sys.exit(f"STOP: no steady connection with the card: {last}\nThe card may still be prepared: run 'restore'.")
 
 
 def snapshot(card):
@@ -198,44 +222,45 @@ class Test:
             for n in range(1, 60):
                 self.new_game()
                 if action != "prepare":
-                    self.prepare()
+                    steady(self.prepare)
                 if action in ("load", "take"):
-                    self.add()
-                token = self.load() if action == "take" else None
+                    steady(self.add)
+                token = steady(self.load) if action == "take" else None
                 if not self.reader.cut(n, after, getattr(self, action)):
                     break
                 runs += 1
                 where = f"{action}, cut {'after' if after else 'before'} change {n}"
                 if action == "take":
                     self.hunter.reload()
-                    why = t.refused(self.take)
-                    right = why in ("", cards.EMPTY) and self.hunter.tokens() == [token] and self.look() == cards.Look(1, False)
+                    why = steady(t.refused, self.take)
+                    right = why in ("", cards.EMPTY) and self.hunter.tokens() == [token] and steady(self.look) == cards.Look(1, False)
                 elif action == "restore":
-                    why = t.refused(self.restore)
-                    right = why in ("", cards.NOT_GAME) and self.restored(before)
+                    why = steady(t.refused, self.restore)
+                    right = why in ("", cards.NOT_GAME) and steady(self.restored, before)
                 else:
-                    why = t.refused(getattr(self, action))
-                    right = self.look() == cards.Look(int(action != "prepare"), action == "load")
+                    why = steady(t.refused, getattr(self, action))
+                    right = steady(self.look) == cards.Look(int(action != "prepare"), action == "load")
                     if action == "load":
-                        why = t.refused(self.load) and ""
-                        right = right and self.take().team == 1
-                    right = right and not why and self.link() == LINK
+                        why = steady(t.refused, self.load) and ""
+                        right = right and steady(self.take).team == 1
+                    right = right and not why and steady(self.link) == LINK
                 if not right:
                     ok(where, False, why)
                 if action == "prepare":
-                    self.restore()
-                    if not self.restored(before):
+                    steady(self.restore)
+                    if not steady(self.restored, before):
                         ok(f"{where}, then restored", False)
             else:
                 ok(f"{action}: it ends", False)
         ok(f"{action}: recovers from {runs} cuts, before and after every change", runs)
         if self.stock.count():
-            self.game.restore(None, confirmed=True)
-        ok("the card is exactly as it was before", self.restored(before))
+            steady(self.game.restore, None, confirmed=True)
+        ok("the card is exactly as it was before", steady(self.restored, before))
 
     def pull(self, seconds, before):
-        self.prepare()
-        self.add()
+        steady(self.prepare)
+        steady(self.add)
+        self.reader.flaky = True
         end, loaded, broken, people = time.monotonic() + seconds, [], 0, (self.hunter, self.receiver)
         print(f"Now pull the card away and put it back, again and again, for {seconds} seconds.", flush=True)
         turn = 0
@@ -253,15 +278,22 @@ class Test:
                 broken += 1
         print("Leave the card on the reader now.", flush=True)
         time.sleep(3)
+        self.reader.flaky = False
         for _ in range(2):
             for who in people:
-                t.refused(who.take, None)
+                steady(t.refused, who.take, None)
         taken = [token for who in people for token in who.tokens()]
         ok(f"{len(loaded)} tokens loaded, {broken} broken connections, none lost", set(loaded) <= set(taken))
-        ok("the card is empty, and no phone still waits for it", self.look() == cards.Look(1, False)
+        self.hunter.hand_in()
+        self.receiver.hand_in()
+        self.game.leader_hands_in(self.hunters, self.phone)
+        result = self.game.master.result()
+        ok(f"each counts once, also the {len(taken) - len(set(taken))} that two phones have (C18)",
+           result.delivered + result.captured == len(set(taken)), result)
+        ok("the card is empty, and no phone still waits for it", steady(self.look) == cards.Look(1, False)
            and not any(who.taker.half_taken() for who in people))
-        self.restore()
-        ok("the card is exactly as it was before", self.restored(before))
+        steady(self.restore)
+        ok("the card is exactly as it was before", steady(self.restored, before))
 
 
 def main(arguments):
@@ -280,8 +312,8 @@ def main(arguments):
         stock = cards.CardStock(path) if path.exists() else cards.CardStock.create(path)
         reader = Reader(simulate)
         t.tap = reader.tap
-        card = reader.tap()
-        need_free(card, stock)
+        steady(lambda: need_free(reader.tap(), stock))
+        card = steady(reader.tap)
         known = stock.count() and card.uid.hex() in stock.store.state["cards"]
         kind = ntag21x.kind(card)[0] if ntag21x.is_tag(card) else "NTAG424"
         print(f"{kind}, {'prepared by this test' if known else 'free'}: {cards.look(card)}", flush=True)
@@ -289,12 +321,12 @@ def main(arguments):
             return
         saved = own / f"before-{card.uid.hex()}.json"  # what the card must be like at the end
         if command == "restore":
-            stock.restore(reader.tap(), {}, confirmed=True)
-            ok("the card is exactly as it was before", snapshot(reader.tap()) == json.loads(saved.read_text()))
+            steady(lambda: stock.restore(reader.tap(), {}, confirmed=True))
+            ok("the card is exactly as it was before", steady(lambda: snapshot(reader.tap())) == json.loads(saved.read_text()))
             return
         if known:
             sys.exit("STOP: a test stopped halfway on this card. Run 'restore' first.")
-        before = snapshot(reader.tap())
+        before = steady(lambda: snapshot(reader.tap()))
         saved.write_text(json.dumps(before))
         test = Test(reader, stock, temporary)
         if command == "chain":
@@ -306,6 +338,8 @@ def main(arguments):
                 test.cuts(action, before)
         if reader.card:
             reader.card.close()
+    if unplanned:
+        print(f"{len(unplanned)} connections broke off by themselves; the action was repeated: {sorted(set(unplanned))}")
     print("ALL PASSED")
 
 

@@ -11,7 +11,8 @@ date.
 
 - Taking tokens in the next version, in Python: by hunters, receivers and leaders who hunt, and what a player's phone keeps and hands in.
   Tested on simulated cards.
-- `real_card.py` runs the card code of the next version on a real card and restores it. Everything passed on a real NTAG424.
+- `real_card.py` runs the card code of the next version on a real card and restores it. Everything passed on a real NTAG424 and a
+  real NTAG215, also while they were pulled away.
 - The demo Master restores an NTAG424 completely when onboarding it broke off early. It used to leave the public file changed and forget
   what was on it before.
 - Cards of the next version in Python: preparing, restoring, adding to a team, and making and loading tokens. Tested on simulated cards.
