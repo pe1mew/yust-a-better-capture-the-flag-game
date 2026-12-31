@@ -244,10 +244,12 @@ keeps them until the player leaves the game (T8).
 
 ## 6. To test before it is final
 
-- Scanning the largest code from phone to phone, in the dark and with a dim screen.
-- The announcement in the UUID, between Android and iPhone in both directions.
-- An app that connects to another phone. In the demo the phones only announce.
-- Several hunters handing in at once, and 500 tokens in one message.
+- Several hunters handing in at once.
+- Going on after a lost connection, and a greater distance.
+
+Already tried with the [trial apps](trial/README.md), on a Galaxy S9 and an iPhone XR: the announcement in the UUID, one phone connecting to
+the other, and a message as large as 500 tokens, in both directions; and scanning the largest code, in both directions,
+in the light and in the dark.
 
 When this is built, it also needs worked examples in `tests/examples.json`, made by `tests/make_examples.py`, for every code, pass and
 message.

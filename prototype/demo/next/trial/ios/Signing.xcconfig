@@ -1,0 +1,2 @@
+// Uses the team of the demo app, from its Local.xcconfig, which git ignores.
+#include? "../../../ios/Local.xcconfig"
