@@ -8,8 +8,11 @@ public final class Ports {
     private Ports() {
     }
 
-    /** COPY: its token was made for another card. OTHER_GAME: locked with the keys of another game. */
-    public enum What { TOKEN, EMPTY, NOT_GAME, MOVED, COPY, OTHER_GAME }
+    /**
+     * COPY: its token was made for another card. OTHER_GAME: locked with the keys of another game. REUSED: it was
+     * prepared for this game, and used for something else since then.
+     */
+    public enum What { TOKEN, EMPTY, NOT_GAME, MOVED, COPY, OTHER_GAME, REUSED }
 
     /** DONE; MOVED: nothing happened; HALF: the same card must come back; INVALID: refused. */
     public enum Outcome { DONE, MOVED, HALF, INVALID }
@@ -42,26 +45,48 @@ public final class Ports {
         public final int team;
         /** The web address of the game, or an empty text (G64). */
         public final String link;
+        /** Tells games apart. Without spaces or commas. */
+        public final String game;
+        /** The first leader of a team is 1, and each new one gets the next number. */
+        public final int leader;
 
-        public Code(CodeState state, Game.Role role, int team, String link) {
+        public Code(CodeState state, Game.Role role, int team, String link, String game, int leader) {
             this.state = state;
             this.role = role;
             this.team = team;
             this.link = link;
+            this.game = game;
+            this.leader = leader;
         }
     }
 
     public interface Answer {
+        /** The phone is going to show a window of its own, in which the player confirms the other phone (G78). */
+        void asks();
+
+        /** The player confirmed it. */
+        void chosen();
+
+        /** The player pressed Cancel there. */
+        void cancelled();
+
         void done();
 
         void none();
+
+        /** The other phone answered, but doesn't accept this one. */
+        void refused();
     }
 
     /** Another phone that is close by. */
     public interface Contact {
-        void handIn(int tokens, Answer answer);
+        /** To the leader of a team, or with 0 to the Game Master. */
+        void handIn(int toTeam, int tokens, Answer answer);
 
         void joinAsLeader(Answer answer);
+
+        /** Tells the Game Master whether the team is hunted or hunters. */
+        void tellKind(Game.Kind kind, Answer answer);
 
         void stop();
 

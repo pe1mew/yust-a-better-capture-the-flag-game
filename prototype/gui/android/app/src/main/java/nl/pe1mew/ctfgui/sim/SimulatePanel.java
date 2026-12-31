@@ -162,11 +162,13 @@ public final class SimulatePanel {
         rows(activity, content, 2, card("with token", What.TOKEN, Outcome.DONE), card("empty", What.EMPTY, Outcome.DONE),
                 card("moved too early", What.MOVED, Outcome.DONE), card("half taken", What.TOKEN, Outcome.HALF),
                 card("false token", What.TOKEN, Outcome.INVALID), card("not a game card", What.NOT_GAME, Outcome.DONE),
-                card("copied token", What.COPY, Outcome.DONE), card("of another game", What.OTHER_GAME, Outcome.DONE));
+                card("copied token", What.COPY, Outcome.DONE), card("of another game", What.OTHER_GAME, Outcome.DONE),
+                card("used for other", What.REUSED, Outcome.DONE));
 
         head("OTHER PHONES");
         rows(activity, content, 2,
-                set("they answer: " + (world.answers ? "yes" : "no"), () -> world.answers = !world.answers),
+                set("they answer: " + world.reply.name().toLowerCase(java.util.Locale.ROOT), () ->
+                        world.reply = World.Reply.values()[(world.reply.ordinal() + 1) % 3]),
                 act("hunter hands in 3", () -> game.hunterHandsIn(3)),
                 set("game nearby: " + (game.gameNearby ? "yes" : "no"), () -> {
                     game.gameNearby = !game.gameNearby;
@@ -188,14 +190,14 @@ public final class SimulatePanel {
                         game.teamJoins(i);
                     }
                 }
-            }), act("next team hands in", () -> {
+            }), act("next leader tells kind", () -> {
                 for (int i = 1; i <= game.teamCount; i++) {
-                    if (game.teams[i].joined && !game.teams[i].handedIn && !(game.leading && game.team == i)) {
-                        game.teamHandsIn(i, 6 + (i * 7) % 13);
+                    if (game.teams[i].joined && game.teams[i].kind == Kind.UNDECIDED && !(game.leading && game.team == i)) {
+                        game.teamTells(i, usual(i));
                         return;
                     }
                 }
-            }));
+            }), act("next team hands in", () -> handIn(2, 2)), act("one phone of 2 breaks", () -> handIn(2, 1)));
         }
 
         head("THIS PHONE");
@@ -206,7 +208,12 @@ public final class SimulatePanel {
         head("TIME");
         rows(activity, content, 2, time("5 s before start", () -> game.startAt - 5000), time("halfway", () -> (game.startAt + game.endAt) / 2),
                 time("5 s before 10 min", () -> game.endAt - 605_000), time("5 s before 1 min", () -> game.endAt - 65_000),
-                time("5 s before the end", () -> game.endAt - 5000), act("real time", () -> world.setTime(0)));
+                time("5 s before the end", () -> game.endAt - 5000), act("a day after the end", () -> {
+                    long end = game.role == Role.NONE && game.last() != null ? game.last().end : game.endAt;
+                    world.setTime(Math.max(end, world.now()) + 24 * 3_600_000L);
+                    game.tick();
+                    game.changed();
+                }), act("real time", () -> world.setTime(0)));
 
         head("BE SOMEONE ELSE, HALFWAY THROUGH A GAME");
         rows(activity, content, 2, be("hunter, Red", Role.HUNTER, 1, Kind.HUNTERS), be("receiver, Blue", Role.RECEIVER, 2, Kind.HUNTED),
@@ -214,6 +221,20 @@ public final class SimulatePanel {
                 be("Game Master", Role.MASTER, 0, Kind.UNDECIDED), be("master + leader Green", Role.MASTER, 3, Kind.HUNTERS),
                 act("hunter, Yellow", () -> become(Role.HUNTER, 5, Kind.HUNTERS)), act("nobody", game::leave));
         rows(activity, content, 1, small(activity, "last score sent: " + world.lastScore, () -> { }), act("close", () -> { }));
+    }
+
+    private static Kind usual(int team) {
+        return team % 2 == 1 ? Kind.HUNTERS : Kind.HUNTED;
+    }
+
+    private void handIn(int phones, int finished) {
+        for (int i = 1; i <= game.teamCount; i++) {
+            Game.Team team = game.teams[i];
+            if (team.plays() && !team.handedIn() && !(game.leading && game.team == i && game.kind != Kind.HUNTED) && (finished == phones || !team.halfway())) {
+                game.teamHandsIn(i, team.kind == Kind.UNDECIDED ? usual(i) : team.kind, 6 + (i * 7) % 13, phones, finished);
+                return;
+            }
+        }
     }
 
     private TextView time(String label, java.util.function.LongSupplier when) {
@@ -240,6 +261,9 @@ public final class SimulatePanel {
             for (int i = 1; i <= game.teamCount; i++) {
                 if (i != team) {
                     game.teamJoins(i);
+                    if (i < game.teamCount) {  // the last one hasn't told yet
+                        game.teamTells(i, usual(i));
+                    }
                 }
             }
             if (team > 0) {
@@ -247,16 +271,15 @@ public final class SimulatePanel {
                 game.chooseKind(kind);
             }
         } else {
-            boolean answers = world.answers;
             // Join as with a code, so that everything that comes with it is there too.
-            game.scanned(new Ports.Code(CodeState.OK, role == Role.LEADER ? Role.HUNTER : role, team, "https://example.org/ctf"));
+            game.scanned(new Ports.Code(CodeState.OK, role == Role.LEADER ? Role.HUNTER : role, team, "https://example.org/ctf",
+                    newGame(), 1));
             game.role = role;
             game.team = team;
             game.animal = team - 1;
             game.kind = kind;
             game.startAt = world.now() - 30 * 60_000;
             game.endAt = world.now() + 42 * 60_000;
-            world.answers = answers;
         }
         if (role == Role.MASTER) {
             long length = game.endAt - game.startAt;
@@ -277,6 +300,13 @@ public final class SimulatePanel {
     public static View codes(MainActivity activity, Game game, Runnable close) {
         LinearLayout list = new LinearLayout(activity);
         list.setOrientation(LinearLayout.VERTICAL);
+        Role role = game.role != Role.NONE ? game.role : game.last() != null ? game.last().role : Role.NONE;
+        if (role != Role.NONE) {  // this team, in the game that this phone is in, or was in last
+            int team = game.role != Role.NONE ? game.team : game.last().team, leader = game.role != Role.NONE ? game.leader : game.last().leader;
+            rows(activity, list, 2, code(activity, close, game, "my team: new leader", role, team, leader + 1),
+                    code(activity, close, game, "my team: same leader", role, team, leader),
+                    code(activity, close, game, "my team: old leader", role, team, leader - 1));
+        }
         return rows(activity, list, 2, code(activity, game, close, "hunter, Red", CodeState.OK, Role.HUNTER, 1),
                 code(activity, game, close, "hunter, Green", CodeState.OK, Role.HUNTER, 3),
                 code(activity, game, close, "receiver, Blue", CodeState.OK, Role.RECEIVER, 2),
@@ -288,7 +318,18 @@ public final class SimulatePanel {
     private static TextView code(MainActivity activity, Game game, Runnable close, String label, CodeState state, Role role, int team) {
         return small(activity, label, () -> {
             close.run();
-            game.scanned(new Ports.Code(state, role, team, "https://example.org/ctf"));
+            game.scanned(new Ports.Code(state, role, team, "https://example.org/ctf", newGame(), 1));
         });
+    }
+
+    private static TextView code(MainActivity activity, Runnable close, Game game, String label, Role role, int team, int leader) {
+        return small(activity, label, () -> {
+            close.run();
+            game.scanned(new Ports.Code(CodeState.OK, role, team, "https://example.org/ctf", game.lastGame(), leader));
+        });
+    }
+
+    private static String newGame() {
+        return "game" + System.currentTimeMillis();
     }
 }

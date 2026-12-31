@@ -4,6 +4,9 @@ A capture-the-flag game for scouts, played outdoors and at night. Carriers bring
 tokens off those cards with a phone. The Game Master counts at the end. A token can't be forged, and a copy doesn't count twice. Everything
 works without internet, and the app never asks for a name.
 
+The app is called **nfCTF**, short for NFC-Capture The Flag. It is a framework for capture-the-flag games, and games derived from them, in
+which smuggling tokens past the hunters is a fundamental part.
+
 ## Status (31 December 2026)
 
 **This is a prototype. It can't be played yet**, and there is no app to install from a store. It has two halves that are not connected:

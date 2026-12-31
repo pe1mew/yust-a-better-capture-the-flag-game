@@ -8,7 +8,7 @@
 
 ## The behavioural app
 
-It is called **CTF behaviour** and installs next to the demo app. It has no permission for NFC, Bluetooth or the camera.
+It is called **nfCTF** on the phone, the name of the app to come, and installs next to the demo app. It has no permission for NFC, Bluetooth or the camera.
 Everything from outside is pretended with the dashed **SIM** button, which is not part of the design. It can be dragged out
 of the way.
 

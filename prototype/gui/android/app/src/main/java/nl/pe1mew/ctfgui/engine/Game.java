@@ -24,10 +24,57 @@ public final class Game {
     /** What the Game Master knows of a team. */
     public static final class Team {
         public int animal;
-        public boolean joined, handedIn;
+        public boolean joined;
+        /** UNDECIDED: the Game Master doesn't know it yet. */
         public Kind kind = Kind.UNDECIDED;
         public int tokens;
+        /** Phones of this team that handed in something, and how many of them have finished (G75). */
+        public int phones, finished;
+        /** The Game Master doesn't wait for the other phones. */
+        public boolean closed;
+        /** Number of the leader; one more after each replacement. */
+        public int leader = 1;
+
+        /** Also a team whose leader was replaced: its receivers and tokens still count. */
+        public boolean plays() {
+            return joined || leader > 1;
+        }
+
+        public boolean handedIn() {
+            return closed || (phones > 0 && finished >= phones);
+        }
+
+        /** A phone started handing in and hasn't finished. */
+        public boolean halfway() {
+            return phones > finished && !closed;
+        }
     }
+
+    /** What stays on the phone after leaving a game, so that it can be handed in again (G74). */
+    public static final class Kept {
+        public Role role = Role.NONE;
+        Kind kind = Kind.UNDECIDED;
+        public int team, animal;
+        String game = "";
+        public int leader;
+        int open, handedIn;
+        /** For a leader, who goes on counting after joining again. */
+        int handedOut, limit, myCards;
+        boolean started;
+        long start;
+        public long end;
+
+        public int tokens() {
+            return open + handedIn;
+        }
+
+        long until() {
+            return end + DAY;
+        }
+    }
+
+    /** What the player has to answer after scanning a code during a game (G71). */
+    public enum Question { NONE, OLD_LEADER, OTHER_GAME }
 
     public static final class Event {
         public final long at;
@@ -53,10 +100,13 @@ public final class Game {
         void changed();
 
         void message(Message message);
+
+        /** The scanned code needs an answer: see {@link #question}. */
+        void ask(Question question);
     }
 
     public static final int MAX_TEAMS = 7, ANIMALS = 12;
-    private static final long MINUTE = 60_000, LEAVE_AFTER = 5 * MINUTE;
+    private static final long MINUTE = 60_000, LEAVE_AFTER = 5 * MINUTE, DAY = 24 * 60 * MINUTE;
 
     // State that is saved.
     public Role role = Role.NONE;
@@ -75,10 +125,31 @@ public final class Game {
     public String link = "";
     /** The address that came with the join code. Forgotten when the game is left. */
     private String joinedLink = "";
+    /** The game and the leader of the code that was scanned. */
+    private String gameId = "";
+    public int leader;
+    /** The Game Master knows which kind of team this is. */
+    public boolean told;
+    /** Another phone leads this team now: no codes any more. */
+    public boolean replaced;
+    /** Cards that were prepared and not restored yet. They belong to the key, so they are kept for the next game (G77). */
+    public int cardsOut;
+    /** The last game, also as another role or in another team of that game. */
+    private final List<Kept> kept = new ArrayList<>();
+    /** The Game Master's own team: whether this phone was counted, and with how many tokens. */
+    private boolean ownPhone;
+    private int ownTokens;
 
     // State of this moment.
     private Screen screen = Screen.JOIN;
-    public boolean busy, receiving, addingCards;
+    public boolean busy, addingCards;
+    /** While busy: the phone's own window is about to come, or open (G79). */
+    public boolean asking;
+    private int exchange;
+    /** How often in a row the leader didn't answer (G72). */
+    private int noAnswers;
+    public Question question = Question.NONE;
+    private Ports.Code asked;
     public boolean masterReceiving;
     public CardMode cardMode = CardMode.PREPARE;
     public boolean nfc = true, bluetooth = true;
@@ -91,8 +162,10 @@ public final class Game {
     private boolean dimmed;
     /** The card that was only half taken, or null. */
     private String half;
-    /** The card with a real token that the Game Master wants to clear, or null (G60). */
+    /** The card with a real token, or used for something else, that the Game Master wants to clear, or null (G60, G76). */
     private String clearing;
+    /** It was used for something else. */
+    public boolean overwriting;
     public int clearingTeam;
     public boolean clearingSure;
     public Message message;
@@ -145,13 +218,16 @@ public final class Game {
 
     /** May tokens be loaded now? A leader can start by hand, earlier or later than planned. */
     public boolean handingOut() {
-        return started && phase() != Phase.OVER;
+        return started && !replaced && phase() != Phase.OVER;
     }
 
     /** Call about every second. */
     public void tick() {
         long now = now(), before = lastTick;
         lastTick = now;
+        if (role == Role.NONE && kept.removeIf(last -> now >= last.until())) {
+            changed();
+        }
         if (role == Role.NONE || (role == Role.MASTER && !configured) || now <= before) {
             return;
         }
@@ -172,9 +248,15 @@ public final class Game {
                 say(Message.Kind.SUCCESS, Message.Key.STARTED, 0, 0);
             }
         }
-        if (role != Role.MASTER && now >= endAt + LEAVE_AFTER && toDo() == 0) {
+        if (role != Role.MASTER && now >= endAt + LEAVE_AFTER && finished()) {
             leave();
         }
+    }
+
+    /** Nothing is left to do, so the phone may leave by itself. "No tokens" has to be handed in too (H6 in the contract). */
+    private boolean finished() {
+        boolean toMaster = role == Role.RECEIVER || (role == Role.LEADER && kind == Kind.HUNTERS && !replaced);
+        return !busy && toDo() == 0 && (!toMaster || handedInAll);
     }
 
     /** True for a team leader, also if that is the Game Master. */
@@ -191,6 +273,9 @@ public final class Game {
     /** The tabs that are allowed now (section 7 of the design). */
     public List<Screen> tabs() {
         Phase phase = phase();
+        if (replaced) {
+            return Arrays.asList(Screen.TEAM, Screen.CHECK);
+        }
         switch (role) {
             case MASTER:
             case LEADER: {
@@ -294,6 +379,9 @@ public final class Game {
             return;
         }
         Ports.What what = card.look();
+        if (what == Ports.What.REUSED && screen != Screen.CARDS) {
+            what = Ports.What.NOT_GAME;  // only the Game Master has to know
+        }
         if (what == Ports.What.MOVED) {
             warn(Message.Key.MOVED);
             return;
@@ -351,6 +439,7 @@ public final class Game {
         } else if (done(card, card.take())) {
             if (ownTeam) {
                 received++;
+                handedInAll = false;
                 score();
                 say(Message.Kind.SUCCESS, Message.Key.DELIVERED, 0, 0);
             } else {
@@ -380,18 +469,17 @@ public final class Game {
     private void prepare(Ports.Card card, Ports.What what) {
         if (what == Ports.What.OTHER_GAME) {
             warn(Message.Key.OTHER_GAME);
+        } else if (what == Ports.What.REUSED && !sure(card)) {
+            askToClear(card, true);
         } else if (cardMode == CardMode.RESTORE) {
             boolean playing = phase() == Phase.RUNNING;
             if (what == Ports.What.NOT_GAME) {
                 warn(Message.Key.NOT_GAME_CARD);
-            } else if (playing && what == Ports.What.TOKEN && !(clearingSure && card.id().equals(clearing))) {
-                clearing = card.id();
-                clearingTeam = card.team();
-                clearingSure = false;
-                message = null;
-                changed();
+            } else if (playing && what == Ports.What.TOKEN && !sure(card)) {
+                askToClear(card, false);
             } else if (done(card, card.restore())) {
                 restored++;
+                cardsOut = Math.max(0, cardsOut - 1);
                 clearing = null;
                 if (playing) {
                     cardMode = CardMode.PREPARE;  // one card at a time, so that no other card is cleared by mistake
@@ -403,7 +491,36 @@ public final class Game {
             warn(Message.Key.COPY_RESTORE_FIRST);
         } else if (done(card, card.prepare(link))) {
             prepared++;
+            cardsOut += what == Ports.What.NOT_GAME ? 1 : 0;  // the others were prepared before
+            clearing = null;
             say(Message.Kind.SUCCESS, Message.Key.CARD_PREPARED, 0, prepared);
+        }
+    }
+
+    /** The Game Master said yes, for this card. */
+    private boolean sure(Ports.Card card) {
+        return clearingSure && card.id().equals(clearing);
+    }
+
+    private void askToClear(Ports.Card card, boolean reused) {
+        clearing = card.id();
+        overwriting = reused;
+        clearingTeam = reused ? 0 : card.team();
+        clearingSure = false;
+        message = null;
+        changed();
+    }
+
+    /** Not during the game: then the cards are with the carriers (G77). */
+    public boolean canLoseCards() {
+        return cardsOut > 0 && cardMode == CardMode.RESTORE && phase() != Phase.RUNNING;
+    }
+
+    public void cardsLost() {
+        if (canLoseCards()) {
+            int count = cardsOut;
+            cardsOut = 0;
+            say(Message.Kind.SUCCESS, Message.Key.CARDS_LOST, 0, count);
         }
     }
 
@@ -477,23 +594,107 @@ public final class Game {
     // --- joining and the team ---
 
     public void scanned(Ports.Code code) {
+        question = Question.NONE;
+        asked = null;
+        if (busy || role == Role.MASTER) {
+            return;
+        }
         if (code.state != Ports.CodeState.OK) {
             say(code.state == Ports.CodeState.OLD ? Message.Kind.WARNING : Message.Kind.ERROR,
                     code.state == Ports.CodeState.OLD ? Message.Key.CODE_OLD : Message.Key.CODE_WRONG, 0, 0);
-            return;
+        } else if (role == Role.NONE) {
+            enter(code);
+        } else if (code.role != role || code.team != team || !(code.game.equals(gameId) || gameId.isEmpty())) {
+            ask(Question.OTHER_GAME, code);
+        } else if (role == Role.LEADER && code.leader <= leader) {
+            if (replaced || code.leader < leader) {
+                say(Message.Kind.ERROR, replaced ? Message.Key.REPLACED : Message.Key.CODE_USED, 0, 0);
+            } else {
+                say(Message.Kind.SUCCESS, Message.Key.JOINED_LEADER, team, 0);
+            }
+        } else if (code.leader == leader) {
+            warn(Message.Key.SAME_LEADER);
+        } else if (code.leader < leader) {
+            ask(Question.OLD_LEADER, code);
+        } else {
+            otherLeader(code);
         }
+    }
+
+    private void ask(Question what, Ports.Code code) {
+        question = what;
+        asked = code;
+        message = null;
+        changed();
+        if (listener != null) {
+            listener.ask(what);
+        }
+    }
+
+    /** Another game takes the place of this one: then its tokens go (G74). */
+    public boolean losesTokens() {
+        return asked != null && !asked.game.equals(gameId);
+    }
+
+    /** The answer to the question about the scanned code. */
+    public void answer(boolean yes) {
+        Question what = question;
+        Ports.Code code = asked;
+        question = Question.NONE;
+        asked = null;
+        if (yes && what == Question.OLD_LEADER) {
+            otherLeader(code);
+        } else if (yes && what == Question.OTHER_GAME) {
+            enter(code);
+        }
+    }
+
+    private void enter(Ports.Code code) {
         if (code.role != Role.LEADER) {
-            join(code.role, code.team, code.role == Role.HUNTER ? Kind.HUNTERS : Kind.HUNTED);
-            joinedLink = safe(code.link);
+            join(code, code.role == Role.HUNTER ? Kind.HUNTERS : Kind.HUNTED);
             say(Message.Kind.SUCCESS, code.role == Role.HUNTER ? Message.Key.JOINED_HUNTER
                     : Message.Key.JOINED_RECEIVER, code.team, 0);
             return;
         }
-        talk(answer -> contact.joinAsLeader(answer), () -> {
-            join(Role.LEADER, code.team, Kind.UNDECIDED);
-            joinedLink = safe(code.link);
-            say(Message.Kind.SUCCESS, Message.Key.JOINED_LEADER, code.team, 0);
+        talk(contact::joinAsLeader, Message.Key.CODE_USED, () -> {
+            join(code, Kind.UNDECIDED);
+            leaderJoined(code);
         });
+    }
+
+    private void leaderJoined(Ports.Code code) {
+        say(Message.Kind.SUCCESS, Message.Key.JOINED_LEADER, code.team, 0);
+        if (code.leader > 1) {
+            warn(Message.Key.LEADER_REPLACED);
+        }
+    }
+
+    /** Same game, team and role, but another leader: everything is kept (G71). */
+    private void otherLeader(Ports.Code code) {
+        if (role == Role.LEADER) {  // this phone leads its team again
+            talk(contact::joinAsLeader, Message.Key.CODE_USED, () -> {
+                follow(code);
+                replaced = told = handedInAll = false;
+                handedOut = 0;  // a new leader gets the full limit (D3)
+                leaderJoined(code);
+            });
+            return;
+        }
+        boolean higher = code.leader > leader;
+        follow(code);
+        held += handedIn;  // this leader has nothing yet; receivers hand in to the Game Master, so nothing changes for them
+        if (role == Role.HUNTER) {
+            handedIn = 0;
+        }
+        say(Message.Kind.SUCCESS, higher ? Message.Key.NEW_LEADER : role == Role.HUNTER ? Message.Key.JOINED_HUNTER
+                : Message.Key.JOINED_RECEIVER, team, 0);
+    }
+
+    private void follow(Ports.Code code) {
+        leader = code.leader;
+        gameId = code.game;
+        joinedLink = safe(code.link);
+        noAnswers = 0;
     }
 
     /** A scanned address is only used if the Game Master could have entered it. */
@@ -506,19 +707,100 @@ public final class Game {
         return role == Role.MASTER ? link : joinedLink;
     }
 
-    private void join(Role newRole, int newTeam, Kind newKind) {
-        int keep = newTeam == team ? held + handedIn : 0;  // after a new leader, hand in everything again (G47)
+    private void join(Ports.Code code, Kind newKind) {
+        keep();
+        kept.removeIf(old -> !old.game.equals(code.game));
         reset();
-        role = newRole;
-        team = newTeam;
+        role = code.role;
+        team = code.team;
         kind = newKind;
-        animal = newTeam - 1;
-        held = newRole == Role.HUNTER ? keep : 0;
-        if (startAt == 0 || endAt < now()) {
-            startAt = now() + 15 * MINUTE;
-            endAt = startAt + 60 * MINUTE;
+        animal = code.team - 1;
+        follow(code);
+        startAt = now() + 15 * MINUTE;
+        endAt = startAt + 60 * MINUTE;
+        for (Kept last : new ArrayList<>(kept)) {
+            startAt = last.start;
+            endAt = last.end;
+            if (last.role == role && last.team == team) {
+                takeBack(last);
+                kept.remove(last);
+            }
         }
         screen = tabs().get(0);
+    }
+
+    /** The tokens of this game are still on the phone (G74). */
+    private void takeBack(Kept last) {
+        animal = last.animal;
+        boolean same = last.leader == leader;  // another leader has nothing yet
+        if (role == Role.HUNTER) {
+            held = same ? last.open : last.tokens();
+            handedIn = same ? last.handedIn : 0;
+        } else {
+            received = last.tokens();
+            handedInAll = role == Role.RECEIVER && last.open == 0 && last.handedIn > 0;
+        }
+        if (role == Role.LEADER) {
+            kind = same || received > 0 ? last.kind : Kind.UNDECIDED;
+            started = same && last.started;
+            handedOut = same ? last.handedOut : 0;
+            limit = last.limit;
+            myCards = last.myCards;
+        }
+    }
+
+    /** Remembers what this phone has, before it leaves the game. */
+    private void keep() {
+        if (role == Role.NONE || role == Role.MASTER) {
+            return;
+        }
+        Kept last = new Kept();
+        last.role = role;
+        last.kind = kind;
+        last.team = team;
+        last.animal = animal;
+        last.game = gameId;
+        last.leader = leader;
+        last.start = startAt;
+        last.end = endAt;
+        last.handedOut = handedOut;
+        last.limit = limit;
+        last.myCards = myCards;
+        last.started = started;
+        if (role == Role.HUNTER) {
+            last.open = held;
+            last.handedIn = handedIn;
+        } else {
+            last.open = held + (handedInAll ? 0 : received);  // a leader who hunts too hands in for the whole team
+            last.handedIn = handedInAll ? received : 0;
+        }
+        kept.add(0, last);
+    }
+
+    /** The game that this phone is in, or was in last. */
+    public String lastGame() {
+        return role == Role.NONE && !kept.isEmpty() ? kept.get(0).game : gameId;
+    }
+
+    /** What was left last, also without tokens, or null. */
+    public Kept last() {
+        return kept.isEmpty() ? null : kept.get(0);
+    }
+
+    /** What can be handed in again from the Join screen: usually one, or more if this phone had several roles in that game. */
+    public List<Kept> toHandInAgain() {
+        List<Kept> result = new ArrayList<>();
+        for (Kept last : kept) {
+            if (role == Role.NONE && last.tokens() > 0) {
+                result.add(last);
+            }
+        }
+        return result;
+    }
+
+    /** A card whose token was only half taken: without it, that token is lost when leaving. */
+    public int cardsToTapAgain() {
+        return half == null ? 0 : 1;
     }
 
     public void chooseKind(Kind chosen) {
@@ -528,6 +810,7 @@ public final class Game {
         }
         alsoHunts = false;
         started = false;
+        told = false;
         addingCards = false;
         fixScreen();
         changed();
@@ -561,7 +844,7 @@ public final class Game {
                 return handedInAll ? 0 : received;
             case MASTER:
             case LEADER:
-                return !leads() ? 0 : held + (kind == Kind.HUNTERS && !handedInAll ? received : 0);
+                return !leads() || replaced ? 0 : held + (handedInAll ? 0 : received);
             default:
                 return 0;
         }
@@ -577,11 +860,13 @@ public final class Game {
             received += count;
             handedIn += count;
             held = 0;
+            ownTeamOpen();
+            handedInAll = false;
             score();
             say(Message.Kind.SUCCESS, Message.Key.HANDED_IN, 0, count);
             return;
         }
-        talk(answer -> contact.handIn(count, answer), () -> {
+        talk(answer -> contact.handIn(team, count, answer), Message.Key.REFUSED, () -> {
             held -= count;
             handedIn += count;
             say(Message.Kind.SUCCESS, Message.Key.HANDED_IN, 0, count);
@@ -592,61 +877,130 @@ public final class Game {
     public void handInReceived() {
         int count = received;
         if (leading) {  // the Game Master's own team: nothing has to be sent
-            handedInAll = true;
-            teams[team].tokens = count;
-            teams[team].handedIn = true;
+            countOwn();
             say(Message.Kind.SUCCESS, Message.Key.TEAM_HANDED_IN, team, count);
             return;
         }
-        talk(answer -> contact.handIn(count, answer), () -> {
-            handedInAll = true;
+        talk(answer -> contact.handIn(0, count, answer), role == Role.LEADER ? Message.Key.REPLACED : Message.Key.REFUSED_MASTER, () -> {
+            handedInAll = received == count;  // more can come in meanwhile
+            told = true;  // the tokens show which kind of team it is
             say(Message.Kind.SUCCESS, Message.Key.HANDED_IN, 0, count);
         });
+    }
+
+    /** From the Join screen, after the game: everything once more, to the same leader or Game Master (G74). */
+    public void handInAgain(Kept last) {
+        int count = last.tokens();
+        if (!toHandInAgain().contains(last)) {
+            return;
+        }
+        boolean toLeader = last.role == Role.HUNTER;
+        talk(answer -> contact.handIn(toLeader ? last.team : 0, count, answer), toLeader ? Message.Key.REFUSED
+                : last.role == Role.LEADER ? Message.Key.REPLACED : Message.Key.REFUSED_MASTER, () -> {
+            last.handedIn = count;
+            last.open = 0;
+            say(Message.Kind.SUCCESS, Message.Key.HANDED_IN, 0, count);
+        });
+    }
+
+    /** The Game Master's phone doesn't know yet whether this team is hunted or hunters. */
+    public boolean canTell() {
+        return role == Role.LEADER && kind != Kind.UNDECIDED && !told && !replaced;
+    }
+
+    public void tellMaster() {
+        if (canTell()) {
+            talk(answer -> contact.tellKind(kind, answer), Message.Key.REPLACED, () -> {
+                told = true;
+                say(Message.Kind.SUCCESS, Message.Key.KIND_TOLD, 0, 0);
+            });
+        }
     }
 
     private interface Talk {
         void start(Ports.Answer answer);
     }
 
-    private void talk(Talk talk, Runnable whenDone) {
+    private void talk(Talk talk, Message.Key refusal, Runnable whenDone) {
+        if (busy) {
+            return;
+        }
         if (!bluetooth) {
             warn(Message.Key.BLUETOOTH_OFF);
             return;
         }
         busy = true;
+        asking = false;
         message = null;
+        int mine = ++exchange;
         changed();
         talk.start(new Ports.Answer() {
+            /** False if it comes too late: after Stop, or after the answer. */
+            private boolean stop() {
+                if (!busy || mine != exchange) {
+                    return false;
+                }
+                busy = asking = false;
+                return true;
+            }
+
+            private void show(boolean on) {
+                if (busy && mine == exchange) {
+                    asking = on;
+                    changed();
+                }
+            }
+
+            @Override
+            public void asks() {
+                show(true);
+            }
+
+            @Override
+            public void chosen() {
+                show(false);
+            }
+
+            @Override
+            public void cancelled() {
+                if (stop()) {
+                    changed();
+                }
+            }
+
             @Override
             public void done() {
-                if (busy) {
-                    busy = false;
+                if (stop()) {
+                    noAnswers = 0;
                     whenDone.run();
                 }
             }
 
             @Override
             public void none() {
-                if (busy) {
-                    busy = false;
-                    warn(Message.Key.NO_ANSWER);
+                if (stop()) {
+                    // Only a hunter can solve this by scanning another code.
+                    noAnswers = refusal == Message.Key.REFUSED ? noAnswers + 1 : 0;
+                    warn(noAnswers > 1 ? Message.Key.NO_ANSWER_AGAIN : Message.Key.NO_ANSWER);
+                }
+            }
+
+            @Override
+            public void refused() {
+                if (stop()) {
+                    if (refusal == Message.Key.REPLACED && role == Role.LEADER) {
+                        replaced = true;
+                        fixScreen();
+                    }
+                    say(Message.Kind.ERROR, refusal, 0, 0);
                 }
             }
         });
     }
 
     public void stopTalking() {
-        busy = false;
+        busy = asking = false;
         contact.stop();
-        changed();
-    }
-
-    public void setReceiving(boolean on) {
-        if (on && !bluetooth) {
-            warn(Message.Key.BLUETOOTH_OFF);
-            return;
-        }
-        receiving = on;
         changed();
     }
 
@@ -659,14 +1013,39 @@ public final class Game {
         changed();
     }
 
+    /** A leader of hunters receives by itself, without a button. */
+    public boolean receiving() {
+        return leads() && kind == Kind.HUNTERS && bluetooth && !replaced;
+    }
+
     /** A hunter close by hands in to this leader. */
     public void hunterHandsIn(int tokens) {
-        if (leads() && kind == Kind.HUNTERS && receiving) {
+        if (receiving()) {
             received += tokens;
+            ownTeamOpen();
             handedInAll = false;
             score();
             say(Message.Kind.SUCCESS, Message.Key.RECEIVED, 0, tokens);
         }
+    }
+
+    /** The Game Master's own team got more tokens, so it has to be counted again. */
+    private void ownTeamOpen() {
+        if (leading && handedInAll) {
+            teams[team].finished--;
+        }
+    }
+
+    /** Adds what this phone received for the own team to what its other phones handed in. */
+    private void countOwn() {
+        Team t = teams[team];
+        t.kind = Kind.HUNTERS;
+        t.tokens += received - ownTokens;
+        t.phones += ownPhone ? 0 : 1;
+        t.finished++;
+        t.closed = false;
+        ownTokens = received;
+        ownPhone = handedInAll = true;
     }
 
     private void score() {
@@ -679,6 +1058,7 @@ public final class Game {
 
     public void createGame() {
         reset();
+        kept.clear();
         clearTeams();
         role = Role.MASTER;
         configured = false;
@@ -726,10 +1106,17 @@ public final class Game {
     public void teamJoins(int which) {
         if (role == Role.MASTER && which >= 1 && which <= teamCount) {
             teams[which].joined = true;
-            if (teams[which].kind == Kind.UNDECIDED) {
-                teams[which].kind = which % 2 == 1 ? Kind.HUNTERS : Kind.HUNTED;
-            }
             say(Message.Kind.SUCCESS, Message.Key.TEAM_JOINED, which, 0);
+        }
+    }
+
+    /** The leader's phone tells which kind of team it is. */
+    public void teamTells(int which, Kind told) {
+        if (role == Role.MASTER && which >= 1 && which <= teamCount && teams[which].joined) {
+            if (teams[which].tokens == 0) {  // or the tokens show what kind it is (H8 in the contract)
+                teams[which].kind = told;
+            }
+            say(Message.Kind.SUCCESS, Message.Key.TEAM_KIND, which, 0);
         }
     }
 
@@ -741,28 +1128,79 @@ public final class Game {
             animal = teams[which].animal;
             kind = Kind.UNDECIDED;
             teams[which].joined = true;
-            teams[which].kind = Kind.UNDECIDED;
+            clearOwn();
             screen = Screen.TEAM;
             say(Message.Kind.SUCCESS, Message.Key.JOINED_LEADER, which, 0);
         }
     }
 
     public void replaceLeader(int which) {
+        Team t = teams[which];
         if (leading && which == team) {
+            if (received > ownTokens) {
+                countOwn();
+            }
+            clearOwn();
             leading = false;
             team = 0;
             kind = Kind.UNDECIDED;
         }
-        teams[which].joined = false;
+        t.joined = false;
+        t.closed = false;
+        t.leader++;
+        if (t.kind != Kind.HUNTED) {
+            t.phones = t.finished = 0;  // a replaced leader no longer counts, but the tokens do; receivers stay
+        }
+        fixScreen();
         changed();
     }
 
-    public void teamHandsIn(int which, int tokens) {
-        if (role == Role.MASTER && masterReceiving && which >= 1 && which <= teamCount && teams[which].joined) {
-            teams[which].tokens = tokens;
-            teams[which].handedIn = true;
-            say(Message.Kind.SUCCESS, Message.Key.TEAM_HANDED_IN, which, tokens);
+    /** The Game Master starts or stops leading a team: nothing of one team may count for another. */
+    private void clearOwn() {
+        held = handedIn = received = handedOut = myCards = ownTokens = 0;
+        ownPhone = handedInAll = started = delayed = alsoHunts = false;
+    }
+
+    /** A phone of a team handed in: how far the team is now, all its phones together (G75). */
+    public void teamHandsIn(int which, Kind handedInAs, int tokens, int phones, int finished) {
+        if (role != Role.MASTER || !masterReceiving || which < 1 || which > teamCount || !teams[which].plays()) {
+            return;
         }
+        Team t = teams[which];
+        t.kind = handedInAs;
+        t.tokens = tokens;
+        t.phones = phones;
+        t.finished = finished;
+        t.closed = false;
+        if (t.handedIn()) {
+            say(Message.Kind.SUCCESS, Message.Key.TEAM_HANDED_IN, which, tokens);
+        } else {
+            changed();
+        }
+    }
+
+    /** For a phone that broke, before handing in or halfway. What was received still counts. Not for the own team. */
+    public boolean canClose(int which) {
+        return role == Role.MASTER && phase() == Phase.OVER && teams[which].plays() && !teams[which].handedIn()
+                && !(leading && which == team);
+    }
+
+    public void closeTeam(int which) {
+        if (canClose(which)) {
+            teams[which].closed = true;
+            say(Message.Kind.SUCCESS, Message.Key.TEAM_CLOSED, which, teams[which].tokens);
+        }
+    }
+
+    /** Teams of which nothing is known: no tokens, and no leader who told the kind. */
+    public List<Integer> unknownTeams() {
+        List<Integer> unknown = new ArrayList<>();
+        for (int i = 1; i <= teamCount; i++) {
+            if (teams[i].plays() && teams[i].kind == Kind.UNDECIDED) {
+                unknown.add(i);
+            }
+        }
+        return unknown;
     }
 
     /** True if every team that joined is of the same kind. */
@@ -772,7 +1210,7 @@ public final class Game {
             hunted |= teams[i].joined && teams[i].kind == Kind.HUNTED;
             hunters |= teams[i].joined && teams[i].kind == Kind.HUNTERS;
         }
-        return hunted != hunters && countJoined() > 1;
+        return hunted != hunters && countJoined() > 1 && unknownTeams().isEmpty();
     }
 
     public int countJoined() {
@@ -785,7 +1223,7 @@ public final class Game {
 
     public boolean complete() {
         for (int i = 1; i <= teamCount; i++) {
-            if (teams[i].joined && !teams[i].handedIn) {
+            if (teams[i].plays() && !teams[i].handedIn()) {
                 return false;
             }
         }
@@ -804,7 +1242,7 @@ public final class Game {
     public List<Rank> ranking(Kind which) {
         List<Integer> order = new ArrayList<>();
         for (int i = 1; i <= teamCount; i++) {
-            if (teams[i].joined && teams[i].kind == which) {
+            if (teams[i].plays() && teams[i].kind == which) {
                 order.add(i);
             }
         }
@@ -853,6 +1291,10 @@ public final class Game {
     }
 
     public void leave() {
+        if (busy) {
+            contact.stop();
+        }
+        keep();
         reset();
         startAt = endAt = 0;
         changed();
@@ -863,11 +1305,15 @@ public final class Game {
         team = animal = held = handedIn = received = handedOut = limit = myCards = prepared = restored = 0;
         kind = Kind.UNDECIDED;
         started = delayed = alsoHunts = handedInAll = configured = false;
-        busy = receiving = masterReceiving = addingCards = unseen = leading = false;
+        ownPhone = busy = asking = told = replaced = masterReceiving = addingCards = unseen = leading = false;
         cardMode = CardMode.PREPARE;
         sendScore = true;
         checked = null;
-        dimmed = clearingSure = false;
+        dimmed = clearingSure = overwriting = false;
+        leader = noAnswers = ownTokens = 0;
+        gameId = "";
+        question = Question.NONE;
+        asked = null;
         half = clearing = null;
         joinedLink = "";
         message = null;
@@ -884,9 +1330,17 @@ public final class Game {
         }
         for (int i = 1; i <= MAX_TEAMS; i++) {
             Team t = teams[i];
-            text.append(t.animal + "," + t.joined + "," + t.handedIn + "," + t.kind + "," + t.tokens).append(' ');
+            text.append(t.animal + "," + t.joined + "," + t.closed + "," + t.kind + "," + t.tokens + "," + t.phones + "," + t.finished
+                    + "," + t.leader).append(' ');
         }
-        store.save(text.append(link.isEmpty() ? "-" : link).append(' ').append(joinedLink.isEmpty() ? "-" : joinedLink).toString());
+        text.append(link.isEmpty() ? "-" : link).append(' ').append(joinedLink.isEmpty() ? "-" : joinedLink).append(' ');
+        text.append(leader + "," + told + "," + replaced + "," + cardsOut + "," + ownPhone + "," + ownTokens + "," + gameId);
+        for (Kept k : kept) {
+            text.append(' ').append(k.role + "," + k.kind + "," + k.team + "," + k.animal + "," + k.leader + "," + k.open + ","
+                    + k.handedIn + "," + k.handedOut + "," + k.limit + "," + k.myCards + "," + k.started + "," + k.start + "," + k.end
+                    + "," + k.game);
+        }
+        store.save(text.toString());
     }
 
     private void load() {
@@ -924,15 +1378,54 @@ public final class Game {
                 String[] t = v[n++].split(",");
                 teams[i].animal = Integer.parseInt(t[0]);
                 teams[i].joined = Boolean.parseBoolean(t[1]);
-                teams[i].handedIn = Boolean.parseBoolean(t[2]);
+                boolean third = Boolean.parseBoolean(t[2]);
                 teams[i].kind = Kind.valueOf(t[3]);
                 teams[i].tokens = Integer.parseInt(t[4]);
+                if (t.length > 5) {
+                    teams[i].closed = third;
+                    teams[i].phones = Integer.parseInt(t[5]);
+                    teams[i].finished = Integer.parseInt(t[6]);
+                    teams[i].leader = Integer.parseInt(t[7]);
+                } else {  // the previous version saved there whether the team had handed in
+                    teams[i].phones = teams[i].finished = third ? 1 : 0;
+                }
             }
             link = v.length > n && !v[n].equals("-") ? v[n] : "";
             n++;
             joinedLink = v.length > n && !v[n].equals("-") ? v[n] : "";
+            n++;
+            if (v.length > n) {
+                String[] more = v[n++].split(",", -1);
+                leader = Integer.parseInt(more[0]);
+                told = Boolean.parseBoolean(more[1]);
+                replaced = Boolean.parseBoolean(more[2]);
+                cardsOut = Integer.parseInt(more[3]);
+                ownPhone = Boolean.parseBoolean(more[4]);
+                ownTokens = Integer.parseInt(more[5]);
+                gameId = more[6];
+            }
+            while (v.length > n) {
+                String[] k = v[n++].split(",", -1);
+                Kept last = new Kept();
+                last.role = Role.valueOf(k[0]);
+                last.kind = Kind.valueOf(k[1]);
+                last.team = Integer.parseInt(k[2]);
+                last.animal = Integer.parseInt(k[3]);
+                last.leader = Integer.parseInt(k[4]);
+                last.open = Integer.parseInt(k[5]);
+                last.handedIn = Integer.parseInt(k[6]);
+                last.handedOut = Integer.parseInt(k[7]);
+                last.limit = Integer.parseInt(k[8]);
+                last.myCards = Integer.parseInt(k[9]);
+                last.started = Boolean.parseBoolean(k[10]);
+                last.start = Long.parseLong(k[11]);
+                last.end = Long.parseLong(k[12]);
+                last.game = k[13];
+                kept.add(last);
+            }
         } catch (RuntimeException e) {
             reset();  // saved by another version
+            kept.clear();
             clearTeams();
         }
         screen = tabs().get(0);

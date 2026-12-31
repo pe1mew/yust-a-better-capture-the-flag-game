@@ -204,7 +204,7 @@ Nothing here is decided, unless it says so.
 | Bundle ID | A new one, without `demo` or `trial`, the same as on Android if it is free | Those names are for test apps, which then stay installed next to it | **Not after the first upload of a build** |
 | Person or organisation | An organisation, if one wants to own the game | The store shows the seller: a person's **legal name**, or the organisation's name. An organisation needs a D-U-N-S number | Difficult; check this first |
 | Kids category | No, at first | It asks for a parental gate before links, and the online help is a link. Its age bands end at 11, and scouts can be older | **Not after approval with *Made for Kids*** |
-| App name | At most 30 characters, the same in both stores | The current names are for tests. The repository records no name | Yes, with a new version |
+| App name | At most 30 characters, the same in both stores | **nfCTF**, decided on 31 December 2026. The demo and trial apps keep their test names | Yes, with a new version |
 | SKU | Something neutral | Only we see it | **No** |
 | Category | Games, *Adventure* | That is what it is. A parent's time limit for games then also counts for this app | Yes; check this first |
 | Price | Free, without ads or purchases | Fits a scouts' game | Yes |

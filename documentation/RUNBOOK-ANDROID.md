@@ -25,7 +25,7 @@ All have Android 8.0 (API 26) as minimum and target Android 16 (API 36). They in
 | App | Name on the phone | Folder | Application ID | What it is |
 |---|---|---|---|---|
 | Demo | CTF demo | `prototype/demo/android` | `nl.pe1mew.ctfdemo` | Works with real cards and the Master on a computer, for two teams |
-| GUI | CTF behaviour | `prototype/gui/android` | `nl.pe1mew.ctfgui` | Shows the design; everything from outside is pretended |
+| GUI | nfCTF | `prototype/gui/android` | `nl.pe1mew.ctfgui` | Shows the design; everything from outside is pretended |
 | Trial | CTF trial | `prototype/demo/next/trial/android` | `nl.pe1mew.ctftrial` | Tries the join code and Bluetooth of the next version; no cards |
 | Hunter | CTF hunter | `prototype/demo/next/android` | `nl.pe1mew.ctfnext` | Hunter's part of the next version: joins and takes tokens, but can't hand in yet |
 
@@ -191,7 +191,7 @@ Nothing here is decided, unless it says so.
 | Free or paid | Free, without ads or purchases | Fits a scouts' game, and avoids the ad rules for children | **Free can't become paid** |
 | Account and developer name | An organisation, if one wants to own the game; otherwise a person | A personal account shows the person's legal name and country, and needs the closed test below. An organisation needs a D-U-N-S number | Developer name can change. Moving an app to another account: check this first |
 | App signing key | A key of our own, if APKs are also shared outside Play; otherwise the one Google makes | With one key, copies from both places can update each other. Losing our own key can't be repaired | Before the first open test or production release. **After that hardly** |
-| App name | Short, at most 30 characters, the same in both stores | The current names are for tests. The repository records no name | Yes |
+| App name | Short, at most 30 characters, the same in both stores | **nfCTF**, decided on 31 December 2026. The demo and trial apps keep their test names | Yes |
 | App or game, and category | Game, *Adventure* | That is what it is. A free game is also listed for PC by default, where it is useless: look for the way to switch that off | Yes; check this first |
 | Age groups | Name the real ages of the players. Choose 13 and over only if younger scouts really don't use the app | Google checks the answer. Any group under 13 brings the Families policy, see below | Yes, with a new review |
 | Countries | The Netherlands and Belgium first | The texts are Dutch and English, and support stays small | Yes; easier to add than to take away |

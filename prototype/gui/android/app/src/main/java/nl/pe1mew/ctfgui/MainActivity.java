@@ -98,7 +98,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         super.onCreate(state);
         settings = settings(this);
         look = new Look(this, dark(getApplicationContext().getResources().getConfiguration()));
-        world = new World(getSharedPreferences("game", MODE_PRIVATE));
+        world = new World(getSharedPreferences("game", MODE_PRIVATE), this);
         game = new Game(world, world, world);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
@@ -164,6 +164,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         if (dialog != null) {
             dialog.dismiss();
         }
+        world.stop();
         super.onDestroy();
         unregisterReceiver(screenOff);
         handler.removeCallbacksAndMessages(null);
@@ -301,6 +302,36 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         if (message.kind == Message.Kind.SUCCESS) {
             handler.postDelayed(fade, SUCCESS_MS);
         }
+    }
+
+    /** About a code that was scanned during a game (G71). */
+    @Override
+    public void ask(Game.Question question) {
+        String text = question == Game.Question.OLD_LEADER ? getString(R.string.ask_old_leader)
+                : getString(R.string.ask_other_game) + leaveWarning(!game.losesTokens());
+        LinearLayout panel = panel();
+        panel.addView(look.text(text, 20, look.panelText()));
+        panel.addView(button(getString(question == Game.Question.OLD_LEADER ? R.string.use_code : R.string.leave), () -> {
+            closeOverlay();
+            game.answer(true);
+        }), gap(MATCH, WRAP, 16));
+        panel.addView(button(getString(R.string.no), () -> {
+            closeOverlay();
+            game.answer(false);
+        }), gap(MATCH, WRAP, 8));
+        openOverlay(panel);
+    }
+
+    /** What is left to do before leaving. Tokens stay on the phone, but not when it joins another game (G74). */
+    private String leaveWarning(boolean kept) {
+        StringBuilder text = new StringBuilder();
+        if (game.toDo() > 0) {
+            text.append("\n\n").append(getString(kept ? R.string.leave_tokens : R.string.leave_tokens_lost, game.toDo()));
+        }
+        if (game.cardsToTapAgain() > 0) {
+            text.append("\n\n").append(getString(R.string.leave_cards, game.cardsToTapAgain()));
+        }
+        return text.toString();
     }
 
     private int halfTimes;
@@ -615,6 +646,11 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             footer.addView(second, gap(MATCH, WRAP, 8));
         }
 
+        /** Between the large button and the quieter one. */
+        void note(String value) {
+            footer.addView(look.text(value, 17, color), gap(MATCH, WRAP, 16));
+        }
+
         void huntingMode() {
             if (game.canDim()) {
                 secondButton(TextUtils.concat(look.drawing(R.drawable.ic_moon), " ", getString(R.string.hunting_mode)), MainActivity.this::startHuntingMode);
@@ -661,6 +697,15 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             body.addView(row, gap(MATCH, WRAP, 8));
         }
 
+        /** On a panel, quieter than the others. */
+        void quietButton(CharSequence label, Runnable action) {
+            TextView quiet = MainActivity.this.button(label, action);
+            quiet.setTextSize(16);
+            quiet.setTextColor(look.quiet());
+            quiet.setBackground(null);
+            body.addView(quiet, gap(MATCH, WRAP, 0));
+        }
+
         private View step(String sign, Runnable action) {
             TextView step = MainActivity.this.button(sign, action);
             step.setTextSize(24);
@@ -673,7 +718,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         Page page = new Page(screen);
         if (game.busy && screen == game.screen()) {
             page.symbol(screen, 72);
-            page.bold(getString(R.string.talking), 26, 16);
+            page.bold(getString(game.asking ? R.string.asking : R.string.talking), 26, 16);
             page.mainButton(getString(R.string.stop), game::stopTalking);
             return page.view;
         }
@@ -704,6 +749,11 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         }
         page.text(getString(R.string.join_hint), 20, 16);
         page.mainButton(getString(R.string.join_game), this::openCamera);
+        List<Game.Kept> again = game.toHandInAgain();
+        for (Game.Kept last : again) {
+            page.note(getString(R.string.last_game, last.tokens()) + (again.size() > 1 ? " (" + teamColor(last.team) + ")" : ""));
+            page.secondButton(getString(R.string.hand_in_again), () -> game.handInAgain(last));
+        }
     }
 
     private void check(Page page) {
@@ -775,11 +825,8 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             page.text(getString(R.string.hold_card), 19, 8);
             page.huntingMode();
         } else if (!receiver) {
-            if (game.receiving) {
-                page.text(getString(R.string.receiving_hint), 20, 16);
-            }
-            page.mainButton(getString(game.receiving ? R.string.receive_off : R.string.receive_on),
-                    () -> game.setReceiving(!game.receiving));
+            page.text(getString(game.receiving() ? R.string.receiving_hint
+                    : R.string.msg_bluetooth_off), 20, 16);
         }
         if (over() && !game.handedInAll) {
             page.mainButton(getString(R.string.hand_in_master), game::handInReceived);
@@ -823,6 +870,10 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             return;
         }
         boolean hunted = game.kind == Kind.HUNTED;
+        if (game.replaced) {  // no more codes (G47)
+            page.bold("✕ " + getString(R.string.msg_replaced), 24, 16);
+            return;
+        }
         page.text(getString(hunted ? R.string.we_hunted : R.string.we_hunters), 20, 4);
         if (hunted) {
             page.button(getString(R.string.add_receiver), () -> showCode(Role.RECEIVER, game.team));
@@ -839,13 +890,21 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             page.button(getString(R.string.add_hunters), () -> showCode(Role.HUNTER, game.team));
             page.button((game.alsoHunts ? "☑ " : "☐ ") + getString(R.string.i_hunt_too), () -> game.setAlsoHunts(!game.alsoHunts));
         }
+        if (game.canTell()) {
+            page.secondButton(getString(R.string.tell_master), game::tellMaster);
+        }
         if (game.phase() == Phase.BEFORE) {
             page.secondButton(getString(R.string.change_kind), () -> game.chooseKind(Kind.UNDECIDED));
         }
     }
 
     private void chooseKind(Kind kind, int label) {
-        confirm(getString(R.string.confirm_kind), getString(label), () -> game.chooseKind(kind));
+        confirm(getString(R.string.confirm_kind), getString(label), getString(R.string.no), () -> {
+            game.chooseKind(kind);
+            if (game.canTell()) {
+                confirm(getString(R.string.tell_why), getString(R.string.tell_master), getString(R.string.later), game::tellMaster);
+            }
+        });
     }
 
     private void masterGame(Page page) {
@@ -934,12 +993,15 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         boolean restore = game.cardMode == Game.CardMode.RESTORE;
         page.symbol(Screen.CARDS, 40);
         if (game.clearing()) {
-            page.text(animal(game.clearingTeam), 72, 8);
+            if (game.clearingTeam > 0) {
+                page.text(animal(game.clearingTeam), 72, 8);
+            }
             if (game.clearingSure) {
                 page.bold(getString(R.string.clear_again), 24, 8);
             } else {
-                page.bold(getString(R.string.clear_real, teamName(game.clearingTeam)), 24, 8);
-                page.button(getString(R.string.clear), () -> game.clearAnyway(true));
+                page.bold(game.overwriting ? getString(R.string.clear_reused)
+                        : getString(R.string.clear_real, teamName(game.clearingTeam)), 24, 8);
+                page.button(getString(game.overwriting ? R.string.overwrite : R.string.clear), () -> game.clearAnyway(true));
             }
             page.button(getString(R.string.no), () -> game.clearAnyway(false));
             return;
@@ -953,6 +1015,13 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
                         () -> game.setCardMode(Game.CardMode.RESTORE));
             }
         });
+        if (restore) {
+            page.text(getString(R.string.cards_out, game.cardsOut), 18, 24);
+        }
+        if (game.canLoseCards()) {
+            page.quietButton(getString(R.string.cards_lost), () -> confirm(getString(R.string.confirm_lost, game.cardsOut),
+                    getString(R.string.cards_lost), game::cardsLost));
+        }
     }
 
     private void masterTeams(Page page) {
@@ -974,16 +1043,21 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             LinearLayout words = column();
             TextView name = look.bold(teamName(i) + (game.leading && game.team == i ? "  ★" : ""), 17, look.textOn(i));
             name.setGravity(Gravity.START);
-            String state = !team.joined ? getString(R.string.not_joined) : team.handedIn ? getString(R.string.handed_in) + ": " + team.tokens
-                    : getString(R.string.joined) + ", " + getString(getResources().getIdentifier("kind_"
-                    + team.kind.name().toLowerCase(Locale.ROOT), "string", getPackageName()));
+            String kind = team.kind == Kind.UNDECIDED ? "" : getString(team.kind == Kind.HUNTED ? R.string.kind_hunted : R.string.kind_hunters);
+            String state = team.closed ? getString(R.string.closed) + ": " + team.tokens
+                    : team.handedIn() ? getString(R.string.handed_in) + ": " + team.tokens
+                    : over() && team.halfway() ? getString(R.string.phones, team.phones, team.phones - team.finished)
+                    : getString(team.joined ? R.string.joined : R.string.not_joined);
+            if (team.plays()) {
+                state += ", " + (kind.isEmpty() ? getString(R.string.kind_unknown) : kind);
+            }
             TextView detail = look.text(state, 14, look.textOn(i));
             detail.setGravity(Gravity.START);
             words.addView(name);
             words.addView(detail);
             words.setPadding(look.dp(8), 0, 0, 0);
             row.addView(words, new LinearLayout.LayoutParams(0, WRAP, 1));
-            row.addView(look.bold(team.handedIn || (team.joined && !over()) ? "✓" : "", 24, look.textOn(i)));
+            row.addView(look.bold(team.handedIn() || (team.joined && !over()) ? "✓" : "", 24, look.textOn(i)));
             row.setOnClickListener(view -> teamTapped(which));
             page.body.addView(row, gap(MATCH, WRAP, 8));
         }
@@ -1000,8 +1074,14 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         LinearLayout panel = panel();
         TextView title = look.bold(TextUtils.concat(animal(which), "  ", teamName(which)), 22, look.panelText());
         panel.addView(title);
+        if (game.canClose(which)) {
+            int busy = game.teams[which].phones - game.teams[which].finished;
+            panel.addView(button(getString(R.string.close_team), () -> confirm(busy > 0 ? getString(R.string.confirm_close, busy) : getString(R.string.confirm_close_none),
+                    getString(R.string.close_team), () -> game.closeTeam(which))), gap(MATCH, WRAP, 16));
+        }
         if (game.teams[which].joined) {
-            panel.addView(button(getString(R.string.replace_leader), () -> confirm(getString(R.string.confirm_replace, teamName(which)),
+            panel.addView(button(getString(R.string.replace_leader), () -> confirm(getString(R.string.confirm_replace, teamName(which))
+                            + "\n\n" + getString(R.string.msg_leader_replaced),
                     getString(R.string.replace_leader), () -> {
                         game.replaceLeader(which);
                         showCode(Role.LEADER, which);
@@ -1048,6 +1128,13 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
                 row.addView(look.bold(" " + rank.tokens, size + 2, color));
                 page.body.addView(row, gap(MATCH, WRAP, 8));
             }
+        }
+        StringBuilder unknown = new StringBuilder();
+        for (int team : game.unknownTeams()) {
+            unknown.append(unknown.length() > 0 ? ", " : "").append(teamName(team));
+        }
+        if (unknown.length() > 0) {
+            page.text(getString(R.string.nothing_handed_in, unknown), 17, 16);
         }
     }
 
@@ -1371,6 +1458,12 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             params.gravity = Gravity.CENTER;
             panel.addView(team, params);
         }
+        if (message.key == Message.Key.REFUSED || message.key == Message.Key.NO_ANSWER_AGAIN) {  // G72
+            panel.addView(button(getString(R.string.scan_new), () -> {
+                game.dismiss();
+                openCamera();
+            }), gap(MATCH, WRAP, 16));
+        }
         panel.setOnClickListener(view -> game.dismiss());
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER);
         params.leftMargin = params.rightMargin = look.dp(26);
@@ -1422,13 +1515,17 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
     }
 
     private void confirm(String text, String yes, Runnable action) {
+        confirm(text, yes, getString(R.string.no), action);
+    }
+
+    private void confirm(String text, String yes, String no, Runnable action) {
         LinearLayout panel = panel();
         panel.addView(look.text(text, 20, look.panelText()));
         panel.addView(button(yes, () -> {
             closeOverlay();
             action.run();
         }), gap(MATCH, WRAP, 16));
-        panel.addView(button(getString(R.string.no), this::closeOverlay), gap(MATCH, WRAP, 8));
+        panel.addView(button(no, this::closeOverlay), gap(MATCH, WRAP, 8));
         openOverlay(panel);
     }
 
@@ -1532,9 +1629,11 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         if (game.role == Role.NONE) {
             screen.item(getString(R.string.create_game), "", this::createGame);
         } else {
-            screen.item(getString(R.string.leave), "", () -> ask(getString(R.string.leave), game.toDo() > 0
-                    ? getString(R.string.confirm_leave_tokens, game.toDo()) : getString(R.string.confirm_leave),
-                    getString(R.string.leave), game::leave));
+            if (game.role != Role.MASTER) {
+                screen.item(getString(R.string.scan_code), getString(R.string.scan_code_why), this::openCamera);  // G70
+            }
+            screen.item(getString(R.string.leave), "", () -> ask(getString(R.string.leave), getString(R.string.confirm_leave)
+                    + leaveWarning(game.role != Role.MASTER), getString(R.string.leave), game::leave));
         }
 
         overlay.removeAllViews();

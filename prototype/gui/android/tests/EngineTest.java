@@ -16,8 +16,10 @@ public class EngineTest {
     static final String HELP = "https://example.org/help";
     static long now = 1_800_000_000_000L;
     static String saved;
-    static boolean answers = true, hold;
-    static int score = -1, changes;
+    static boolean answers = true, hold, refuse;
+    static int score = -1, sentTo = -1, sent, games;
+    static String code = "g0";
+    static Kind told;
     static Ports.Answer waiting;
     static Game game;
 
@@ -44,11 +46,12 @@ public class EngineTest {
 
     static Game open() {
         return new Game(() -> now, new Ports.Contact() {
-            public void handIn(int tokens, Ports.Answer a) { answer(a); }
+            public void handIn(int toTeam, int tokens, Ports.Answer a) { sentTo = toTeam; sent = tokens; answer(a); }
+            public void tellKind(Kind kind, Ports.Answer a) { told = kind; answer(a); }
             public void joinAsLeader(Ports.Answer a) { answer(a); }
             public void stop() { }
             public void sendScore(int team, int tokens) { score = tokens; }
-            void answer(Ports.Answer a) { if (hold) waiting = a; else if (answers) a.done(); else a.none(); }
+            void answer(Ports.Answer a) { if (hold) waiting = a; else if (refuse) a.refused(); else if (answers) a.done(); else a.none(); }
         }, new Ports.Store() {
             public String load() { return saved; }
             public void save(String text) { saved = text; }
@@ -64,7 +67,18 @@ public class EngineTest {
 
     static boolean said(Key key) { return game.message != null && game.message.key == key; }
     static boolean tabs(Screen... wanted) { return game.tabs().equals(Arrays.asList(wanted)); }
-    static void join(Role role, int team) { game.scanned(new Ports.Code(CodeState.OK, role, team, HELP)); }
+    /** Each time a new game, or everything of the last one would still be there (G74). */
+    static void join(Role role, int team) {
+        code = "g" + ++games;
+        scan(role, team, 1);
+    }
+    static void scan(Role role, int team, int leader) { game.scanned(new Ports.Code(CodeState.OK, role, team, HELP, code, leader)); }
+    static int kept() { return game.toHandInAgain().stream().mapToInt(Game.Kept::tokens).sum(); }
+    static void again() {
+        for (Game.Kept last : game.toHandInAgain()) {
+            game.handInAgain(last);
+        }
+    }
     static void to(long time) { now = time; game.tick(); }
 
     public static void main(String[] args) {
@@ -74,9 +88,9 @@ public class EngineTest {
         game.present(card);
         expect("G33 a card is only checked, and the app jumps to Check", game.screen() == Screen.CHECK
                 && game.checked == What.TOKEN && card.written == 0 && game.takeChecked() == null);
-        game.scanned(new Ports.Code(CodeState.OLD, Role.HUNTER, 1, HELP));
+        game.scanned(new Ports.Code(CodeState.OLD, Role.HUNTER, 1, HELP, code, 1));
         expect("G43 an old code is refused", said(Key.CODE_OLD) && game.role == Role.NONE);
-        game.scanned(new Ports.Code(CodeState.WRONG, Role.HUNTER, 1, HELP));
+        game.scanned(new Ports.Code(CodeState.WRONG, Role.HUNTER, 1, HELP, code, 1));
         expect("another code is refused", said(Key.CODE_WRONG));
 
         join(Role.HUNTER, 1);
@@ -134,7 +148,7 @@ public class EngineTest {
         expect("opening the app again goes back to the game", game.role == Role.HUNTER && game.held == 1
                 && game.screen() == Screen.HUNT);
         long start = game.startAt;
-        join(Role.HUNTER, 1);
+        scan(Role.HUNTER, 1, 2);
         expect("G47 after a new leader everything can be handed in again", game.held == 3 && game.startAt == start);
         to(game.endAt - 10 * 60_000);
         expect("warning at 10 minutes", said(Key.TEN_MINUTES));
@@ -183,9 +197,10 @@ public class EngineTest {
         to(game.startAt);
         expect("G39 a leader who also hunts", tabs(Screen.RECEIVE, Screen.HUNT, Screen.TEAM, Screen.CHECK));
         game.show(Screen.RECEIVE);
+        game.bluetooth = false;
         game.hunterHandsIn(2);
-        expect("nothing comes in when not receiving", game.received == 0);
-        game.setReceiving(true);
+        expect("nothing comes in with Bluetooth off", game.received == 0);
+        game.bluetooth = true;
         game.hunterHandsIn(2);
         expect("G53 tokens come in, and the score is sent", game.received == 2 && score == 2);
         card = token(2);
@@ -196,6 +211,7 @@ public class EngineTest {
         game.handInHeld();
         expect("the leader's own tokens count too", game.received == 3 && score == 3 && game.held == 0);
 
+        game.leave();
         join(Role.RECEIVER, 2);
         to(game.startAt);
         game.present(token(3));
@@ -230,20 +246,23 @@ public class EngineTest {
         for (int i = 2; i <= 4; i++) {
             game.teamJoins(i);
         }
+        expect("the kind of a team is unknown until its leader's phone tells it", game.teams[2].kind == Kind.UNDECIDED);
+        game.teamTells(2, Kind.HUNTED);
+        game.teamTells(3, Kind.HUNTERS);
+        game.teamTells(4, Kind.HUNTED);
         expect("all joined, both kinds", game.countJoined() == 4 && !game.oneKind());
         to(game.startAt);
-        game.setReceiving(true);
         game.hunterHandsIn(14);
-        expect("hunters hand in to the Game Master as their leader", game.received == 14 && !game.teams[1].handedIn);
+        expect("hunters hand in to the Game Master as their leader", game.received == 14 && !game.teams[1].handedIn());
         to(game.endAt);
         expect("Result only after the end", tabs(Screen.GAME, Screen.CARDS, Screen.TEAMS, Screen.RESULT, Screen.RECEIVE,
                 Screen.TEAM, Screen.CHECK));
         game.handInReceived();
-        expect("the own team counts without sending anything", game.teams[1].handedIn && game.teams[1].tokens == 14);
+        expect("the own team counts without sending anything", game.teams[1].handedIn() && game.teams[1].tokens == 14);
         game.setMasterReceiving(true);
         int[] tokens = {0, 14, 9, 14, 20};
         for (int i = 2; i <= 4; i++) {
-            game.teamHandsIn(i, tokens[i]);
+            game.teamHandsIn(i, i == 3 ? Kind.HUNTERS : Kind.HUNTED, tokens[i], 1, 1);
         }
         expect("G48 two rankings and totals", game.complete() && game.total(Kind.HUNTERS) == 28
                 && game.total(Kind.HUNTED) == 29 && game.ranking(Kind.HUNTED).get(0).team == 4);
@@ -252,6 +271,14 @@ public class EngineTest {
         copies();
         lostAndFound();
         onlineHelp();
+        newLeader();
+        afterTheGame();
+        otherPhones();
+        masterTeams();
+        reusedAndLost();
+        joiningAgain();
+        ownTeam();
+        oldSave();
         System.out.println("ALL PASSED");
     }
 
@@ -398,8 +425,7 @@ public class EngineTest {
         game.leave();
         game = open();
         expect("G62 it is kept for the next game", game.link.equals("https://example.org/new"));
-        saved = saved.substring(0, saved.lastIndexOf(' '));
-        saved = saved.substring(0, saved.lastIndexOf(' '));  // that one had no addresses at the end
+        saved = String.join(" ", Arrays.copyOf(saved.split(" "), 30));  // that one had no addresses at the end
         game = open();
         expect("a game saved by the previous version still opens", game.link.isEmpty() && game.role == Role.NONE);
         game.setLink("");
@@ -411,6 +437,7 @@ public class EngineTest {
         game.setLink("example.org/mine");
         expect("G64 no online help without a game", game.gameLink().isEmpty());
         for (Role role : new Role[]{Role.HUNTER, Role.RECEIVER, Role.LEADER}) {
+            game.leave();
             join(role, 1);
             expect("G64 the address comes with the code: " + role, game.gameLink().equals(HELP));
         }
@@ -418,16 +445,462 @@ public class EngineTest {
         expect("G64 also after opening the app again", game.gameLink().equals(HELP));
         expect("G64 and a player's phone keeps its own address apart", game.link.equals("https://example.org/mine"));
         for (String bad : new String[]{"http://example.org", "tel:123", "javascript:alert(1)", "intent://x.y#Intent;end", ""}) {
-            game.scanned(new Ports.Code(CodeState.OK, Role.HUNTER, 1, bad));
+            game.leave();
+            game.scanned(new Ports.Code(CodeState.OK, Role.HUNTER, 1, bad, "bad", 1));
             if (!game.gameLink().isEmpty()) {
                 expect("G64 refused in a code: " + bad, false);
             }
         }
         expect("G64 a code can't lead to anything but an https page", game.role == Role.HUNTER);
+        game.leave();
         join(Role.HUNTER, 1);
         game.leave();
         expect("G64 forgotten after the game", game.gameLink().isEmpty());
         game.createGame();
         expect("G64 the Game Master uses the own address", game.gameLink().equals("https://example.org/mine"));
+    }
+
+    /** A hunter with 1 token, and 2 that were handed in. */
+    static void hunter() {
+        game = open();
+        game.leave();
+        join(Role.HUNTER, 1);
+        to(game.startAt);
+        game.present(token(2));
+        game.present(token(3));
+        game.handInHeld();
+        game.present(token(2));
+        expect("(a hunter who handed in)", game.held == 1 && game.handedIn == 2 && sentTo == 1);
+    }
+
+    static void newLeader() {
+        hunter();
+        scan(Role.HUNTER, 1, 1);
+        expect("G71 the same leader: nothing changes", said(Key.SAME_LEADER) && game.held == 1 && game.handedIn == 2);
+        scan(Role.HUNTER, 1, 3);
+        expect("G71 a new leader: all tokens must be handed in again", said(Key.NEW_LEADER) && game.held == 3 && game.handedIn == 0
+                && game.leader == 3);
+        game.handInHeld();
+        scan(Role.HUNTER, 1, 2);
+        expect("G71 a lower number asks first", game.question == Game.Question.OLD_LEADER && game.leader == 3 && game.held == 0);
+        game.answer(false);
+        expect("G71 no: nothing changes", game.question == Game.Question.NONE && game.leader == 3 && game.handedIn == 3);
+        game.answer(true);
+        expect("G71 an answer without a question does nothing", game.leader == 3);
+        scan(Role.HUNTER, 1, 2);
+        game.answer(true);
+        expect("G71 yes: that leader, and nothing is lost", game.leader == 2 && game.held == 3 && game.role == Role.HUNTER);
+        long start = game.startAt, end = game.endAt;
+        game = open();
+        expect("G71 also after opening the app again", game.leader == 2 && game.held == 3 && game.startAt == start && game.endAt == end);
+
+        scan(Role.HUNTER, 3, 1);
+        expect("G71 another team asks to leave first", game.question == Game.Question.OTHER_GAME && game.team == 1 && game.held == 3);
+        game.answer(false);
+        scan(Role.RECEIVER, 1, 2);
+        expect("G71 another role too", game.question == Game.Question.OTHER_GAME && game.role == Role.HUNTER);
+        game.answer(false);
+        String mine = code;
+        code = "other";
+        scan(Role.HUNTER, 1, 2);
+        expect("G71 another game too", game.question == Game.Question.OTHER_GAME && game.held == 3);
+        game.answer(true);
+        expect("G71 yes: this phone is in the other game, without the tokens", game.role == Role.HUNTER && game.held == 0
+                && said(Key.JOINED_HUNTER));
+        code = mine;
+        scan(Role.HUNTER, 1, 2);
+        game.scanned(new Ports.Code(CodeState.OLD, Role.HUNTER, 1, HELP, code, 2));
+        expect("G71 a code that is too old takes the question away", game.question == Game.Question.NONE);
+
+        game.leave();
+        join(Role.RECEIVER, 2);
+        to(game.startAt);
+        game.present(token(2));
+        to(game.endAt);
+        game.handInReceived();
+        expect("G73 a receiver hands in to the Game Master", sentTo == 0 && sent == 1 && game.toDo() == 0);
+        scan(Role.RECEIVER, 2, 2);
+        expect("G73 a new leader changes nothing for a receiver", said(Key.NEW_LEADER) && game.received == 1 && game.toDo() == 0);
+
+        hunter();
+        answers = false;
+        game.handInHeld();
+        expect("G72 no answer once", said(Key.NO_ANSWER));
+        game.handInHeld();
+        expect("G72 no answer twice: maybe a new leader", said(Key.NO_ANSWER_AGAIN) && game.held == 1);
+        answers = true;
+        game.handInHeld();
+        game.present(token(2));
+        answers = false;
+        game.handInHeld();
+        expect("G72 only twice in a row", said(Key.NO_ANSWER));
+        answers = true;
+        refuse = true;
+        game.handInHeld();
+        expect("G72 refused: the tokens stay", said(Key.REFUSED) && game.held == 1 && !game.busy);
+        refuse = false;
+    }
+
+    static void afterTheGame() {
+        hunter();
+        game.present(new Card(What.TOKEN, 2, Outcome.HALF));
+        expect("a half taken card is counted in the warning before leaving", game.cardsToTapAgain() == 1 && game.toDo() == 1);
+        long end = game.endAt;
+        game.leave();
+        expect("G74 after leaving, all tokens are still there", game.role == Role.NONE && kept() == 3 && game.startAt == 0);
+        game = open();
+        expect("G74 also after opening the app again", kept() == 3);
+        refuse = true;
+        again();
+        expect("G74 refused: they stay", said(Key.REFUSED) && kept() == 3 && !game.replaced);
+        refuse = false;
+        sentTo = -1;
+        again();
+        expect("G74 hand in again, to the same leader", said(Key.HANDED_IN) && sentTo == 1 && sent == 3 && game.role == Role.NONE);
+        scan(Role.HUNTER, 1, 1);
+        expect("G74 a code of the same leader brings them back, as handed in", game.held == 0 && game.handedIn == 3 && game.endAt == end);
+        game.leave();
+        scan(Role.HUNTER, 1, 2);
+        expect("G74 and a code of a new leader, to hand in", game.held == 3 && game.handedIn == 0 && kept() == 0);
+        game.leave();
+        to(end + 24 * 3_600_000L - 1);
+        expect("G74 they stay for a day", kept() == 3);
+        to(end + 24 * 3_600_000L);
+        expect("G74 and not longer", kept() == 0);
+        again();
+        expect("G74 then nothing can be handed in", !game.busy && sent == 3);
+
+        hunter();
+        game.leave();
+        join(Role.HUNTER, 1);
+        game.leave();
+        expect("G74 another game ends it", kept() == 0);
+        hunter();
+        game.leave();
+        game.createGame();
+        game.leave();
+        expect("G74 and so does creating a game", kept() == 0);
+
+        join(Role.RECEIVER, 2);
+        to(game.startAt);
+        game.present(token(2));
+        to(game.endAt);
+        game.handInReceived();
+        to(game.endAt + 5 * 60_000);
+        expect("G74 the phone left by itself, and keeps them", game.role == Role.NONE && kept() == 1);
+        sentTo = -1;
+        again();
+        expect("G74 a receiver hands in to the Game Master again", sentTo == 0 && sent == 1);
+        join(Role.LEADER, 2);
+        game.chooseKind(Kind.HUNTED);
+        game.leave();
+        expect("G74 a leader of a hunted team has nothing to hand in", kept() == 0);
+    }
+
+    static void otherPhones() {
+        join(Role.LEADER, 1);
+        expect("nothing to tell before the kind is chosen", !game.canTell());
+        game.chooseKind(Kind.HUNTERS);
+        hold = true;
+        game.tellMaster();
+        waiting.asks();
+        expect("G79 the app says that a window is coming", game.busy && game.asking);
+        waiting.cancelled();
+        expect("G79 Cancel: nothing is sent, and it can be done again", !game.busy && !game.asking && game.message == null && game.canTell());
+        Ports.Answer old = waiting;
+        game.tellMaster();
+        old.done();
+        expect("a late answer doesn't count for the next exchange", game.busy && !game.told);
+        waiting.asks();
+        waiting.chosen();
+        expect("G79 after OK the phones exchange", game.busy && !game.asking);
+        waiting.done();
+        hold = false;
+        expect("the Game Master knows the kind", told == Kind.HUNTERS && said(Key.KIND_TOLD) && !game.canTell());
+        game = open();
+        expect("also after opening the app again", !game.canTell() && game.told);
+        game.chooseKind(Kind.HUNTED);
+        expect("another kind must be told again", game.canTell());
+        game.chooseKind(Kind.HUNTERS);
+        to(game.startAt);
+        game.hunterHandsIn(4);
+        refuse = true;
+        game.tellMaster();
+        expect("G47 a replaced leader hears it", said(Key.REPLACED) && game.replaced && !game.canTell() && game.toDo() == 0);
+        game.hunterHandsIn(4);
+        expect("G47 and receives nothing more", game.received == 4);
+        game = open();
+        expect("G47 also after opening the app again", game.replaced);
+        scan(Role.LEADER, 1, 1);
+        expect("G47 the old code doesn't help", said(Key.REPLACED));
+        scan(Role.LEADER, 1, 2);
+        expect("a code that was used is refused, and nothing changes", said(Key.CODE_USED) && game.leader == 1 && game.received == 4);
+        refuse = false;
+        scan(Role.LEADER, 1, 2);
+        expect("G47 with a new code this phone leads again, and says what the team must do", said(Key.LEADER_REPLACED) && !game.replaced
+                && game.leader == 2 && game.received == 4 && game.toDo() == 4);
+        game.leave();
+        refuse = true;
+        join(Role.LEADER, 3);
+        expect("a leader who is refused hasn't joined", said(Key.CODE_USED) && game.role == Role.NONE);
+        refuse = false;
+        join(Role.LEADER, 3);
+        expect("the first leader gets no extra message", said(Key.JOINED_LEADER));
+        game.leave();
+    }
+
+    static void masterTeams() {
+        game.createGame();
+        game.setTeamCount(4);
+        game.ready();
+        for (int i = 1; i <= 3; i++) {
+            game.teamJoins(i);
+        }
+        game.teamTells(1, Kind.HUNTERS);
+        expect("no warning about one kind while a team is unknown", !game.oneKind());
+        game.teamTells(2, Kind.HUNTERS);
+        game.teamTells(3, Kind.HUNTERS);
+        expect("but there is when all are known", game.oneKind());
+        game.teamTells(4, Kind.HUNTED);
+        expect("a team that hasn't joined can't tell", game.teams[4].kind == Kind.UNDECIDED);
+        game.teamJoins(4);
+        scan(Role.HUNTER, 1, 1);
+        expect("G70 a Game Master scans no code", game.role == Role.MASTER && game.question == Game.Question.NONE);
+        to(game.endAt);
+        game.teamHandsIn(1, Kind.HUNTERS, 5, 1, 1);
+        expect("nothing comes in when not receiving", game.teams[1].phones == 0);
+        game.setMasterReceiving(true);
+        game.teamHandsIn(1, Kind.HUNTERS, 5, 2, 1);
+        expect("G75 one phone of a team is halfway", !game.teams[1].handedIn() && game.canClose(1) && game.teams[1].tokens == 5);
+        expect("G75 a team that sent nothing can be closed too", game.canClose(2));
+        game.closeTeam(1);
+        expect("G75 closing keeps what was received", game.teams[1].handedIn() && game.teams[1].tokens == 5 && !game.canClose(1));
+        game = open();
+        expect("G75 also after opening the app again", game.teams[1].closed && game.teams[1].phones == 2);
+        game.setMasterReceiving(true);
+        game.teamHandsIn(1, Kind.HUNTERS, 6, 2, 1);
+        expect("G75 a phone that goes on opens it again", !game.teams[1].handedIn() && game.teams[1].tokens == 6);
+        game.closeTeam(1);
+        game.replaceLeader(1);
+        expect("G75 and so does a new leader", !game.teams[1].handedIn() && !game.teams[1].joined);
+        expect("a team without its leader stays in the result", game.ranking(Kind.HUNTERS).get(0).team == 1 && !game.complete());
+        expect("a team of an unknown kind is named apart", game.unknownTeams().equals(Arrays.asList(4)) && game.ranking(Kind.HUNTED).isEmpty());
+        game.teamHandsIn(4, Kind.HUNTED, 0, 1, 1);
+        expect("until it hands in, also without tokens", game.unknownTeams().isEmpty() && game.ranking(Kind.HUNTED).size() == 1);
+        game.leave();
+    }
+
+    static void reusedAndLost() {
+        Card card = new Card(What.REUSED, 0, Outcome.DONE);
+        game.present(card);
+        expect("G76 for others it is no game card", game.checked == What.NOT_GAME);
+        game.createGame();
+        game.cardsOut = 0;
+        game.show(Screen.CARDS);
+        game.present(new Card(What.NOT_GAME, 0, Outcome.DONE));
+        game.present(new Card(What.NOT_GAME, 0, Outcome.DONE));
+        game.present(empty(0));
+        expect("G77 cards that are out; preparing one again doesn't count", game.cardsOut == 2 && game.prepared == 3);
+        for (Game.CardMode mode : Game.CardMode.values()) {
+            game.setCardMode(mode);
+            card = new Card(What.REUSED, 0, Outcome.DONE);
+            game.present(card);
+            game.present(card);
+            expect("G76 asks first: " + mode, game.clearing() && game.overwriting && card.written == 0);
+            game.clearAnyway(true);
+            Card other = new Card(What.REUSED, 0, Outcome.DONE);
+            other.id = "b";
+            game.present(other);
+            expect("G76 yes counts for that card only: " + mode, other.written == 0 && !game.clearingSure);
+            game.present(card);
+            game.clearAnyway(true);
+            game.present(card);
+            expect("G76 yes, and the same card again: " + mode, card.written == 1 && !game.clearing());
+        }
+        expect("G77 a restored card is back", game.cardsOut == 1 && game.restored == 1);
+        game.leave();
+        game = open();
+        game.createGame();
+        expect("G77 cards that are out are kept for the next game", game.cardsOut == 1);
+        game.ready();
+        game.show(Screen.CARDS);
+        expect("G77 cards are only lost under Restore", !game.canLoseCards());
+        game.setCardMode(Game.CardMode.RESTORE);
+        to(game.startAt);
+        game.cardsLost();
+        expect("G77 and not during the game", game.cardsOut == 1);
+        to(game.endAt);
+        game.cardsLost();
+        expect("G77 lost cards are off the list", game.cardsOut == 0 && said(Key.CARDS_LOST) && !game.canLoseCards());
+        game.leave();
+    }
+
+    static void joiningAgain() {
+        join(Role.LEADER, 1);
+        game.chooseKind(Kind.HUNTERS);
+        game.setAlsoHunts(true);
+        to(game.startAt);
+        game.hunterHandsIn(4);
+        game.show(Screen.HUNT);
+        game.present(token(2));
+        long end = game.endAt;
+        game.leave();
+        expect("G74 a leader keeps the tokens of the team and the own ones", kept() == 5);
+        scan(Role.LEADER, 1, 2);
+        expect("G74 and has them again as the new leader", game.received == 5 && game.kind == Kind.HUNTERS && game.toDo() == 5);
+        game.leave();
+        expect("G74 leaving again at once loses nothing", kept() == 5);
+        scan(Role.LEADER, 1, 3);
+        to(end);
+        hold = true;
+        game.handInReceived();
+        game.hunterHandsIn(2);
+        waiting.done();
+        hold = false;
+        expect("tokens that come in while handing in still have to go", game.received == 7 && game.toDo() == 7 && game.told);
+        game.handInReceived();
+        game.hunterHandsIn(1);
+        expect("and so do those that come in afterwards", game.toDo() == 8);
+        game.leave();
+
+        join(Role.LEADER, 2);
+        game.chooseKind(Kind.HUNTED);
+        hold = true;
+        game.tellMaster();
+        to(game.endAt + 3_600_000);
+        expect("a phone doesn't leave during an exchange", game.busy && game.role == Role.LEADER);
+        waiting.done();
+        hold = false;
+        game.leave();
+        join(Role.LEADER, 1);
+        game.chooseKind(Kind.HUNTERS);
+        to(game.endAt + 3_600_000);
+        expect("a leader without tokens stays until that is handed in too", game.role == Role.LEADER);
+        game.handInReceived();
+        to(game.endAt + 3_602_000);
+        expect("and then it leaves", game.role == Role.NONE);
+
+        join(Role.RECEIVER, 2);
+        game.leave();
+        scan(Role.RECEIVER, 2, 1);
+        to(game.startAt);
+        game.present(token(2));
+        expect("a receiver who joined again still has to hand in", game.toDo() == 1 && !game.handedInAll);
+        to(game.endAt);
+        game.handInReceived();
+        game.leave();
+        game = open();
+        scan(Role.RECEIVER, 2, 1);
+        expect("and not twice", game.received == 1 && game.handedInAll);
+
+        hunter();
+        scan(Role.RECEIVER, 1, 1);
+        expect("G74 another role in the same game loses nothing", !game.losesTokens());
+        game.answer(true);
+        game.present(token(1));
+        game.leave();
+        game = open();
+        expect("G74 both can be handed in again", game.toHandInAgain().size() == 2 && kept() == 4);
+        scan(Role.HUNTER, 1, 1);
+        expect("G74 and the first role gets its tokens back", game.held == 1 && game.handedIn == 2);
+        String mine = code;
+        code = "elsewhere";
+        scan(Role.HUNTER, 1, 1);
+        expect("G71 another game does", game.losesTokens());
+        code = mine;
+
+        game.leave();
+        join(Role.LEADER, 2);
+        game.chooseKind(Kind.HUNTED);
+        game.limit = 10;
+        to(game.startAt);
+        game.start();
+        game.show(Screen.HAND_OUT);
+        game.present(empty(2));
+        game.leave();
+        scan(Role.LEADER, 2, 1);
+        expect("the same leader goes on counting", game.handedOut == 1 && game.limit == 10 && game.handingOut());
+        scan(Role.LEADER, 2, 2);
+        expect("a new leader has the full limit", game.handedOut == 0 && game.limit == 10);
+        scan(Role.LEADER, 2, 1);
+        expect("an older code is no reason to stop", said(Key.CODE_USED) && !game.replaced && game.leader == 2);
+        refuse = true;
+        game.tellMaster();
+        refuse = false;
+        Card card = empty(2);
+        game.present(card);
+        expect("G47 a replaced leader loads no cards", tabs(Screen.TEAM, Screen.CHECK) && card.written == 0 && !game.handingOut());
+        game.scanned(new Ports.Code(CodeState.OK, Role.LEADER, 2, "https://example.org/new", code, 3));
+        expect("G64 a new code brings its own address", game.gameLink().equals("https://example.org/new"));
+        game.leave();
+    }
+
+    /** The Game Master leads a team too. */
+    static void ownTeam() {
+        game.createGame();
+        game.setTeamCount(3);
+        game.ready();
+        game.lead(1);
+        game.chooseKind(Kind.HUNTERS);
+        to(game.startAt);
+        game.hunterHandsIn(7);
+        game.replaceLeader(1);
+        expect("the Game Master's team keeps its tokens without its leader", game.teams[1].tokens == 7 && !game.leading);
+        game.lead(2);
+        game.chooseKind(Kind.HUNTERS);
+        expect("and they don't count for the next team", game.received == 0);
+        game.replaceLeader(2);
+        game.lead(1);
+        expect("nor are they lost after leading it again", game.teams[1].tokens == 7 && game.teams[1].kind == Kind.HUNTERS);
+        game.chooseKind(Kind.HUNTERS);
+        game.hunterHandsIn(2);
+        to(game.endAt);
+        expect("G75 the own team is handed in, not closed", !game.canClose(1));
+        game.handInReceived();
+        expect("everything counts once", game.teams[1].tokens == 9 && game.teams[1].handedIn());
+        game.hunterHandsIn(3);
+        game = open();
+        expect("what comes in later opens the team again", !game.teams[1].handedIn() && game.toDo() == 5);
+        game.handInReceived();
+        expect("and counts once too", game.teams[1].tokens == 12 && game.teams[1].handedIn() && game.teams[1].phones == 1);
+
+        game.teamJoins(3);
+        game.setMasterReceiving(true);
+        game.teamHandsIn(3, Kind.HUNTERS, 4, 1, 1);
+        game.teamTells(3, Kind.HUNTED);
+        expect("tokens show the kind of a team, whatever its leader told", game.teams[3].kind == Kind.HUNTERS);
+        game.replaceLeader(3);
+        expect("a team that had handed in is open again with a new leader, and keeps its tokens", !game.teams[3].handedIn()
+                && game.teams[3].tokens == 4 && !game.complete());
+        game.teamTells(3, Kind.HUNTED);
+        game.leave();
+        game.createGame();
+        game.ready();
+        game.teamJoins(3);
+        expect("no closing before the end", !game.canClose(3));
+        game.leave();
+        game.cardsOut = 0;
+        game.createGame();
+        game.show(Screen.CARDS);
+        game.setCardMode(Game.CardMode.RESTORE);
+        game.present(empty(1));
+        expect("never fewer than no cards out", game.cardsOut == 0);
+        game.leave();
+    }
+
+    /** What the previous version of the app really saved. */
+    static void oldSave() {
+        String teams = "0,true,true,HUNTERS,5 1,true,false,HUNTED,0 2,false,false,UNDECIDED,0 3,false,false,UNDECIDED,0"
+                + " 4,false,false,UNDECIDED,0 5,false,false,UNDECIDED,0 6,false,false,UNDECIDED,0 - -";
+        String rest = " 0 false false false true false true true 2 0 0 false ";
+        saved = "MASTER 0 UNDECIDED " + (now - 10) + " " + (now - 5) + " 0 0 0 0 0 0" + rest + teams;
+        game = open();
+        expect("a game of the previous version: teams that handed in", game.role == Role.MASTER && game.teams[1].handedIn()
+                && game.teams[1].tokens == 5 && !game.teams[2].handedIn() && game.teams[2].joined);
+        saved = "HUNTER 1 HUNTERS " + (now - 10) + " " + (now + 3_600_000) + " 0 1 2 0 0 0" + rest + teams;
+        game = open();
+        scan(Role.HUNTER, 1, 2);
+        expect("a hunter of the previous version keeps the tokens with a new leader", game.held == 3 && said(Key.NEW_LEADER));
+        game.leave();
     }
 }

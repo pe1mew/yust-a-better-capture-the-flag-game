@@ -7,7 +7,7 @@
         android:allowBackup="false"
         android:enableOnBackInvokedCallback="true"
         android:icon="@drawable/launcher"
-        android:label="CTF behaviour"
+        android:label="nfCTF"
         android:theme="@style/App">
         <activity
             android:name=".MainActivity"
