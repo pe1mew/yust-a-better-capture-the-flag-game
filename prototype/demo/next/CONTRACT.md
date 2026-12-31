@@ -3,7 +3,8 @@
 What changes in the [contract](../CONTRACT.md) so that the app of the [GUI design](../../gui/GUI-DESIGN.md) can work for real: up to seven
 teams, a phone as Game Master, one join code for all hunters, and handing in to the leader. [PROTOCOL.md](PROTOCOL.md) has the formats.
 
-**Status:** draft, 31 December 2026. **Nothing here is built.** The demo and its tests follow the current contract until this one is
+**Status:** draft, 31 December 2026. **Built in Python, without cards or Bluetooth:** the formats, and the rules for
+joining, handing in, counting and replacing a leader ([rules.py](rules.py)). Cards and the apps are not. The demo and its tests follow the current contract until this one is
 built; then it replaces the sections it names. Everything that isn't named stays as it is. Section 8 has the decisions of the project
 owner.
 
@@ -71,6 +72,8 @@ The 89 bytes and the version stay the same. The number gets a structure:
   before it reaches the Game Master.
 - **T11** The Game Master refuses a token with a leader number that was never given out, and one that a replaced leader made more than
   2 minutes after being replaced.
+- **T12** With a limit on the number of tokens, the Game Master refuses a token with a counter above it. The leader's phone stops at the
+  limit by itself; this is for a modified app.
 
 T2, T3, T6, T7, T9 and T10 stay.
 
@@ -124,7 +127,7 @@ Everyone can read the public status. As before, the card can't tell these roles 
 app could empty a card, but not make a token. A Game Master who also leads a team does both without sending anything.
 
 A leader of a hunted team could make tokens and have them delivered without a carrier. Signatures can't stop that. A limit on the number of
-tokens bounds it, and the Game Master sees how many were delivered.
+tokens bounds it (T12), and the Game Master sees how many were delivered.
 
 ## 6. Handing in and a new leader
 
@@ -135,14 +138,21 @@ tokens bounds it, and the Game Master sees how many were delivered.
   valid pass of that token's team.
 - **H5** Handing in the same token again is always safe, and gives the same result. So after a new leader's code is scanned, everything can
   be handed in again.
-- **H6** A team has handed in when the last message says that nothing follows, also if it had no tokens at all.
+- **H6** A team has handed in when the last message says that nothing follows, also if it had no tokens at all. That message comes from
+  the current leader, or from every receiver of the team that has sent something. The Game Master can't know of a receiver that never came.
+- **H7** A phone hears "already accepted" when another phone handed in the token before, or when a delivered token had been captured. The
+  answer to a phone doesn't change later, also not when a token that it delivered turns out to be captured.
+- **H8** In the result a team is ranked by what it handed in: delivered tokens put it among the hunted teams, captured tokens among the
+  hunters. Only a team without tokens is placed by what its leader's phone told (D4).
 
 When the Game Master replaces a leader (G47):
 
 - **N1** From then on the Game Master refuses messages of the old leader's phone.
 - **N2** The new leader gets the same team keys, the next leader number and a **new join key**.
 - **N3** Hunters scan the new leader's code. Passes of the old leader don't work with the new one.
-- **N4** Receivers don't have to scan again: the Game Master still accepts passes that the old leader made before being replaced.
+- **N4** Receivers don't have to scan again: the Game Master still accepts passes that the old leader made before being replaced, or at most 2 minutes
+  later, because clocks can differ.
+- **N5** Replacing a leader who hasn't joined yet only makes a new invite. That leader number was never given out.
 
 ## 7. Time
 

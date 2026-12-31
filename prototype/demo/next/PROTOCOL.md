@@ -1,7 +1,8 @@
 # Next protocol (draft)
 
-The formats that go with the [next contract](CONTRACT.md). **Draft, 31 December 2026. Nothing here is built.** The demo follows the current
-[PROTOCOL.md](../PROTOCOL.md).
+The formats that go with the [next contract](CONTRACT.md). **Draft, 31 December 2026.** The formats are built in
+Python and tested: [codes.py](codes.py) for sections 1 and 2, and [exchange.py](exchange.py) for the rest, with worked examples in
+[tests/examples.json](tests/examples.json). No app or Master uses them yet: the demo follows the current [PROTOCOL.md](../PROTOCOL.md).
 
 What stays: section 2 of the current protocol (cards and taking a token), with the changes in sections 2 and 3 of the next contract. What
 changes: the codes, who announces and who connects, and the contents of the messages. All numbers are big-endian. `||` joins bytes.
@@ -11,7 +12,8 @@ changes: the codes, who announces and who connects, and the contents of the mess
 A code is text: `CTF6:` followed by the bytes below in **base45** (RFC 9285). The 6 is the setup version; the demo uses 5. All these
 characters fit the compact mode of a QR code, so it stays small. Use error correction level L.
 
-Public keys are P-256 points in **compressed** form, 33 bytes. Everywhere else, public keys are the full 65 bytes. Times are Unix seconds.
+Public keys are P-256 points in **compressed** form, 33 bytes, in the codes and in the answer to a leader (section 4). Everywhere else,
+they are the full 65 bytes. Times are Unix seconds.
 
 The **game ID** is the first 4 bytes of SHA-256 of the Game Master's public message key (65 bytes).
 
@@ -27,6 +29,8 @@ For one phone. Shown by the Game Master.
 | 9 | Team |
 | 10–25 | One-time invite, random |
 | 26–58 | Game Master's public message key |
+
+The invite stays the same while the code is refreshed, until a phone uses it or the leader is replaced.
 
 The app checks that the game ID belongs to the key, and then joins over Bluetooth (section 4).
 
@@ -49,8 +53,11 @@ For any number of phones. Shown by the leader. *N* is the number of teams.
 | 84 | *N*, 2 to 7 |
 | 85 to 84 + *N* | The animal of each team, from team 1 |
 | then 33 each | Public team keys. Hunter: of all other teams, in order. Receiver: of the own team only |
-| then 1 | Length of the web address, 0 for none |
+| then 1 | Length of the rest, 0 for no web address |
 | the rest | The web address: a byte for the first part (`04` = `https://`, `02` = `https://www.`), then at most 36 characters |
+
+In a receiver's code, the app checks that the game ID belongs to the Game Master's key, as in the leader's code. A hunter's phone can't check
+it. It also refuses a team above *N*, an unknown animal, and an end that isn't after the start.
 
 Animals: 1 fox, 2 owl, 3 frog, 4 tiger, 5 bear, 6 wolf, 7 bee, 8 rabbit, 9 eagle, 10 hedgehog, 11 squirrel, 12 turtle.
 
@@ -76,7 +83,7 @@ A **pass** is 23 bytes: role (1) || team (1) || leader number (1) || time made (
 receiver, as in the code. The phone puts it together from the code and sends it with every hand-in.
 
 To check it, calculate the secret again with the join key of that team and leader number, and compare in constant time. For a leader who was
-replaced, the Game Master also checks that the time is not after the replacement.
+replaced, the Game Master also checks that the time is at most 2 minutes after the replacement (N4).
 
 The join key is 32 random bytes. The Game Master makes one for each leader.
 
@@ -96,7 +103,7 @@ An iPhone can only announce service UUIDs, so the information is in the UUID its
 | `KK` | Kind, see below |
 | `TT` | Team, or 0 for the Game Master |
 | `GGGGGGGG` | Game ID |
-| `VVVV` | Number of tokens received, for kinds 3 and 4. `FFFF` = not told |
+| `VVVV` | Number of tokens received, for kinds 3 and 4, at most `FFFE`. `FFFF` = not told, and for all other kinds |
 
 | Kind | Who | When | Can be connected to |
 |---|---|---|:-:|
@@ -128,6 +135,7 @@ After connecting, the service always has the same UUID:
 - The sender writes the whole message, selects part 0 of the answer, and reads. While the value is empty, it waits 0.2 s and reads again.
 - Part 0 of a message starts from the beginning and forgets any earlier message of that phone. An iPhone isn't told when a connection
   starts.
+- Parts come in order, all with the same number of parts. After a wrong part, only part 0 is accepted.
 - The receiver keeps every connection apart, so that several phones can hand in at once. It refuses a message of
   more than 64 kB; the largest hand-in is about 45 kB.
 - Reads can come in pieces with a growing offset.
@@ -251,5 +259,5 @@ Already tried with the [trial apps](trial/README.md), on a Galaxy S9 and an iPho
 the other, and a message as large as 500 tokens, in both directions; and scanning the largest code, in both directions,
 in the light and in the dark.
 
-When this is built, it also needs worked examples in `tests/examples.json`, made by `tests/make_examples.py`, for every code, pass and
-message.
+An app in another language must read every worked example in [tests/examples.json](tests/examples.json), and make the same codes and passes.
+`tests/make_examples.py` makes that file, and `tests/test_next.py` tests the Python code.

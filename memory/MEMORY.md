@@ -21,7 +21,9 @@ Last audit: never
 - **iPhone demo app** (`prototype/demo/ios`): works on a real iPhone XR, with both kinds of card (31 December).
 - **GUI app:** design version 3 is built. It waits for acceptance by the project owner: every role, both themes and languages, by day and
   in the dark (`prototype/gui/GUI-DESIGN.md`, section 12).
-- **Next version of the contract and protocol:** draft of 31 December in `prototype/demo/next/`, not built. Its decisions
+- **Next version of the contract and protocol:** draft of 31 December in `prototype/demo/next/`. The formats
+  (`codes.py`, `exchange.py`) and the rules for handing in and counting (`rules.py`) are built and tested in Python. Not built: cards
+  without a team, issuing tokens, Bluetooth, and the apps. Its decisions
   D1 to D5 are made (section 8 of the contract). The hunters' code holds the token file key, for fast joining, and handing in goes to the
   leader. Not solved: a Game Master's phone that breaks.
 

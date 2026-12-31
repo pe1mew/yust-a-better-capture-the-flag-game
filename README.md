@@ -14,7 +14,8 @@ works without internet, and the app never asks for a name.
 - **The GUI app** (`prototype/gui`) shows how the game should look and behave, for up to seven teams. Everything outside it is pretended. The
   design still has to be accepted.
 
-The next version of the formats, for seven teams and a phone as Game Master, is [drafted](prototype/demo/next/CONTRACT.md) and not built.
+The next version of the formats, for seven teams and a phone as Game Master, is [drafted](prototype/demo/next/CONTRACT.md). Its
+formats and its rules for handing in and counting are built in Python and tested, but no app uses them yet.
 
 The [changelog](changelog.md) lists what changed and when.
 

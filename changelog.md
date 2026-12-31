@@ -9,9 +9,11 @@ date.
 
 ### 31 December 2026
 
+- Rules of the next version in Python: joining, handing in, counting and replacing a leader, with tests.
+- Formats of the next version in Python: join codes, passes, tokens and messages, with tests and worked examples.
 - Root documents: README, licences, contributing guidelines, code of conduct and this changelog.
 - Two trial apps that try the join code and Bluetooth of the next protocol; both work between a Galaxy S9 and an iPhone XR.
-- Draft of the next contract and protocol: up to seven teams, a phone as Game Master and one join code for all hunters. Not built.
+- Draft of the next contract and protocol: up to seven teams, a phone as Game Master and one join code for all hunters.
 - iPhone version of the demo app, tested on an iPhone XR. It shows the lost and found link of both kinds of card too.
 - Project file and memory for AI coding agents.
 - The demo Master runs on a Mac, besides Linux.
