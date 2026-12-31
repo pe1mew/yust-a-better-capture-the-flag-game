@@ -100,6 +100,18 @@ class Store:
             self.save(state)
 
 
+def next_sequence(store):
+    """The number of a new message. Stored before it is used."""
+    with store.change() as state:
+        state["sequence"] += 1
+    return store.state["sequence"]
+
+
+def in_batches(tokens):
+    """For messages of at most 500 tokens. Without tokens there is one empty message."""
+    return [tuple(tokens[i:i + x.MAX_TOKENS]) for i in range(0, len(tokens), x.MAX_TOKENS)] or [()]
+
+
 @dataclass(frozen=True)
 class Reply:
     parts: list  # to send back
@@ -418,7 +430,7 @@ class Leader(_Receiver):
         that it made. Starting again from 0 would give out numbers twice (T1)."""
         Store(path).create({"joined": joined.to_bytes().hex(), "master_key": master_key.hex(), "message_key": new_key(),
                             "sequence": sequence, "tokens": {},
-                            "issued": issued, "cards": [], "adding": {}, "loading": {}, "receipts": {}})
+                            "issued": issued, "cards": [], "adding": {}, "loading": {}, "receipts": {}, "taking": {}})
         return cls(path)
 
     def __init__(self, path):
@@ -450,37 +462,93 @@ class Leader(_Receiver):
         here two tokens are the same only if all their bytes are.
         """
         keys = {team: key for team, key in enumerate(self.joined.team_keys, 1) if team != self.joined.team}
-        statuses = []
+        limit, statuses = self.joined.limit, []
         with self.store.change() as state:
             for data in tokens:
                 token = c.Token.read(data, keys)
-                if token is None or self.joined.limit and token.counter > self.joined.limit:  # T12
+                if token is None or limit and token.counter > limit:  # T12
                     statuses.append(x.REFUSED)
                     continue
-                first = state["tokens"].setdefault(data.hex(), {"serial": _serial(token), "phone": phone.hex()})
-                statuses.append(x.ACCEPTED if first["phone"] == phone.hex() else x.ALREADY_ACCEPTED)
+                statuses.append(x.ACCEPTED if self.keep(state, data, phone)["phone"] == phone.hex() else x.ALREADY_ACCEPTED)
         return statuses
+
+    @staticmethod
+    def keep(state, data, phone):
+        """Only for a token that was checked. Returns who brought it first."""
+        _, team, leader = data[:3]
+        serial = f"{team}-{leader}-{int.from_bytes(data[3:6])}"
+        return state["tokens"].setdefault(data.hex(), {"serial": serial, "phone": phone.hex()})
 
     def score(self):
         return len({entry["serial"] for entry in self.state["tokens"].values()})
 
-    def _next_sequence(self):
-        """Stored before it is used."""
-        with self.store.change() as state:
-            state["sequence"] += 1
-        return self.state["sequence"]
-
     def team_kind(self, kind):
         """D4. The message that tells the Game Master what kind of team this is."""
-        return x.TeamKind(self._next_sequence(), self.joined.team, self.joined.leader, kind)
+        return x.TeamKind(next_sequence(self.store), self.joined.team, self.joined.leader, kind)
 
     def hand_in(self):
         """Everything for the Game Master, in messages of at most 500 tokens. To try again, make them again (H5).
 
         Without tokens it is one empty message. Each is made, with its number, after the answer to the one before."""
         tokens = [bytes.fromhex(token) for token in self.state["tokens"]]
-        batches = [tuple(tokens[i:i + x.MAX_TOKENS]) for i in range(0, len(tokens), x.MAX_TOKENS)] or [()]
+        batches = in_batches(tokens)
         for number, batch in enumerate(batches, 1):
-            yield x.LeaderHandIn(number < len(batches), self._next_sequence(), self.joined.team, self.joined.leader, batch)
+            yield x.LeaderHandIn(number < len(batches), next_sequence(self.store), self.joined.team, self.joined.leader, batch)
 
     handlers = {x.HandIn: _hunter_hands_in}
+
+
+class Player:
+    """The phone of a hunter or a receiver: the code that it scanned, and the tokens that it took. cards.Taker takes them off cards.
+
+    The app removes the file when T8 allows it, and not when a token was handed in.
+    """
+
+    @classmethod
+    def join(cls, path, code, sequence=0):
+        """code: a PlayerCode from read_code. sequence: the last number that this phone key used, if it was in this game before."""
+        if not isinstance(code, c.PlayerCode):
+            raise RuleError("this is the code for a leader")
+        Store(path).create({"code": code.to_bytes().hex(), "sequence": sequence, "tokens": {}, "taking": {}})
+        return cls(path)
+
+    def __init__(self, path):
+        self.store = Store(path)
+        if self.store.state is None:
+            raise RuleError("this phone has not joined")
+
+    @property
+    def code(self):
+        return c.PlayerCode.read(bytes.fromhex(self.store.state["code"]))
+
+    def scan(self, code, confirmed=False):
+        """J8, H5: scan a code when already in a game. Keeps all tokens. confirmed: also if the leader seems to be replaced."""
+        meaning = c.compare(self.code, code) if isinstance(code, c.PlayerCode) else c.OTHER
+        if meaning == c.OTHER or meaning == c.OLD_LEADER and not confirmed:
+            raise RuleError("this code is of another game, team or role" if meaning == c.OTHER else "this leader seems to be replaced")
+        with self.store.change() as state:
+            if code.hand_in_key != self.code.hand_in_key:  # a hunter with another leader; a receiver keeps the Game Master
+                state["tokens"] = dict.fromkeys(state["tokens"], False)
+            state["code"] = code.to_bytes().hex()
+        return meaning
+
+    def to_hand_in(self):
+        return [bytes.fromhex(token) for token, handed_in in self.store.state["tokens"].items() if not handed_in]
+
+    def hand_in(self, phone):
+        """The messages for what has not been handed in. phone: the public phone key. Each is made after the answer to the one before."""
+        code, batches = self.code, in_batches(self.to_hand_in())
+        for number, batch in enumerate(batches, 1):
+            if self.code.hand_in_key != code.hand_in_key:
+                return  # another leader meanwhile: start again
+            yield x.HandIn(number < len(batches), next_sequence(self.store), code.entry, phone, batch)
+
+    def handed_in(self, tokens, hand_in_key):
+        """After the answer, whatever the status. The tokens stay on the phone (T8).
+
+        hand_in_key: of the code with which they were sent. An answer from a leader who was replaced meanwhile doesn't count (H5)."""
+        with self.store.change() as state:
+            if c.PlayerCode.read(bytes.fromhex(state["code"])).hand_in_key != hand_in_key:
+                return
+            for token in tokens:
+                state["tokens"][token.hex()] = True

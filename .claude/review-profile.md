@@ -27,7 +27,7 @@ HIGH is what can lock a real card for good, lose or double-count a token, leak a
   phone that must come hasn't finished (unless the Game Master closed it), and a replaced leader can't block the tokens of the new one.
 - `prototype/demo/next/cards.py`: a card can always be restored, also after its preparing broke off; no token number is used twice; what must be
   remembered is stored before the card changes; a real token is never cleared without a question, and a token that may
-  have been taken is never written again.
+  have been taken is never written again; a token that leaves a card is always on a phone.
 - `prototype/demo/ntag21x.py`: writes only pages 4 to 39, and never the marker of a tag with a token except to empty it.
 - `prototype/06_replace_keys.py`: a card can always be restored after an interruption; it holds `KeyCard`, which the Master uses.
 - `prototype/demo/android/app/src/main/java/nl/pe1mew/ctfdemo/Capture.java`: the token is saved as pending before the card is emptied.

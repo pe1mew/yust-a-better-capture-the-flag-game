@@ -1,4 +1,5 @@
-"""Cards of the next version: preparing and restoring them (Game Master), adding them to a team and loading tokens (leader).
+"""Cards of the next version: preparing and restoring them (Game Master), adding them to a team and loading tokens (leader of a hunted
+team), and taking tokens (hunter, receiver, and a leader who hunts).
 
 Works with the NTAG424 DNA and the NTAG213, 215 and 216. The rules are in CONTRACT.md, sections 2 and 3. Every function handles one card
 that is held against the reader. If the connection breaks there is a SmartcardException, and holding the same card against it again
@@ -16,6 +17,7 @@ import master_core as core
 import ntag21x
 from ntag424 import CardError, _cmac
 from rules import RuleError, Store
+from smartcard.Exceptions import SmartcardException
 
 MARK = b"CF\x03"  # page 15 of a tag, with the team after it (F6)
 FILE_KEY_LABEL = b"ctfdemo-token-file"
@@ -29,6 +31,7 @@ IS_COPY, NOT_VALID, HAS_TOKEN = "copied token", "token not valid", "has a token"
 REAL_TOKEN, OTHER_TEAM, NO_TEAM = "real token", "other team", "no team"
 LIMIT, NOT_STARTED, OVER = "limit reached", "not started", "over"
 CHANGED = "used for something else"
+EMPTY, OWN_TEAM, TAKEN_BEFORE = "empty", "own team", "taken before"
 
 ADD_AGAIN = 120  # seconds in which a leader can finish adding a tag that was pulled away (F7)
 
@@ -90,6 +93,35 @@ def _what(record, uid, team_keys):
         return RECEIPT
     token = c.Token.read(record, team_keys)
     return INVALID if token is None else TOKEN if token.uid == uid else COPY
+
+
+def _need_game_card(card, tag):
+    if _tag_team(card) is None if tag else core.key_versions(card) != [core.ONBOARDED] * 5:
+        raise CardRefused(NOT_GAME, "this is not a game card")
+
+
+def _is_receipt_for(record, token):
+    """Same team, number and card. Not whether the receipt is real: only the Game Master has the keys of the flags."""
+    if len(record) != core.RECEIPT_SIZE:
+        return False
+    _, _, _, team, number, _, uid = core.RECEIPT_FIELDS.unpack(record[:core.RECEIPT_FIELDS.size])
+    return bytes([team]) + number.to_bytes(4) + uid == token[1:6] + token[10:17]
+
+
+def _restored(card, tag, token):
+    """This is no game card any more, and the token is certainly not on it."""
+    if not tag:
+        return core.ONBOARDED not in core.key_versions(card)
+    marker, *_ = ntag21x.pages(card, ntag21x.MARKER, 1)
+    return marker != len(token) or ntag21x.pages(card, ntag21x.MARKER + 1, 23)[:len(token)] != token
+
+
+def _open(card, tag, token_file_key):
+    """(what is on the card, key 3 or None)"""
+    if tag:
+        return _record(ntag21x.read_record(card)), None
+    key = card_key(token_file_key, card.uid, 3)
+    return _record(_read_file(card, key)), key
 
 
 def _read_file(card, key):
@@ -470,24 +502,16 @@ class TeamCards:
 
     @staticmethod
     def _team_of(card, tag):
+        _need_game_card(card, tag)
         if tag:
-            team = _tag_team(card)
-            if team is None:
-                raise CardRefused(NOT_GAME, "this is not a game card")
-            return team
-        if core.key_versions(card) != [core.ONBOARDED] * 5:
-            raise CardRefused(NOT_GAME, "this is not a game card")
+            return _tag_team(card)
         form, team, _ = core.read_status(card)
         if form != core.STATUS_FORMAT:
             raise CardRefused(UNKNOWN, "the public status of this card is unknown")
         return team
 
     def _contents(self, card, tag):
-        """(what is on the card, key 3 or None)"""
-        if tag:
-            return _record(ntag21x.read_record(card)), None
-        key = card_key(self.joined.file_key, card.uid, 3)
-        return _record(_read_file(card, key)), key
+        return _open(card, tag, self.joined.file_key)
 
     def _refuse_token(self, record, uid):
         what = _what(record, uid, self.team_keys)
@@ -504,3 +528,129 @@ class TeamCards:
             state["cards"].append(uid)
         state["adding"].pop(uid, None)
         return new
+
+
+# --- hunters and receivers ------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Taken:
+    token: c.Token
+    again: bool  # the card carries another token now: tap it once more (C18)
+
+
+class Taker:
+    """Takes tokens off cards. A hunter takes those of all other teams, and a receiver those of the own team (G54)."""
+
+    def __init__(self, store, team, start, end, file_key, team_keys, keep, limit=0):
+        """team_keys: public keys of the teams whose tokens this phone may take. keep(state, token): add a token to the state.
+        limit: on the number of a token (T12); 0 if there is none, or if this phone doesn't know it."""
+        self.store, self.team, self.start, self.end = store, team, start, end
+        self.file_key, self.team_keys, self.keep, self.limit = file_key, team_keys, keep, limit
+
+    @classmethod
+    def for_player(cls, player):
+        code = player.code
+        return cls(player.store, code.team, code.start, code.end, code.file_key, code.team_keys,
+                   lambda state, token: state["tokens"].setdefault(token.hex(), False))
+
+    @classmethod
+    def for_leader(cls, leader, phone):
+        """G39: a leader of hunters who also hunts. phone: the leader's own public phone key."""
+        joined = leader.joined
+        keys = {team: key for team, key in enumerate(joined.team_keys, 1) if team != joined.team}
+        return cls(leader.store, joined.team, joined.start, joined.end, joined.file_key, keys,
+                   lambda state, token: leader.keep(state, token, phone), joined.limit)
+
+    def half_taken(self):
+        """UIDs of cards that must come back (G58)."""
+        return [bytes.fromhex(uid) for uid in self.store.state["taking"]]
+
+    def take(self, card, now):
+        """C7. Returns what was Taken; .token.team is whose it was. If the connection breaks, the same card must come back.
+
+        If a token was half taken and is no longer on the card, it counts as taken by this phone (C18). That is all that this tap does.
+        """
+        tag, uid = ntag21x.is_tag(card), card.uid.hex()
+        half = bytes.fromhex(self.store.state["taking"].get(uid, ""))
+        try:
+            _need_game_card(card, tag)
+            status = None if tag else core.read_status(card)  # before the login
+            record, key = _open(card, tag, self.file_key)
+        except CardRefused as exc:
+            if half and (exc.reason == UNKNOWN or exc.reason == NOT_GAME and _restored(card, tag, half)):
+                return self._finish(uid, half)
+            raise
+        carries = len(record) == core.TOKEN_SIZE
+        if half and record != half:
+            if _is_receipt_for(record, half):  # a flag took it, and will hand it in
+                self._drop(uid)
+            else:
+                taken = self._finish(uid, half, again=carries)
+                if not carries:
+                    self._correct_status(card, key, status)
+                return taken
+        if not carries:
+            self._correct_status(card, key, status)
+            raise CardRefused(EMPTY, "this card is empty")
+        if now < self.start:
+            raise CardRefused(NOT_STARTED, "the game hasn't started yet")
+        if now >= self.end:
+            if half:  # it is still on the card, so there is nothing left to finish
+                self._drop(uid)
+            raise CardRefused(OVER, "the game is over")
+        token = self._check(record, card.uid)
+        with self.store.change() as state:  # before the card changes
+            state["taking"][uid] = record.hex()
+        if tag:
+            ntag21x._write(card, ntag21x.MARKER, ntag21x.NO_TOKEN)  # F3: only this page
+        else:
+            _login(card, 3, key)
+            _write_file(card, core.EMPTY)
+        self._store(uid, record)
+        self._correct_status(card, key, status)
+        return Taken(token, False)
+
+    def _check(self, record, uid):
+        """T7."""
+        what = _what(record, uid, self.team_keys)
+        if what == COPY:
+            raise CardRefused(IS_COPY, "this token was copied from another card; take the card to the Game Master")
+        if what == INVALID:
+            version, team = record[:2]
+            own, receiver = team == self.team, self.team in self.team_keys
+            if version == c.TOKEN_VERSION and team not in self.team_keys and (own or receiver and 1 <= team <= c.MAX_TEAMS):
+                raise CardRefused(OWN_TEAM if own else OTHER_TEAM, "this card is from your own team" if own else
+                                  "this card is not from your team")
+            raise CardRefused(NOT_VALID, "the token on this card is not valid")
+        if record.hex() in self.store.state["tokens"]:  # T13: all bytes, not only the number
+            raise CardRefused(TAKEN_BEFORE, "this token was taken before")
+        token = c.Token.read(record, self.team_keys)
+        if self.limit and token.counter > self.limit:
+            raise CardRefused(NOT_VALID, "the number of this token is above the limit")
+        return token
+
+    def _finish(self, uid, half, again=False):
+        """C18."""
+        self._store(uid, half)
+        return Taken(c.Token.read(half, self.team_keys), again)
+
+    def _drop(self, uid):
+        with self.store.change() as state:
+            del state["taking"][uid]
+
+    def _store(self, uid, record):
+        """In one step, so that the token is never in neither place."""
+        with self.store.change() as state:
+            self.keep(state, record)
+            del state["taking"][uid]
+
+    @staticmethod
+    def _correct_status(card, key, status):
+        """C9: if this fails nothing is wrong, because the token is in already."""
+        if status is None or status[0] != core.STATUS_FORMAT:
+            return
+        try:
+            _write_status(card, key, (core.STATUS_FORMAT, status[1], core.CARD_EMPTY))
+        except (CardError, SmartcardException):
+            pass

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests preparing cards, adding them to a team, and making and loading tokens in the next version. On simulated cards, with the
+"""Tests preparing cards, adding them to a team, and loading and taking tokens in the next version. On simulated cards, with the
 connection cut at every possible moment. No reader, card or phone.
 
 usage: test_cards.py [NTAG424 | NTAG213 | NTAG215 | NTAG216 | blank-NTAG213 ...]   without a kind: all of them
@@ -21,6 +21,7 @@ from test_rules import END, NOW, START, Phone  # noqa: E402
 
 import cards  # noqa: E402
 import codes as c  # noqa: E402
+import exchange as x  # noqa: E402
 import found  # noqa: E402
 import master_core as core  # noqa: E402
 import ntag21x  # noqa: E402
@@ -264,25 +265,343 @@ def test_teams(folder, kind):
                and ntag21x.team_of(tap(game.ready(kind))) == 0)
 
 
+class Taking:
+    """Someone's phone that takes tokens and hands them in: a hunter, a receiver, or a leader who hunts."""
+
+    def __init__(self, game, leader, role=None, phone=None):
+        self.phone, self.leader, self.role, self.master = phone or Phone(), leader, role, game.master
+        if role:
+            self.phone.scan(leader.player_code(role, NOW))
+            self.store = rules.Player.join(Path(tempfile.mkdtemp(dir=game.folder)) / "player.json", self.phone.code).store
+        else:
+            self.store = leader.store
+        self.reload()
+
+    def reload(self):
+        """As after closing and opening the app."""
+        if self.role:
+            self.player = rules.Player(self.store.path)
+            self.taker = cards.Taker.for_player(self.player)
+        else:
+            self.leader.__init__(self.store.path)  # the same phone: hunters hand in to it too
+            self.taker = cards.Taker.for_leader(self.leader, self.phone.public)
+        self.store = self.taker.store
+
+    def take(self, chip, now=START):
+        taken = self.taker.take(tap(chip), now)
+        self.again = taken.again
+        return taken.token
+
+    def tokens(self):
+        return [bytes.fromhex(token) for token in self.store.state["tokens"]]
+
+    def hand_in(self, lose_answer=False):
+        """To whoever this phone hands in to. Returns the statuses."""
+        statuses = []
+        for request in self.player.hand_in(self.phone.public):
+            plain, reason, _ = self.phone.send(self.leader if self.role == c.HUNTER else self.master, request, self.player.code.hand_in_key)
+            if plain is None:
+                return f"refused {reason}"
+            statuses += x.read_results(plain, x.HAND_IN, request.tokens)
+            if lose_answer:
+                break
+            self.player.handed_in(request.tokens, self.player.code.hand_in_key)
+        return statuses
+
+
+def test_taking(folder, kind):
+    game = Game(folder)
+    hunters, phone = game.join(2)
+    hunter, receiver = Taking(game, hunters, c.HUNTER), Taking(game, game.leader, c.RECEIVER)
+    boss, stranger = Taking(game, hunters, phone=phone), Taking(game, game.join(3)[0], c.RECEIVER)
+    chip = game.ready(kind)
+    expect(f"{kind}: an empty card and a card that is not ours are refused", refused(hunter.take, chip) == cards.EMPTY
+           and refused(hunter.take, new_chip(kind)) == cards.NOT_GAME)
+    token = game.team.load(tap(chip), START)
+    before = contents(chip)
+    expect(f"{kind}: Z2: nothing is taken before the start or after the end", refused(hunter.take, chip, START - 1) == cards.NOT_STARTED
+           and refused(hunter.take, chip, END) == cards.OVER and contents(chip) == before)
+    expect(f"{kind}: a receiver takes only tokens of the own team", refused(stranger.take, chip) == cards.OTHER_TEAM
+           and contents(chip) == before)
+    taken = hunter.take(chip)
+    expect(f"{kind}: G54: a hunter takes it, and sees whose it was", taken.team == 1 and hunter.tokens() == [token]
+           and record(chip) == b"" and cards.look(tap(chip)) == cards.Look(1, False) and not hunter.taker.half_taken())
+    if kind != "NTAG424":
+        after = bytes(chip.memory)
+        expect(f"{kind}: F3: taking changes only the marker", [page for page in range(len(after) // 4)
+               if before[4 * page:4 * page + 4] != after[4 * page:4 * page + 4]] == [ntag21x.MARKER])
+    expect(f"{kind}: the empty card is refused by everyone", {refused(who.take, chip) for who in (hunter, receiver, boss)} == {cards.EMPTY})
+    put(chip, token)
+    before = contents(chip)
+    expect(f"{kind}: a token that is put back is not taken twice", refused(hunter.take, chip) == cards.TAKEN_BEFORE
+           and contents(chip) == before)
+    copy = game.ready(kind)
+    put(copy, token)
+    before = contents(copy)
+    expect(f"{kind}: T7, G60: a copied token is refused and stays", refused(receiver.take, copy) == cards.IS_COPY
+           and contents(copy) == before)
+    changed = token[:7] + bytes([token[7] ^ 1]) + token[8:]
+    old = b"\2" + token[1:]
+    whys = []
+    for bad in (changed, old, b"\3\x09" + token[2:]):
+        put(copy, bad)
+        before = contents(copy)
+        whys.append(refused(receiver.take, copy) if contents(copy) == before else "changed")
+    expect(f"{kind}: T7: so are a changed token, an older version and an unknown team", whys == [cards.NOT_VALID] * 3)
+    put(copy, b"\2\2" + token[2:])
+    expect(f"{kind}: an older version is refused as such, also of the own team", refused(hunter.take, copy) == cards.NOT_VALID)
+    put(copy, b"\x52" + bytes(89))
+    before = record(copy)
+    expect(f"{kind}: R3: a card with a receipt counts as empty, and keeps it", refused(receiver.take, copy) == cards.EMPTY
+           and record(copy) == before)
+    put(copy, bytes(50))
+    expect(f"{kind}: unknown contents are left alone", refused(receiver.take, copy) == cards.UNKNOWN and record(copy) == bytes(50))
+
+    chip = game.ready(kind)
+    game.team.load(tap(chip), START)
+    expect(f"{kind}: a receiver takes it as delivered", receiver.take(chip).team == 1 and len(receiver.tokens()) == 1)
+    game.team.load(tap(chip), START)
+    expect(f"{kind}: G39: a leader who hunts takes it, next to what the hunters bring", boss.take(chip).team == 1
+           and hunter.hand_in() == [1] and boss.leader.score() == 2)
+    boss.reload()
+    expect(f"{kind}: G39: both are stored on the leader's phone", len(boss.tokens()) == boss.leader.score() == 2)
+    put(copy, b"\3\7" + token[2:])
+    expect(f"{kind}: a hunter hears that a token of a team outside this game is not valid", refused(hunter.take, copy) == cards.NOT_VALID
+           and refused(receiver.take, copy) == cards.OTHER_TEAM)
+    own = cards.TeamCards(boss.leader)
+    game.prepare(chip)
+    own.add(tap(chip), NOW)
+    own.load(tap(chip), START)
+    before = contents(chip)
+    expect(f"{kind}: a hunter can't take from the own team", refused(hunter.take, chip) == refused(boss.take, chip) == cards.OWN_TEAM
+           and contents(chip) == before)
+
+
+def test_limit(folder, kind):
+    """T12: a leader who hunts knows the limit, so a token above it stays on the card. A hunter doesn't know it."""
+    game = Game(folder, limit=2)
+    hunters, phone = game.join(2)
+    chip, boss = game.ready(kind), Taking(game, hunters, phone=phone)
+    team = game.master.state["teams"]["1"]
+    for counter, reason in ((3, cards.NOT_VALID), (2, "")):
+        token = c.make_token(rules.load_key(team["key"]), bytes.fromhex(team["leaders"][0]["join_key"]), 1, 0, counter, START, chip.uid)
+        put(chip, token)
+        expect(f"{kind}: T12: with limit 2, a leader who hunts {'refuses' if reason else 'takes'} token {counter}",
+               refused(boss.take, chip) == reason and record(chip) == (token if reason else b""))
+
+
 def test_whole_chain(folder):
-    """From a new card to the result."""
+    """From a new card to the result, with only real parts: codes, cards, messages and counting."""
     game = Game(folder, link=LINK)
     hunters, phone = game.join(2)
-    hunter = Phone().scan(hunters.player_code(c.HUNTER, NOW))
-    receiver = Phone().scan(game.leader.player_code(c.RECEIVER, NOW))
+    hunter, receiver, boss = Taking(game, hunters, c.HUNTER), Taking(game, game.leader, c.RECEIVER), Taking(game, hunters, phone=phone)
     chips = [game.ready(kind) for kind in KINDS]
-    for chip in chips:
+    for chip, who in zip(chips, (hunter, hunter, receiver, receiver, boss)):
         game.team.load(tap(chip), START)
-    expect("the hunter's code opens the cards", hunter.code.file_key == game.master.token_file_key())
-    captured = [take(chip, hunter.code.file_key) for chip in chips[:2]]
-    delivered = [take(chip, receiver.code.file_key) for chip in chips[2:]]
-    expect("a card can be loaded again after its token was taken", [c.Token.read(
-        game.team.load(tap(chips[0]), START), game.master.team_keys()).counter, cards.look(tap(chips[0]))]
-        == [len(KINDS) + 1, cards.Look(1, True)])
-    expect("hunters and receiver hand in", hunter.hand_in(hunters, *captured) == [1, 1] and game.leader_hands_in(hunters, phone) == [1, 1]
-           and receiver.hand_in(game.master, *delivered) == [1, 1, 1])
+        who.take(chip)
+    game.team.load(tap(chips[0]), START)
+    receiver.take(chips[0])
+    expect("a card can be loaded again after its token was taken", len(receiver.tokens()) == 3 and game.team.issued() == 6)
+    expect("hunters and receiver hand in", hunter.hand_in() == [1, 1] and receiver.hand_in() == [1, 1, 1]
+           and game.leader_hands_in(hunters, phone) == [1, 1, 1])
     result = game.master.result()
-    expect("from new cards to the result: 3 delivered and 2 captured", (result.delivered, result.captured) == (3, 2))
+    expect("from new cards to the result: 3 delivered and 3 captured", (result.delivered, result.captured) == (3, 3)
+           and game.master.handed_in(1) and game.master.handed_in(2))
+
+
+def test_player(folder):
+    """What a player's phone does with its tokens."""
+    game = Game(folder)
+    old, _ = game.join(2)
+    hunter = Taking(game, old, c.HUNTER)
+    chips = [game.ready("NTAG213") for _ in range(3)]
+    for chip in chips[:2]:
+        game.team.load(tap(chip), START)
+        hunter.take(chip)
+    expect("without an answer everything stays to be handed in", hunter.hand_in(lose_answer=True) == [1, 1]
+           and len(hunter.player.to_hand_in()) == 2 and hunter.hand_in() == [1, 1] and not hunter.player.to_hand_in())
+    expect("T8: the tokens stay on the phone after that", len(hunter.tokens()) == 2)
+    game.team.load(tap(chips[2]), START)
+    hunter.take(chips[2])
+    expect("only what is new is handed in next time", hunter.hand_in() == [1] and old.score() == 3)
+    before = hunter.player.code
+    hunter.player.scan(old.player_code(c.HUNTER, NOW + 60))
+    expect("J8: a refreshed code of the same leader changes nothing", hunter.player.code != before and not hunter.player.to_hand_in())
+    late = Taking(game, old, c.HUNTER)
+    game.team.load(tap(chips[2]), START)
+    late.take(chips[2])
+    with late.store.change() as state:
+        state["tokens"].update((game.token(1, number).hex(), False) for number in range(1000, 1500))
+    sending, old_key = late.player.hand_in(late.phone.public), late.player.code.hand_in_key
+    request = next(sending)
+    game.master.replace_leader(2, NOW + 90)
+    new, phone = game.join(2)
+    late.player.scan(new.player_code(c.HUNTER, NOW + 100))
+    late.player.handed_in(request.tokens, old_key)
+    expect("H5: the late answer of a replaced leader doesn't count", late.player.to_hand_in() == late.tokens()
+           and next(sending, None) is None)
+    other = game.join(3)[0]
+    expect("J8: a code of another team or role is refused", all(t.not_allowed(hunter.player.scan, code) for code in (
+        other.player_code(c.HUNTER, NOW), new.player_code(c.RECEIVER, NOW), game.master.leader_code(4, NOW))))
+    meaning = hunter.player.scan(new.player_code(c.HUNTER, NOW + 100))
+    hunter.reload()
+    hunter.leader = new
+    expect("H5: after the code of a new leader everything is handed in again", meaning == c.NEW_LEADER and hunter.hand_in() == [1, 1, 1]
+           and game.leader_hands_in(new, phone) == [1, 1, 1])
+    expect("J8: going back to the old leader asks first", t.not_allowed(hunter.player.scan, before)
+           and hunter.player.scan(before, confirmed=True) == c.OLD_LEADER and len(hunter.player.to_hand_in()) == 3)
+    receiver = Taking(game, game.leader, c.RECEIVER)
+    game.team.load(tap(chips[0]), START)
+    receiver.take(chips[0])
+    receiver.hand_in()
+    game.master.replace_leader(1, NOW + 90)
+    receiver.player.scan(game.join(1)[0].player_code(c.RECEIVER, NOW + 100))
+    expect("N4: a receiver has nothing to hand in again after a new leader", not receiver.player.to_hand_in())
+    expect("a leader's code is not for a player", t.not_allowed(rules.Player.join, game.folder / "x.json", game.master.leader_code(4, NOW)))
+    many = [game.token(1, number) for number in range(1, 502)]
+    with receiver.store.change() as state:
+        state["tokens"] = dict.fromkeys((token.hex() for token in many), False)
+    sizes = [(len(request.tokens), request.more, request.sequence) for request in receiver.player.hand_in(receiver.phone.public)]
+    expect("501 tokens go in two messages with their own numbers", [size[:2] for size in sizes] == [(500, True), (1, False)]
+           and sizes[1][2] == sizes[0][2] + 1)
+
+
+def test_taking_cut(folder, kind):
+    """C7: cut at every command. The same card finishes it, once."""
+    game = Game(folder)
+    hunters, phone = game.join(2)
+    for name, who in (("hunter", Taking(game, hunters, c.HUNTER)), ("receiver", Taking(game, game.leader, c.RECEIVER)),
+                      ("leader", Taking(game, hunters, phone=phone))):
+        runs, half, done = 0, 0, set()
+        for after, cut in cuts(kind):
+            if after in done:
+                continue
+            chip = game.ready(kind)
+            token = game.team.load(tap(chip), START)
+            count, told = len(who.tokens()), []
+            if not cut_at(chip, cut, after, lambda: told.append(who.take(chip))):
+                done.add(after)
+                continue
+            runs += 1
+            who.reload()
+            waiting = chip.uid in who.taker.half_taken()
+            half += waiting
+            safe = record(chip) == token or token in who.tokens() or waiting
+            safe = safe and bool(told) == (token in who.tokens())  # C9: once it is stored, the player hears that it is captured
+            late = END + 60 if record(chip) == b"" else START  # Z2: finishing is possible after the end too
+            why = refused(who.take, chip, late)
+            again = refused(who.take, chip)
+            if not (safe and why in ("", cards.EMPTY) and again == cards.EMPTY and token in who.tokens() and len(who.tokens()) == count + 1
+                    and record(chip) == b"" and cards.look(tap(chip)) == cards.Look(1, False) and not who.taker.half_taken()
+                    and not getattr(chip, "failed_logins", 0)):
+                expect(f"{kind}: taking by a {name}, cut at command {cut} ({after})", False, why)
+        expect(f"{kind}: C4: a {name} recovers from every cut, and has the token once", runs > 10 and half > 2,
+               f"{runs} cuts, {half} half taken")
+
+
+def receipt_for(token):
+    """What a flag leaves on the card. The signature is not real."""
+    fields = (1, 1, bytes(8), token[1], int.from_bytes(token[2:6]), START, token[10:17])
+    return core.RECEIPT_FIELDS.pack(*fields) + bytes(64)
+
+
+def test_taking_other_action(folder, kind):
+    """C18: after a half taken token, the card comes back with something else on it."""
+    game = Game(folder)
+    hunters, _ = game.join(2)
+    still_on, gone = 0, 0
+    for after, cut in cuts(kind):
+        if cut > 40:
+            continue
+        chip = game.ready(kind)
+        first = game.team.load(tap(chip), START)
+        hunter, receiver = Taking(game, hunters, c.HUNTER), Taking(game, game.leader, c.RECEIVER)
+        if not cut_at(chip, cut, after, lambda: hunter.take(chip)) or not hunter.taker.half_taken():
+            continue
+        still_on, gone = still_on + bool(record(chip)), gone + (not record(chip))
+        if record(chip):  # still on the card: the carrier delivers it after all
+            receiver.take(chip)
+        second = game.team.load(tap(chip), START)
+        both = [hunter.take(chip)]
+        still = hunter.again
+        still = still and cards.look(tap(chip)) == cards.Look(1, True)
+        both.append(hunter.take(chip))
+        still = still and not hunter.again
+        numbers = [int.from_bytes(token[3:6]) for token in (first, second)]
+        if not still or hunter.tokens() != [first, second] or [token.counter for token in both] != numbers:
+            expect(f"{kind}: a half taken token gets lost when the card was loaded again (command {cut}, {after})", False)
+    expect(f"{kind}: C18: a half taken token isn't lost when the card was loaded again: one tap for each", still_on and gone,
+           f"{still_on} still on the card, {gone} gone")
+
+    def half_taken(wipe=True):
+        chip = game.ready(kind)
+        token = game.team.load(tap(chip), START)
+        hunter = Taking(game, hunters, c.HUNTER)
+        with hunter.store.change() as state:
+            state["taking"][chip.uid.hex()] = token.hex()
+        if wipe:
+            put(chip, b"")
+        return chip, token, hunter
+
+    chip, token, hunter = half_taken()
+    second = game.team.load(tap(chip), START)
+    for what, contents_now in (("a receipt for another token", receipt_for(second)), ("a receipt without a token", b"\x52" + bytes(89)),
+                               ("unknown contents", bytes(50))):
+        chip, token, hunter = half_taken()
+        put(chip, contents_now)
+        hunter.take(chip, END + 60)
+        expect(f"{kind}: C18: {what} on the card doesn't erase a half taken token", hunter.tokens() == [token]
+               and record(chip) == contents_now and not hunter.taker.half_taken())
+    chip, token, hunter = half_taken()
+    game.restore(chip)
+    hunter.take(chip, END + 60)
+    expect(f"{kind}: C18: nor does restoring the card", hunter.tokens() == [token] and not hunter.taker.half_taken())
+    chip, token, hunter = half_taken(wipe=False)
+    if kind != "NTAG424":
+        chip.memory[60:64] = bytes(4)
+        expect(f"{kind}: a token that is still on a card without a team is not claimed", refused(hunter.take, chip) == cards.NOT_GAME
+               and not hunter.tokens() and hunter.taker.half_taken() == [chip.uid])
+    chip, token, hunter = half_taken(wipe=False)
+    expect(f"{kind}: after the end, a token that is still on the card stays there, and the phone stops asking for it",
+           refused(hunter.take, chip, END) == cards.OVER and record(chip) == token and not hunter.taker.half_taken())
+    chip, token, hunter = half_taken()
+    put(chip, receipt_for(token))
+    expect(f"{kind}: a half taken token that a flag took is not claimed", refused(hunter.take, chip) == cards.EMPTY and not hunter.tokens()
+           and not hunter.taker.half_taken())
+
+
+def test_nothing_lost(folder, kind):
+    """Random loading and taking by three phones, half of it cut off. Every token that was ever on the card is still somewhere."""
+    random = Random("taking " + kind)
+    for _ in range(40):
+        game = Game(folder)
+        hunters, phone = game.join(2)
+        people = [Taking(game, hunters, c.HUNTER), Taking(game, game.leader, c.RECEIVER), Taking(game, hunters, phone=phone)]
+        chip, seen, history = game.ready(kind), set(), []
+        for _ in range(16):
+            who = random.choice([None, None, *people])
+            cut, after = random.randrange(1, 40), random.choice((False, True) if kind == "NTAG424" else (False, True, "erased"))
+            cut = cut if random.random() < .5 else 9999
+            history.append((people.index(who) if who else "load", cut, after))
+            try:
+                cut_at(chip, cut, after, (lambda: who.take(chip)) if who else lambda: game.team.load(tap(chip), START))
+            except cards.CardRefused as exc:
+                history[-1] += (exc.reason,)
+            seen |= {record(chip)} - {b""}
+            there = {record(chip), *(bytes.fromhex(half) for one in people for half in one.store.state["taking"].values()),
+                     *(token for one in people for token in one.tokens())}
+            if not seen <= there:
+                expect(f"{kind}: a token was lost", False, str(history))
+        for who in people:
+            for _ in range(2):  # a half taken one, and what is on the card now
+                refused(who.take, chip)
+        people[0].hand_in()
+        people[1].hand_in()
+        game.leader_hands_in(hunters, phone)
+        result = game.master.result()
+        if result.delivered + result.captured != len(seen):
+            expect(f"{kind}: every token counts once", False, f"{len(seen)} {result} {history}")
+    expect(f"{kind}: after 40 random histories no token is lost, and each counts exactly once", True)
 
 
 def halfway_right(chip, action):
@@ -491,7 +810,8 @@ def test_used_since(folder, kind):
             stopped = 0
             for cut in range(1, 200):
                 chip = new_chip()
-                if cut_at(chip, cut, False, lambda: game.prepare(chip)) and chip.settings[2] == core.GAME_SETTINGS and chip.versions[3] == 1:
+                if cut_at(chip, cut, False, lambda: game.prepare(chip)) and (
+                        chip.settings[2], chip.versions[3]) == (core.GAME_SETTINGS, 1):
                     chip.file = b"\5hello".ljust(128, b"\0")
                     if refused(game.prepare, chip) != cards.NOT_EMPTY or chip.file[:6] != b"\5hello":
                         expect(f"NTAG424: other contents after preparing was cut at command {cut} are wiped", False)
@@ -655,8 +975,9 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temporary:
         for kind_of_card in sys.argv[1:] or KINDS:
             for test in (test_preparing, test_loading, test_teams, test_cut, test_restore_unfinished, test_other_action,
-                         test_used_since, test_mixed):
+                         test_used_since, test_mixed, test_taking, test_limit, test_taking_cut,
+                         test_taking_other_action, test_nothing_lost):
                 test(temporary, kind_of_card)
-        for test in (test_whole_chain, test_order, test_example, test_refused_cards):
+        for test in (test_whole_chain, test_player, test_order, test_example, test_refused_cards):
             test(temporary)
     print(f"ALL PASSED ({t.passed})")

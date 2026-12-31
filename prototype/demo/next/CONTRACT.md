@@ -5,8 +5,10 @@ teams, a phone as Game Master, one join code for all hunters, and handing in to 
 
 **Status:** draft, 31 December 2026. **Built in Python:** the formats; the rules for
 joining, handing in, counting and replacing a leader ([rules.py](rules.py)); and preparing and restoring cards, adding them to a team, and
-making and loading tokens ([cards.py](cards.py)). The cards are tested **only on simulated ones**, not on a reader. **Not built:** taking a
-token off a card, a Game Master who also leads a team, Bluetooth, and the apps. The demo and its tests follow the current contract until this one is
+loading and taking tokens ([cards.py](cards.py)). On the reader this ran on a real NTAG424: the
+whole chain, and every command that changes the card with the connection broken off before and after it. Not yet on a real NTAG213, 215 or
+216, not with a card that is really pulled away, and not with a phone ([real_card.py](tests/real_card.py)). **Not built:** a Game
+Master who also leads a team, Bluetooth, and the apps. The demo and its tests follow the current contract until this one is
 built; then it replaces the sections it names. Everything that isn't named stays as it is. Section 8 has the decisions of the project
 owner.
 
@@ -81,7 +83,8 @@ structure:
 - **T11** The Game Master refuses a token with a leader number that was never given out, one with a mark that doesn't belong to that leader,
   and one that a replaced leader made more than 2 minutes after being replaced. A token that was accepted before stays accepted (H5).
 - **T12** With a limit on the number of tokens, the Game Master refuses a token with a counter above it. The leader's phone stops at the
-  limit by itself; this is for a modified app. A leader of hunters refuses such a token too.
+  limit by itself; this is for a modified app. A leader of hunters refuses such a token too, also
+  when hunting. A hunter's phone doesn't know the limit.
 - **T13** For everyone except the Game Master, two tokens are the same only if all 89 bytes are. They can't check the mark, so a false token
   could otherwise take the place of the real one with that number. So a hunter's phone also compares all bytes, and not the number, in step 3
   of taking a token. A leader hands in both, and the Game Master counts the real one.
@@ -112,6 +115,11 @@ team. The status stays information and not proof (C2).
   team only after a question.
 - **C15** A leader loads a token only onto a card with the own team in its status. A card that an earlier leader of the team added can be
   loaded at once, and then counts as added.
+- **C18** If a phone has a half taken token (saved as pending, C7) and the card comes back **without that token**, the token counts as taken
+  by this phone, also when the card carries another one by now. That is all this tap does: a new token needs another tap. Only a flag's
+  receipt **for that token** (same team, number and card) shows that it was not this phone. Unknown contents, or a card that was restored,
+  don't stop it either. After the end of the game this still works; but if the token is still on the card then, it stays there, and the
+  phone stops asking for the card.
 
 **NTAG21x:** the team is on page 15, which now changes once, when a leader adds the card. A page that is being written can end up as zeros
 when the card is pulled away, and then it is no longer a game card. Therefore:
@@ -234,3 +242,10 @@ When the Game Master replaces a leader (G47):
   GUI design has no screen for that.
 - A leader's phone that breaks loses what it received. The hunters still have their copies (T8), if they come back.
 - A pending token whose card never comes back is still not handed in.
+- A phone can't see who emptied a card (C18). If a hunter's tap breaks off **before** the card is emptied, the carrier then delivers the
+  token, and the hunter taps the same card again, the hunter claims it too, and captured beats delivered. The token still counts once.
+  In the same way a hunter can claim a token that another hunters' team took (the first to hand in gets the point), or one that the Game
+  Master cleared. It also works on purpose: tap, pull away early, and tap the card again later. And a forged receipt can erase a half taken
+  token, because a phone can't check the signature of a flag.
+- What a **leader took while hunting** is only on that phone. If it breaks, or if the leader is replaced before handing in, those tokens
+  don't count.
