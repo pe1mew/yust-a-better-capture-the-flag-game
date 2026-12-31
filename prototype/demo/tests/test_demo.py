@@ -252,6 +252,32 @@ def test_keys(new_master):
     expect("a card from the older version can be restored", old.keys == FACTORY and factory_new(old))
 
 
+def test_restore_unfinished(new_master):
+    """A card whose onboarding broke off must be restored completely, also if none of its keys was replaced yet."""
+    master, runs = new_master("unfinished"), 0
+    master.set_found_url(LINK)
+    for after in (False, True):
+        for cut in range(1, 200):
+            chip = SimCard()
+            if not interrupted(chip, lambda: master.onboard(tap(chip)), cut, after):
+                master.reset(tap(chip))
+                break
+            runs += 1
+            master.reset(tap(chip))
+            if not (factory_new(chip) and chip.keys == FACTORY and chip.versions == [1] * 5 and not chip.failed_logins
+                    and not master.state["cards"]):
+                expect(f"restoring after onboarding was cut at {cut}, after={after}", False)
+    expect(f"a card is restored completely after {runs} interruptions of onboarding", runs > 100)
+
+    chip = SimCard()
+    chip.file = b"\5hello".ljust(128, b"\0")
+    before = chip.file, dict(chip.files), dict(chip.settings)
+    refused = refuses(master.onboard, tap(chip))
+    master.reset(tap(chip))
+    expect("restoring leaves the contents of another app alone", "not empty" in refused
+           and before == (chip.file, chip.files, chip.settings) and not master.state["cards"])
+
+
 def test_ntag21x(new_master, phone, kind):
     """NTAG213, 215 or 216 tags, next to NTAG424 cards in the same game."""
     master, tag, card = new_master(f"ntag{kind}"), SimTag(kind=kind), SimCard()
@@ -624,6 +650,7 @@ def main(folder):
     if PART in ("all", "cards"):
         test_cards(new_master, phone)
         test_keys(new_master)
+        test_restore_unfinished(new_master)
         for kind in (213, 215, 216):
             test_ntag21x(new_master, phone, kind)
     if PART in ("all", "bluetooth"):

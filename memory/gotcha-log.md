@@ -20,6 +20,13 @@
 
      The lesson and the action, not the story of the session. Above ~3,000 characters it belongs in a topic file. -->
 
+### [RESOLVED] Restoring a half onboarded card kept its public file changed (2026-12-31)
+**Problem**: After onboarding an NTAG424 broke off early, the demo Master's restore said "already has its factory keys", left the link and
+settings on the card, and deleted its backup.
+**Root cause**: It judged by the key versions alone. The public file changes before the first key does.
+**Fix**: What is in the key file decides: a known card is always restored in full. Test an action that follows a *different* broken-off one,
+and not only its own repetition.
+
 ## Promoted
 
 <!-- Lessons moved up to a topic file, the memory index or CLAUDE.md. Keep counting after promotion: a recurrence means
@@ -35,3 +42,4 @@
 
 | Date | Finding shape | Check | Status | Occurrences |
 |------|---------------|-------|--------|-------------|
+| 2026-12-31 | Restoring after a broken-off onboarding is incomplete | `prototype/demo/tests/test_demo.py`, `test_restore_unfinished` | live | 0 |

@@ -377,15 +377,15 @@ class Master:
             self._reset_tag(card)
             return
         versions = key_versions(card)
-        if ONBOARDED not in versions:
-            if self.state["cards"].pop(uid, None):
-                self._save()
+        if uid not in self.state["cards"]:
+            if ONBOARDED in versions:
+                raise CardError("this card was not onboarded by this Master")
             self.say("This card already has its factory keys")
             return
-        if uid not in self.state["cards"]:
-            raise CardError("this card was not onboarded by this Master")
+        # A known card with only factory keys: onboarding or restoring broke off, and the public file may still be changed.
         self._login(card, 3, versions[3])
-        card.write(FILE_NO, FACTORY_CONTENTS)
+        if ONBOARDED in versions or card.read(FILE_NO, 1) == b"\0":  # otherwise it holds something of another app
+            card.write(FILE_NO, FACTORY_CONTENTS)
         self.state["pending"].pop(uid, None)
         self._save()
         saved = self.state["cards"][uid]
