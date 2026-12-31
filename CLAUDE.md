@@ -1,5 +1,5 @@
 ---
-stack: Python 3.11+ (Master, card tests), Java without libraries (two Android apps, minSdk 26), Swift (Bluetooth helper on macOS)
+stack: Python 3.11+ (Master, card tests), Java without libraries (two Android apps, minSdk 26), Swift (iPhone demo app, iOS 16+; Bluetooth helper on macOS)
 status: Prototype
 repo: github.com/pe1mew/yust-a-better-capture-the-flag-game
 framework: agent-ready-projects v1.57.0
@@ -44,9 +44,10 @@ computer as Master. `prototype/gui` shows how the app should look and behave, fo
 - **The Master counts each token once, and capture beats collect** (T5).
 - **A changed format gets a new version number**, together with `CONTRACT.md`, `PROTOCOL.md` and new worked examples in
   `prototype/demo/tests/examples.json` (made by `make_examples.py`).
-- **Python and Java must agree.** The Master and the app each implement the card and message formats; change both, and let `test_demo.py`
-  check them against each other.
-- **No Android imports in the GUI's `engine/` or in the demo classes that `test_demo.py` compiles**: the tests build them with plain `javac`.
+- **Python, Java and Swift must agree.** The Master and both demo apps each implement the card and message formats; change all three, and
+  let `test_demo.py` check each app against the Master.
+- **No Android imports in the GUI's `engine/` or in the demo classes that `test_demo.py` compiles, and nothing iPhone-only in
+  `ios/CTFDemo/Core/`**: the tests build them on a computer.
 - **Every GUI text is in both `values/strings.xml` and `values-nl/strings.xml`**, never fixed in the code (G9).
 - **The app needs no internet and never asks for a name** (G3, G4). Players are children.
 - **Never claim that something works on real hardware unless it ran there.** The READMEs list what is tested on cards and phones, what only
@@ -66,6 +67,7 @@ prototype/
     master_app.py + ble_link.py      window and Bluetooth on Linux (GTK, BlueZ)
     mac_app.py + mac_ble.py          window and Bluetooth on a Mac (Tk, mac/Helper.swift)
     android/                         the demo app: Capture (cards), Exchange (messages), MessageServer (Bluetooth)
+    ios/                             the same app for iPhone: CTFDemo/Core (cards, messages) and CTFDemo/Phone (NFC, Bluetooth, screen)
     tests/                           Master and app code against each other, on simulated cards and connections
   gui/
     android/…/engine/       behaviour without Android; Ports.java is the border with the outside world
@@ -84,6 +86,7 @@ The phone announces itself over Bluetooth LE and the Master connects to it. Mess
 | `prototype/demo/ntag21x.py` | Cheaper cards: NTAG213, 215, 216 |
 | `prototype/demo/android/app/src/main/java/nl/pe1mew/ctfdemo/Capture.java` | Taking a token off a card |
 | `prototype/demo/android/app/src/main/java/nl/pe1mew/ctfdemo/Exchange.java` | The phone's side of the messages |
+| `prototype/demo/ios/CTFDemo/Core/` | The same card and message code for iPhone, also built on a Mac by the tests |
 | `prototype/demo/tests/test_demo.py` | Main test: cards and messages, with every connection cut |
 | `prototype/demo/tests/test_mac.py` | The Mac's window and Bluetooth link |
 | `prototype/gui/android/app/src/main/java/nl/pe1mew/ctfgui/engine/Game.java` | All behaviour of the GUI app |
@@ -100,7 +103,9 @@ and a JDK of 17 or newer; `$JDK` is its folder.
 python3 prototype/demo/tests/test_demo.py "$JDK" cards
 python3 prototype/demo/tests/test_demo.py "$JDK" bluetooth
 
-# Only on a Mac: window and Bluetooth link
+# Only on a Mac: the iPhone app's code, then the window and Bluetooth link
+python3 prototype/demo/tests/test_demo.py swift cards
+python3 prototype/demo/tests/test_demo.py swift bluetooth
 python3 prototype/demo/tests/test_mac.py "$JDK"
 
 # GUI behaviour

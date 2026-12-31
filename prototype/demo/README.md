@@ -82,11 +82,17 @@ end that ("Caller not in foreground"), and then all cards keep going to the clos
 that it gave to Android. Tested on the phone: the page opens after leaving the app with the home button and by swiping it away, and with
 the app open the card goes to the app.
 
-**The Master on a Mac** works with real hardware too (31 December 2026): macOS 27, an ACR1252U, an NTAG424 DNA and a Samsung Galaxy S9
-(Android 10). The phone joined as a hunter, took two tokens and handed them in, in two goes. Each Bluetooth connection took about 0.8 s.
-For the second token, two taps lost contact before the third succeeded, and it was counted once. The card was restored afterwards.
+**The Master on a Mac** works with real hardware too (31 December 2026): macOS 27, an ACR1252U, an NTAG424 DNA, an NTAG21x tag and a Samsung Galaxy S9
+(Android 10). The phone joined as a hunter, took a token from each card and handed them in, in two goes. Each Bluetooth connection took about 0.8 s.
+For the second token, two taps lost contact before the third succeeded, and it was counted once.
 
-Not tested at all: the lost and found link on an iPhone, NTAG213 and 216, other shapes than cards, phones other than the Galaxy S23 and S9, a copy on a tag with a changeable UID, the longest waiting times, a large hand-in, and two
+**The iPhone app** (`ios/`) does the same as the Android app. Its card, message and storage code passes the same tests on simulated cards
+and connections as the Android code. It works on real hardware too (31 December 2026): an iPhone XR with iOS 18.7 and the Master on a Mac.
+The phone checked a card, joined as a hunter with the QR, took a token from an NTAG424 DNA and one from an NTAG21x tag, one of them after
+the card was pulled away on purpose, and handed in both at once. Each was counted once. Joining as a collector was not tried on it, nor a
+Linux Master.
+
+Not tested at all: the lost and found link on an iPhone, NTAG213 and 216, other shapes than cards, phones other than the Galaxy S23, the Galaxy S9 and the iPhone XR, a copy on a tag with a changeable UID, the longest waiting times, a large hand-in, and two
 phones handing in at once.
 
 ## Demo steps
@@ -151,6 +157,18 @@ with `JAVA_HOME` and `ANDROID_HOME` set and the phone connected with USB debuggi
 ./gradlew installDebug
 ```
 
+iPhone app: needs a Mac with Xcode 16 or newer, an iPhone with NFC and iOS 16 or newer, and a **paid** Apple developer account: Apple
+doesn't allow NFC with a free one. Put your team in `ios/Local.xcconfig`, which git ignores: `DEVELOPMENT_TEAM = ABCDE12345`. Then open
+`ios/CTFDemo.xcodeproj` in Xcode, choose the iPhone and press Run. The first time, Xcode registers the app with NFC in your account.
+
+What is different on an iPhone:
+
+- An app can't wait for a card by itself. The player presses **Take a token** (before joining: **Scan a card**) or **Check a card**, and
+  iOS shows its own panel. One press reads one card, so a card that is held still is not read twice.
+- After a tap that failed, the panel stays open for the same card, for at most 60 seconds.
+- iOS doesn't report MIFARE Classic cards at all, so the app can't say that it is a wrong card.
+- The phone's key is in the Secure Enclave, the iPhone's own key storage.
+
 ## Tests
 
 `tests/test_demo.py [path to a JDK] [cards | bluetooth]` runs without a reader, card or phone. It lets the Master's code and
@@ -158,6 +176,8 @@ the app's card code work on the same simulated card, cuts the connection before 
 command, and tries changed, copied and repeated tokens. It does the same for the hand-in, and checks both
 sides against the worked examples in `tests/examples.json`. After a change to the formats, make new examples with
 `tests/make_examples.py`.
+
+`tests/test_demo.py swift [cards | bluetooth]` does the same with the code of the iPhone app, on a Mac with Xcode.
 
 `tests/test_mac.py <path to a JDK>` does the same for the Mac's window and Bluetooth link: joining and handing in with the app's own
 code, also after a broken connection. The Bluetooth itself is pretended there.

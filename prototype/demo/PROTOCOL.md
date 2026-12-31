@@ -124,6 +124,9 @@ advertises the service only while it has a message for the Master.
 
 Reads can come in pieces with a growing offset. Every new connection starts from the beginning.
 
+An iPhone isn't told when a connection starts or ends. So the Master starts every connection by selecting part 0, and an iPhone then
+forgets the parts of an earlier answer. It can't close a connection either: without requests for 15 s it only counts the Master as gone.
+
 ### Message, from phone to Master
 
 The phone has one lasting P-256 key pair, the **phone key**, kept in secure storage. For every message it

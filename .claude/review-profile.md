@@ -6,7 +6,7 @@ Read by `review-changes` Step 1. This is this repo's half of that skill; the ski
 
 | Tier | File patterns | Depth |
 |------|-------------|-------|
-| **HIGH** | `prototype/demo/CONTRACT.md`, `prototype/demo/PROTOCOL.md`, `prototype/demo/*.py`, `prototype/ntag424.py`, `prototype/06_replace_keys.py`, `prototype/demo/android/app/src/main/**`, `prototype/demo/tests/examples.json`, `prototype/demo/tests/make_examples.py`, `**/.gitignore`, `.claude/review-profile.md` | Full battery (3-4 lenses) |
+| **HIGH** | `prototype/demo/CONTRACT.md`, `prototype/demo/PROTOCOL.md`, `prototype/demo/*.py`, `prototype/ntag424.py`, `prototype/06_replace_keys.py`, `prototype/demo/android/app/src/main/**`, `prototype/demo/ios/**`, `prototype/demo/tests/examples.json`, `prototype/demo/tests/make_examples.py`, `**/.gitignore`, `.claude/review-profile.md` | Full battery (3-4 lenses) |
 | **MEDIUM** | `CLAUDE.md`, `design/**`, `prototype/*.py`, `prototype/**/README.md`, `prototype/demo/mac/**`, `prototype/demo/tests/**`, `prototype/gui/GUI-DESIGN.md`, `prototype/gui/android/**` | Two lenses (adversarial + doc-accuracy) |
 | **LOW** | `memory/**`, `documentation/**`, `prototype/gui/artwork/**`, `prototype/gui/FEEDBACK.md`, `prototype/gui/GUI-NOTES.md` | One lens (adversarial) |
 
@@ -35,6 +35,8 @@ or newer.
 python3 prototype/demo/tests/test_demo.py "$JDK" cards
 python3 prototype/demo/tests/test_demo.py "$JDK" bluetooth
 python3 prototype/demo/tests/test_mac.py "$JDK"    # only on a Mac
+python3 prototype/demo/tests/test_demo.py swift cards        # only on a Mac
+python3 prototype/demo/tests/test_demo.py swift bluetooth    # only on a Mac
 (cd prototype/gui/android && javac -d /tmp/engine app/src/main/java/nl/pe1mew/ctfgui/engine/*.java tests/EngineTest.java && java -cp /tmp/engine EngineTest)
 ```
 
@@ -45,9 +47,9 @@ python3 prototype/demo/tests/test_mac.py "$JDK"    # only on a Mac
 
 ## Project lenses
 
-- `two-implementations` — fires on: `prototype/demo/*.py`, `prototype/demo/android/app/src/main/**`, `prototype/demo/PROTOCOL.md`
-  *The card and message formats exist twice, in Python and in Java. For each changed format, length, constant, status or waiting time, find
-  the other implementation and the row in PROTOCOL.md or CONTRACT.md. Report MISMATCH with both places, or MATCH with what you compared.*
+- `two-implementations` — fires on: `prototype/demo/*.py`, `prototype/demo/android/app/src/main/**`, `prototype/demo/ios/**`, `prototype/demo/PROTOCOL.md`
+  *The card and message formats exist three times: in Python, Java and Swift. For each changed format, length, constant, status or waiting time, find
+  the other implementations and the row in PROTOCOL.md or CONTRACT.md. Report MISMATCH with both places, or MATCH with what you compared.*
 - `both-languages` — fires on: `prototype/gui/android/app/src/main/**`
   *Every text is in values/strings.xml and values-nl/strings.xml with the same placeholders, and none is fixed in the code. Report the
   names that are missing or differ.*

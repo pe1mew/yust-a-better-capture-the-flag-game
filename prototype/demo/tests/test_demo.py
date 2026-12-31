@@ -2,7 +2,9 @@
 """Tests the demo without a reader, card or phone: the Master's code and the app's real card code
 work on the same simulated card, with the connection cut at every possible moment.
 
-usage: test_demo.py [path to a JDK] [cards | bluetooth]
+usage: test_demo.py [path to a JDK | swift] [cards | bluetooth]
+
+With a JDK it tests the Android app's code, and with "swift", on a Mac, that of the iPhone app.
 
 The two parts don't depend on each other, so they can run at the same time.
 """
@@ -22,7 +24,8 @@ import ntag21x  # noqa: E402
 import messages  # noqa: E402
 from sim_card import FACTORY_FILE, SimCard, SimTag  # noqa: E402
 
-JDK = Path(sys.argv[1]) if len(sys.argv) > 1 else None
+SWIFT = sys.argv[1:2] == ["swift"]
+JDK = Path(sys.argv[1]) if len(sys.argv) > 1 and not SWIFT else None
 PART = sys.argv[2] if len(sys.argv) > 2 else "all"
 FACTORY = [bytes(16)] * 5
 
@@ -36,14 +39,25 @@ def tap(chip):
 
 class Phone:
     def __init__(self, folder):
+        self.process = subprocess.Popen(self._swift(folder) if SWIFT else self._java(folder), text=True,
+                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+
+    @staticmethod
+    def _swift(folder):
+        sources = [*(DEMO / "ios/CTFDemo/Core").glob("*.swift"), DEMO / "tests/PhoneRunner.swift"]
+        program = str(Path(folder) / "PhoneRunner")
+        subprocess.run(["swiftc", "-parse-as-library", "-o", program, *map(str, sources)], check=True)
+        return [program]
+
+    @staticmethod
+    def _java(folder):
         tool = lambda name: str(JDK / "bin" / name) if JDK else name  # noqa: E731
         app = DEMO / "android/app/src/main/java/nl/pe1mew/ctfdemo"
         sources = [app / f"{name}.java" for name in ("Ntag424", "CardStatus", "Capture", "Exchange", "Identity",
                                                  "GameCard", "Ntag424Card", "Ntag21xCard", "TapGuard")]
         sources.append(DEMO / "tests/PhoneRunner.java")
         subprocess.run([tool("javac"), "-d", folder, *map(str, sources)], check=True)
-        self.process = subprocess.Popen([tool("java"), "-cp", folder, "PhoneRunner"], text=True,
-                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        return [tool("java"), "-cp", folder, "PhoneRunner"]
 
     def _say(self, text):
         self.process.stdin.write(text + "\n")
@@ -307,11 +321,12 @@ def test_ntag21x(new_master, phone, kind):
     master.reset(tap(tag))
     expect("restoring a tag puts everything back", tag.memory == original)
     expect("locks, settings and password were never written", tag.written <= GAME_PAGES)
-    # Found and lost times as measured on a Galaxy S23 with a tag that was held against it.
-    line = phone.ask("guard e1@0@490 e1@723@1513 e1@1742@2112 e1@2551@3961 e1@4409@5179")
-    expect("a held tag that is lost for a moment is one tap", line == "tap held held held held", line)
-    line = phone.ask("guard e1@0@400 e2@700@900 e1@1200@1300 e1@2900@3000")
-    expect("another card, or the same one after a while, is a new tap", line == "tap tap tap tap", line)
+    if not SWIFT:  # an iPhone reads one card each time the player presses the button
+        # Found and lost times as measured on a Galaxy S23 with a tag that was held against it.
+        line = phone.ask("guard e1@0@490 e1@723@1513 e1@1742@2112 e1@2551@3961 e1@4409@5179")
+        expect("a held tag that is lost for a moment is one tap", line == "tap held held held held", line)
+        line = phone.ask("guard e1@0@400 e2@700@900 e1@1200@1300 e1@2900@3000")
+        expect("another card, or the same one after a while, is a new tap", line == "tap tap tap tap", line)
     locked = SimTag("04EE11BB22CC55", kind)
     locked.memory[10] = 0x0F
     expect("a locked tag is refused", "locked" in refuses(master.onboard, tap(locked)))
@@ -576,6 +591,13 @@ def test_examples(phone, folder):
            and all(master.card_key(token[10:17], n).hex() == k for n, k in enumerate(examples["card_keys"]))
            and master._token_valid(token) and master.grant_valid(bytes.fromhex(examples["grant"])))
     test_tag_example(master, phone, examples)
+    if SWIFT:  # on Android this part is in the screen, which can't run here
+        used = " ".join(["2 1", setup["pub"], setup["mk"], setup["inv"]])
+        wrong = [json.dumps({**setup, **change}) for change in
+                 ({"ctfdemo": 4}, {"role": 3}, {"inv": "00"}, {"pub": "04" + "00" * 64}, {"mk": "zz"})]
+        expect("examples: the setup QR is read, and a wrong one refused",
+               phone.ask("setup " + examples["setup_qr"]) == used
+               and all(phone.ask("setup " + text) == "wrong" for text in [*wrong, "hello"]))
     for name in ("join", "hand_in"):
         e = examples[name]
         phone._say(f"fixed {setup['mk']} {e['content']} {e['signature']} {e['message_private_key']} "

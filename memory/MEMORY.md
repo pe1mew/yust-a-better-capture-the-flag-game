@@ -16,10 +16,9 @@ Last audit: never
 
 *31 December 2026, branch `prototype`.*
 
-- **Demo:** the whole chain ran on real hardware, on Linux with a Galaxy S23 and on a Mac with a Galaxy S9. What is and isn't tested is in
+- **Demo:** the whole chain ran on real hardware, on Linux with a Galaxy S23, and on a Mac with a Galaxy S9 and an iPhone XR. What is and isn't tested is in
   `prototype/demo/README.md`, under Results.
-- **Master on a Mac** (`mac_app.py`, `mac_ble.py`, `mac/Helper.swift`): written and tried on 31 December. Not committed at that moment;
-  `git log -- prototype/demo/mac_app.py` tells whether it is now.
+- **iPhone demo app** (`prototype/demo/ios`): works on a real iPhone XR, with both kinds of card (31 December).
 - **GUI app:** design version 3 is built. It waits for acceptance by the project owner: every role, both themes and languages, by day and
   in the dark (`prototype/gui/GUI-DESIGN.md`, section 12).
 - **Next, not started:** a new version of the contract and protocol, so that the GUI app can use the demo's real functions. The shared join
@@ -48,4 +47,4 @@ Found on 31 December by comparing `Ports.java` and `Game.java` with the demo. Re
 
 - Cards: NTAG424 DNA, with NTAG213, 215 and 216 as cheaper cards with less protection → `prototype/demo/CONTRACT.md`, section 7
 - Lost and found is a web page, not a telephone number → `prototype/demo/CONTRACT.md`, section 9
-- The iPhone app comes after the GUI design is accepted → `prototype/gui/FEEDBACK.md`
+- The iPhone version of the GUI app comes after the GUI design is accepted → `prototype/gui/FEEDBACK.md`
