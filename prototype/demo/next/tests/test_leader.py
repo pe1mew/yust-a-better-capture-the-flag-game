@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Tests the leader's part of the app for the next version against the Python version: joining, the codes for players, adding cards and
-loading tokens.
+"""Tests the leader's part of the app for the next version against the Python version: joining, the codes for players, adding cards,
+loading tokens, receiving those of hunters, and handing in. Still without Bluetooth.
 
-The tests of test_cards.py run again, with the app's Java code as the phone of every leader. The Game Master and the cards are the Python
-version, and so is what the app doesn't have yet: receiving tokens of hunters, handing in, and a leader who hunts. On simulated cards; no
-phone, reader or card.
+The tests of test_cards.py and test_rules.py run again, with the app's Java code as the phone of every leader. The Game Master and the cards
+are the Python version, and so is what the app doesn't have yet: a leader who hunts. On simulated cards; no phone, reader or card.
 
 usage: test_leader.py JDK [formats | NTAG424 | NTAG213 | NTAG215 | NTAG216 | blank-NTAG213 ...]   without a part: all of them
 """
@@ -23,6 +22,7 @@ sys.path.insert(0, str(HERE))
 import test_hunter as h  # noqa: E402  (first: it makes the other modules findable)
 from test_hunter import answer  # noqa: E402
 from test_cards import END, NOW, START, SimTag, c, cards, contents, expect, record, refused, rules, tap, x  # noqa: E402
+import test_rules as r  # noqa: E402
 from test_rules import Phone  # noqa: E402
 
 t = h.t
@@ -39,11 +39,14 @@ class File:
     @property
     def state(self):
         first, *lines, last = self.path.read_text().splitlines()
-        assert (first, last) == ("ctf-leader 1", "end"), "not a complete file"
+        assert (first, last) == ("ctf-leader 2", "end"), "not a complete file"
         rows = [line.split(" ") for line in lines]
         one = {row[0]: row[1:] for row in rows}
         return {"joined": one["joined"][0], "master_key": one["master"][0], "message_key": one["message"][0],
-                "issued": int(one["issued"][0]), "cards": [row[1] for row in rows if row[0] == "card"],
+                "issued": int(one["issued"][0]), "sequence": int(one["sequence"][0]),
+                "tokens": {row[1]: {"serial": "-".join(map(str, (*bytes.fromhex(row[1][2:6]), int(row[1][6:12], 16)))), "phone": row[2]}
+                           for row in rows if row[0] == "token"},
+                "cards": [row[1] for row in rows if row[0] == "card"],
                 "adding": {row[1]: {"team": int(row[2]), "at": int(row[3]), "message": row[4].replace("-", "")}
                            for row in rows if row[0] == "adding"},
                 "loading": {row[1]: row[2] for row in rows if row[0] == "loading"},
@@ -57,6 +60,7 @@ class JavaLeader(PythonLeader):
     def join(cls, path, joined, master_key, sequence=0, issued=0):
         java = Path(path).with_suffix(".txt")
         answer(h.app.ask("lead", java, joined.to_bytes().hex(), master_key.hex(), java.parent))
+        java.write_text(java.read_text().replace("issued 0\nsequence 0\n", f"issued {issued}\nsequence {sequence}\n"))
         super().join(path, joined, master_key, sequence)
         with rules.Store(path).change() as state:
             state["message_key"] = File(java).state["message_key"]
@@ -66,16 +70,49 @@ class JavaLeader(PythonLeader):
         self.java = Path(path).with_suffix(".txt")
         super().__init__(path)
         answer(h.app.ask("openleader", self.java))
+        self.phone = Phone()  # only signs what a test looks into
 
     @property
     def state(self):
-        return {**self.store.state, **File(self.java).state}
+        java = File(self.java).state
+        return {**self.store.state, **java, "tokens": {**self.store.state["tokens"], **java["tokens"]}}
+
+    def add(self, tokens, phone):
+        return list(map(int, answer(h.app.ask("addtokens", self.java, phone.hex(), *(token.hex() for token in tokens))).split()))
+
+    def _own_tokens(self):
+        """What this leader took while hunting, which Python still does."""
+        for token, entry in self.store.state["tokens"].items():
+            self.add([bytes.fromhex(token)], bytes.fromhex(entry["phone"]))
+
+    def score(self):
+        self._own_tokens()
+        return int(answer(h.app.ask("score", self.java)))
+
+    def receive(self, data, now):
+        reason, statuses, parts = receive(self.java, data)
+        return rules.Reply(parts, None, x.MessageError("refused by the app", reason) if reason else None, tuple(statuses))
+
+    def hand_in(self):
+        self._own_tokens()
+        yield from h.messages(self.java, self.phone, self.master_key)
+
+    def team_kind(self, kind):
+        line = answer(h.app.ask("kind", self.java, h.private(self.phone), self.phone.public.hex(), "yes" if kind == x.HUNTED else "no"))
+        return x.read_content(bytes.fromhex(line.split()[1]))
 
     def player_code(self, role, now):
         text = answer(h.app.ask("show", self.java, role, now))
         if text != c.code_text(super().player_code(role, now)):
             expect("the app's code is the same as that of Python", False, text)
         return c.read_code(text, now)
+
+
+def receive(path, data, size=500):
+    """(reason of the refusal or 0, statuses, parts of the answer)"""
+    said, parts = answer(h.app.ask("receive", path, size, data.hex())).split(";")
+    reason, *statuses = map(int, said.split())
+    return reason, statuses, [bytes.fromhex(part) for part in parts.split()]
 
 
 class JavaTeam:
@@ -154,7 +191,7 @@ def test_join(folder):
 
 def test_examples():
     examples = json.loads((HERE / "examples.json").read_text())
-    for name in ("join", "join_refused", "team_kind"):
+    for name in ("join", "join_refused", "team_kind", "hunter_hand_in", "receiver_hand_in", "leader_hand_in", "empty_hand_in"):
         e = examples[name]
         message = bytes.fromhex(answer(h.app.ask("message", e["receiver_public_key"], e["content"], *(
             e[f"{key}_key"] for key in ("phone_private", "phone_public", "message_private", "message_public")))))
@@ -268,14 +305,14 @@ def test_storage(folder):
     path = game.leader.java
     good, broken = path.read_text(), []
     lines = good.splitlines(keepends=True)
-    without = [good.replace(line, "") for line in lines if line.split(" ")[0] in ("joined", "master", "message", "issued", "end\n")]
+    without = [good.replace(line, "") for line in lines if line.split(" ")[0] in ("joined", "master", "message", "issued", "sequence", "end\n")]
     other = next(line for line in lines if line.startswith("message")).split(" ")[2].strip()
-    for damaged in ("", good[:-1], good[:len(good) // 2], good.replace("ctf-leader 1", "ctf-leader 2"), good.replace("card ", "cards "),
+    for damaged in ("", good[:-1], good[:len(good) // 2], good.replace("ctf-leader 2", "ctf-leader 1"), good.replace("card ", "cards "),
                     good.replace("issued ", "issued -"), good.replace(other, game.leader.master_key.hex()), *without):
         path.write_text(damaged)
         if not h.app.ask("openleader", path).startswith("storage") or path.read_text() != damaged:
             broken.append(damaged[:40])
-    expect("a damaged file is refused, and left as it is", len(without) == 5 and not broken, str(broken))
+    expect("a damaged file is refused, and left as it is", len(without) == 6 and not broken, str(broken))
     path.write_text(good)
     joined, master_key = game.leader.joined.to_bytes().hex(), game.leader.master_key.hex()
     expect("a saved game is never overwritten", h.app.ask("lead", path, joined, master_key, path.parent).startswith("storage")
@@ -350,11 +387,17 @@ def test_leaving_damaged(folder):
         """Leaves this damaged game. Returns whether every key is gone."""
         mine.write_text(text)
         mine.with_name("leader.txt.tmp").write_text(good)
-        return h.app.ask("openleader", mine).startswith("storage") and h.app.ask("leavedamagedleader", mine, place) == "ok" and not any(
+        return h.app.ask("openleader", mine).startswith("storage") and h.app.ask("leavedamagedleader", mine, place, NOW) == "ok" and not any(
             key in file.read_text() for file in place.iterdir() for key in secrets) and not mine.exists()
 
     assert join() == "ok"
     answer(h.app.ask("leaveleader", mine, place))  # an older number of tokens is there already
+    older, = place.iterdir()
+    mine.write_text(good[:-4])
+    older.chmod(0)
+    said = h.app.ask("leavedamagedleader", mine, place, NOW)
+    older.chmod(0o600)
+    expect("T1: if what was kept earlier can't be read, leaving fails and can be tried again", said.startswith("storage") and mine.exists())
     expect("J7: after leaving a damaged game no key is left, whatever is damaged", all(
         leave(text) for text in (good[:-4], good.replace("issued 1", "issued"), good.replace("issued", "isued"))))
     expect("T1: and this phone can't lead as the same leader any more, also if it knew an older number", join().startswith("storage")
@@ -375,6 +418,211 @@ def test_leaving_damaged(folder):
     answer(h.app.ask("leavedamaged", path, kept))
     expect("T8, J7: a hunter who leaves a damaged game keeps the tokens, and not the key of the cards", refused_to_open and not path.exists()
            and token.hex() in kept.read_text() and key not in kept.read_text() and kept.read_text().endswith("\nend\n"))
+
+
+def test_tokens_kept(folder):
+    """T8: a leader's phone keeps the hunters' tokens when it leaves, and H5: it hands them in when it is back."""
+    game = t.Game(folder)
+    leader, phone = game.join(2)
+    tokens = [game.token(1, number) for number in range(1, 4)]
+    leader.add(tokens[:2], b"hunter")
+    phone.send(game.master, next(leader.hand_in()))
+    place, joined = leader.java.parent / "app", leader.joined
+    place.mkdir()
+    mine = place / "leader.txt"
+    leader.java.rename(mine)
+    answer(h.app.ask("openleader", mine))
+    lead = lambda: h.app.ask("lead", mine, joined.to_bytes().hex(), leader.master_key.hex(), place)  # noqa: E731
+    answer(h.app.ask("leaveleader", mine, place))
+    kept, = place.iterdir()
+    expect("T8: the tokens of hunters are still there after leaving", all(token.hex() in kept.read_text() for token in tokens[:2]))
+    expect("T8, H10: and in the game again, with the number of the last message", lead() == "ok" and File(mine).state["sequence"] == 1
+           and list(File(mine).state["tokens"]) == [token.hex() for token in tokens[:2]])
+    answer(h.app.ask("addtokens", mine, b"other".hex(), tokens[2].hex()))
+    good = mine.read_text()
+    mine.write_text(good.replace(f"token {tokens[0].hex()}", "tok").replace("end\n", ""))
+    answer(h.app.ask("leavedamagedleader", mine, place, NOW))
+    text = "".join(file.read_text() for file in place.iterdir())
+    expect("T8: after leaving a damaged game they are there too, also from before", all(token.hex() in text for token in tokens)
+           and joined.join_key.hex() not in text and lead().startswith("storage"))
+    for file in place.iterdir():
+        file.unlink()
+    mine.write_text(good.replace("joined 04", "joined 05"))
+    answer(h.app.ask("leavedamagedleader", mine, place, NOW))
+    kept, = place.iterdir()
+    expect("T8: also if it isn't known which leader it was, and then for a day from now", kept.name.startswith(f"leader-left-{NOW}-")
+           and all(token.hex() in kept.read_text() for token in tokens) and joined.join_key.hex() not in kept.read_text())
+
+
+def test_cut_hand_in(folder):
+    """Hunter and leader are both the app. The connection breaks off after every part, both ways, and both apps are closed each time."""
+    game = t.Game(folder)
+    leader, _ = game.join(2)
+    hunter = h.JavaTaking(game, leader, c.HUNTER)
+    tokens = [game.token(1, number) for number in (1, 2, 3)]
+    path, who = hunter.player.path, (h.private(hunter.phone), hunter.phone.public.hex())
+
+    def attempt(there, back):
+        """Returns whether the leader had everything, and whether the hunter had the whole answer."""
+        number = answer(h.app.ask("handin", path, *who))
+        message = answer(h.app.ask("next", number)).split()[0]
+        connection, whole = answer(h.app.ask("connect")), ""
+        for part in answer(h.app.ask("cut", 100, message)).split()[:there]:
+            whole = answer(h.app.ask("part", connection, part))
+        if not whole:
+            return False, False
+        reason, statuses, parts = receive(leader.java, bytes.fromhex(whole), 30)
+        assert (reason, statuses) == (0, [1, 1, 1])
+        connection, whole = answer(h.app.ask("connect")), ""
+        for part in parts[:back]:
+            whole = answer(h.app.ask("part", connection, part.hex()))
+        if not whole:
+            return True, False
+        return True, answer(h.app.ask("accept", number, whole)) == "1 1 1" and answer(h.app.ask("finished", number)) == "true"
+
+    outcomes = []
+    for there, back in [*((there, 0) for there in range(8)), *((99, back) for back in range(5))]:
+        with hunter.store.change() as state:
+            state["tokens"] = {token.hex(): False for token in tokens}
+        outcomes.append(attempt(there, back))
+        hunter.reload()
+        answer(h.app.ask("openleader", leader.java))
+        done = outcomes[-1][1]
+        if len(hunter.player.to_hand_in()) != (0 if done else 3) or len(hunter.tokens()) != 3 or leader.score() != 3 * outcomes[-1][0]:
+            expect("a broken connection loses nothing", False, f"{there} {back} {outcomes[-1]}")
+        leader.java.write_text("".join(line for line in leader.java.read_text().splitlines(keepends=True) if not line.startswith("token ")))
+        answer(h.app.ask("openleader", leader.java))
+    expect("cut after every part of the message and of the answer: nothing is lost, and the hunter knows what to hand in again",
+           set(outcomes) == {(False, False), (True, False), (True, True)}, str(outcomes))
+    with hunter.store.change() as state:
+        state["tokens"] = {token.hex(): False for token in tokens}
+    expect("H5: when the answer was lost, the next time gives the same result, and every token is there once", attempt(99, 0) == (True, False)
+           and attempt(99, 99) == (True, True) and leader.score() == 3 and not hunter.player.to_hand_in())
+
+
+def test_receiving(folder):
+    """The app and Python, as the same leader, answer every message in the same way."""
+    game = t.Game(folder, limit=50)
+    leader, _ = game.join(2)
+    other, _ = game.join(3)
+    twin_path = game.folder / "twin.json"
+    PythonLeader.join(twin_path, leader.joined, leader.master_key)
+    with rules.Store(twin_path).change() as state:
+        state["message_key"] = leader.state["message_key"]
+    twin, random, seen, different = PythonLeader(twin_path), Random("receiving"), {}, []
+    key = x.public_bytes(leader.message_key())
+
+    def both(message, sent=None):
+        python, (reason, statuses, parts) = twin.receive(message, NOW), receive(leader.java, message)
+        wanted = python.problem.reason if python.problem else 0
+        if sent and reason != x.NOT_READABLE:
+            joiner = x.Joiner()
+            try:
+                plain = sent.open_answer([joiner.add(part) for part in parts][-1])
+            except x.MessageError as exc:
+                plain = exc.reason
+            expected = wanted or x.results_answer(x.HAND_IN, x.read_content(sent.content).tokens, python.statuses)
+        else:
+            plain, expected = parts, python.parts
+        seen[reason] = seen.get(reason, 0) + 1
+        if (reason, tuple(statuses), plain) != (wanted, python.statuses, expected):
+            different.append((wanted, reason, python.statuses, statuses))
+
+    def send(content, phone):
+        sent = x.Outgoing(key, phone.key, content)
+        sent.content = content
+        both(sent.message, sent)
+        return sent.message
+
+    phones = [Phone().scan(leader.player_code(c.HUNTER, NOW)) for _ in range(3)]
+    tokens = [game.token(team, number) for team in (1, 2, 3) for number in (1, 2, 50, 51)]
+    tokens += [token[:20] + bytes([token[20] ^ 1]) + token[21:] for token in tokens[:2]] + [bytes(89)]
+    for _ in range(60):
+        phone = random.choice(phones)
+        some = tuple(random.choice(tokens) for _ in range(random.randrange(6)))
+        send(x.HandIn(random.random() < .5, random.randrange(9), phone.code.entry, phone.public, some).to_bytes(), phone)
+    phone = phones[0]
+    good = x.HandIn(False, 1, phone.code.entry, phone.public, tuple(tokens[:2])).to_bytes()
+    for position in range(len(good)):
+        for value in {good[position] ^ 1 << random.randrange(8), random.randrange(256), 0, 1, 2, 3, 255} - {good[position]}:
+            if position < 100 or random.random() < .2:
+                send(good[:position] + bytes([value]) + good[position + 1:], phone)
+        send(good[:position], phone)
+    send(good + b"\0", phone)
+    send(good, phones[1])
+    receiver, stranger = Phone().scan(leader.player_code(c.RECEIVER, NOW)), Phone().scan(other.player_code(c.HUNTER, NOW))
+    for who in (receiver, stranger):
+        send(x.HandIn(False, 1, who.code.entry, who.public, ()).to_bytes(), who)
+    for content in (x.JoinRequest(bytes(16), phone.public), x.TeamKind(1, 2, 0, 1), x.LeaderHandIn(False, 1, 2, 0, (tokens[0],))):
+        send(content.to_bytes(), phone)
+    send(good[:94] + (501).to_bytes(2) + tokens[0] * 501, phone)
+    send(good[:94] + (500).to_bytes(2) + tokens[0] * 500, phone)
+    message = send(good, phone)
+    for position in [*range(80), *range(80, len(message), 7)]:
+        both(message[:position] + bytes([message[position] ^ 1 << random.randrange(8)]) + message[position + 1:])
+        both(message[:position])
+    answers = {b"".join(receive(leader.java, message)[2])[:16] for _ in range(5)}
+    expect("every answer has another nonce, also to the same message", len(answers) == 5)
+    # Keys that are not on the curve: the receiver must not calculate with them.
+    for point in (b"\4" + bytes(64), b"\4" + b"\xff" * 64, b"\4" + bytes(63) + b"\1", b"\2" + message[1:65]):
+        both(point + message[65:])
+        send(good[:29] + point + good[94:], phone)
+    expect(f"{sum(seen.values())} messages get the same answer from the app and from Python", not different
+           and set(seen) == {0, x.NOT_UNDERSTOOD, x.NOT_SIGNED, x.NOT_ALLOWED, x.NOT_READABLE}, f"{different[:3] or ''}{seen}")
+    expect("and both have kept the same", File(leader.java).state["tokens"] == twin.state["tokens"] and leader.score() == twin.score() > 2)
+
+
+def test_leader_storage(folder):
+    """H2, with a full disk."""
+    game = t.Game(folder)
+    leader, _ = game.join(2)
+    phone, token = Phone().scan(leader.player_code(c.HUNTER, NOW)), game.token(1, 1)
+    before = leader.java.read_text()
+    with Phoneless(leader):
+        said = phone.hand_in(leader, token)
+        sending = h.app.ask("next", answer(h.app.ask("handin", leader.java, h.private(phone), phone.public.hex())))
+        kind = h.app.ask("kind", leader.java, h.private(phone), phone.public.hex(), "yes")
+    expect("H2: if the leader's phone can't save, it says so and has nothing", said == f"refused {x.RECEIVER_PROBLEM}"
+           and leader.java.read_text() == before and leader.score() == 0)
+    expect("H10: and it sends nothing without a saved number", sending.startswith("storage") and kind.startswith("storage"))
+    expect("after that it accepts the token as new", phone.hand_in(leader, token) == [1])
+    os.chmod(leader.java.parent, 0o300)  # can be written, but not opened to be synced
+    said = phone.hand_in(leader, game.token(1, 2))
+    os.chmod(leader.java.parent, 0o700)
+    expect("an error at the very last step: repeating is safe and counts once", said == f"refused {x.RECEIVER_PROBLEM}"
+           and phone.hand_in(leader, game.token(1, 2)) == [1] and leader.score() == 2)
+
+
+def test_leader_at_once(folder):
+    game = t.Game(folder)
+    leader, _ = game.join(2)
+    phones = [Phone().scan(leader.player_code(c.HUNTER, NOW)) for _ in range(8)]
+    tokens = [game.token(1, number) for number in range(1, 41)]
+    for _ in range(5):
+        messages = [x.Outgoing(phone.code.hand_in_key, phone.key, x.HandIn(False, phone.next(), phone.code.entry, phone.public, (
+            *tokens[5 * n:5 * n + 5], tokens[0])).to_bytes()).message.hex() for n, phone in enumerate(phones)]
+        said = [list(map(int, each.split())) for each in answer(h.app.ask("atonce", leader.java, *messages)).split(";")[:-1]]
+        if not (len(said) == 8 and all(each[1:5] == [1] * 4 for each in said) and [each[5] for each in said].count(1) == 1):
+            expect("8 hunters at once", False, str(said))
+    expect("8 hunters at once: every token is kept, and a shared one has one owner", leader.score() == 40
+           and len(File(leader.java).state["tokens"]) == 40)
+
+
+def test_points():
+    """Some systems calculate with a point that is not on the curve, which gives the private key away. So the app checks it itself."""
+    prime = 2 ** 256 - 2 ** 224 + 2 ** 192 + 2 ** 96 - 1
+    small = next(c.full_point(b"\2" + number.to_bytes(32)) for number in range(1, 100) if h.valid(number.to_bytes(32)))
+    good = [Phone().public for _ in range(20)] + [small]
+    expect("a public key on the curve is accepted", all(answer(h.app.ask("point", key.hex())) == key.hex() for key in good))
+    x_of, y_of = small[1:33], small[33:]
+    wrong = [b"", small[:-1], small + b"\0", b"\2" + small[1:], bytes(65), b"\4" + bytes(64), small[:-1] + bytes([small[-1] ^ 1]),
+             b"\4" + (int.from_bytes(x_of) + prime).to_bytes(32) + y_of, b"\4" + y_of + x_of]
+    expect("any other is refused", all("InvalidKeyException" in h.app.ask("point", key.hex()) for key in wrong))
+
+
+def test_kind_answer():
+    expect("D4: only 07 01 says that the kind of team was stored", answer(h.app.ask("kindstored", x.KIND_STORED.hex())) == "true"
+           and all(answer(h.app.ask("kindstored", wrong.hex())) == "false" for wrong in (b"\7", b"\7\2", b"\7\1\0", b"\4\1")))
 
 
 def test_phone_only(folder):
@@ -479,11 +727,17 @@ def main(jdk, parts):
         (Path(folder) / "classes").mkdir()
         h.app = h.App(jdk, f"{folder}/classes")
         rules.Leader, cards.TeamCards = JavaLeader, JavaTeam
+        h.know_receivers()
         for part in parts or ("formats", *t.KINDS):
             if part == "formats":
                 test_examples()
                 test_changed_answers()
+                test_kind_answer()
+                test_points()
                 for test in (test_join, test_codes, test_tokens, test_storage, test_leaving, test_leaving_damaged, test_phone_only, test_clock,
+                             test_tokens_kept, test_cut_hand_in, test_receiving, test_leader_storage, test_leader_at_once,
+                             r.test_team_kind, r.test_hunters, r.test_counting, r.test_limit, r.test_order, r.test_replacing,
+                             r.test_fake_leader, r.test_complete, r.test_replay, r.test_times, r.test_result, r.test_large,
                              test_commands, test_limit_kept, t.test_refused_cards):
                     test(folder)
                 t.Taking = h.JavaTaking  # both halves of the app in one game

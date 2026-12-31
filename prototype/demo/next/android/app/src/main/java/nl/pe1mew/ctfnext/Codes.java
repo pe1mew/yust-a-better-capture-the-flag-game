@@ -19,7 +19,8 @@ public final class Codes {
     public static final int MAX_TEAMS = 7;
     private static final int VERSION = 6, MIN_TEAMS = 2, ANIMALS = 12, CLOCK_DIFFERENCE = 120, LINK_ROOM = 36;
     private static final int LEADER_SIZE = 59, PLAYER_SIZE = 85;
-    static final int SMALL_POINT = 33, FILE_KEY = 16;
+    static final int SMALL_POINT = 33, FILE_KEY = 16, PASS = 23;
+    private static final int SECRET = 16;
     private static final String BASE45 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
 
     /** Why a code is refused. The app has another message for each. */
@@ -49,6 +50,8 @@ public final class Codes {
         public long start, end;
         public String link = "";
         byte[] fileKey, handInKey;
+        /** Shows whoever gets the tokens that this phone scanned the code (J3). */
+        byte[] pass;
         byte[] animals;
         /** Public keys of the teams whose tokens this player takes. */
         Map<Integer, byte[]> teamKeys = Collections.emptyMap();
@@ -125,7 +128,8 @@ public final class Codes {
         code.leader = fields.get() & 0xFF;
         code.start = unsigned(fields);
         code.end = unsigned(fields);
-        take(fields, 16);  // the secret of the pass; only for handing in
+        byte[] secret = take(fields, SECRET);
+        code.pass = Ntag424.join(new byte[]{data[0], data[9], data[10]}, Arrays.copyOfRange(data, 5, 9), secret);
         code.fileKey = take(fields, FILE_KEY);
         byte[] handInKey = take(fields, SMALL_POINT);
         code.teams = fields.get() & 0xFF;
@@ -158,12 +162,24 @@ public final class Codes {
                 ? Meaning.SAME : Meaning.NEW_LEADER;
     }
 
+    // --- the pass
+
+    private static byte[] secret(byte[] joinKey, byte[] pass) throws GeneralSecurityException {
+        return Arrays.copyOf(Keys.hmac(joinKey, Message.ascii("ctf-pass-1"), Arrays.copyOf(pass, PASS - SECRET)), SECRET);
+    }
+
+    /** H3: whether a hunter got this pass from this very leader. */
+    static boolean isPassOf(Joined joined, byte[] pass) throws GeneralSecurityException {
+        return pass[0] == HUNTER && (pass[1] & 0xFF) == joined.team && (pass[2] & 0xFF) == joined.leader
+                && MessageDigest.isEqual(secret(joined.joinKey, pass), Arrays.copyOfRange(pass, PASS - SECRET, PASS));
+    }
+
     // --- the code that a leader shows
 
     /** role: HUNTER or RECEIVER. made: now, in seconds. handInKey: the public key of whoever gets this player's tokens. */
     static String forPlayers(Joined joined, byte[] masterKey, int role, long made, byte[] handInKey) throws GeneralSecurityException {
         byte[] pass = ByteBuffer.allocate(7).put((byte) role).put((byte) joined.team).put((byte) joined.leader).putInt((int) made).array();
-        byte[] secret = Arrays.copyOf(Keys.hmac(joined.joinKey, Message.ascii("ctf-pass-1"), pass), 16);
+        byte[] secret = secret(joined.joinKey, pass);
         ByteArrayOutputStream keys = new ByteArrayOutputStream();
         for (Map.Entry<Integer, byte[]> key : joined.teamKeys.entrySet()) {
             if ((key.getKey() == joined.team) == (role == RECEIVER)) {
@@ -269,16 +285,20 @@ public final class Codes {
 
     // --- keys on the curve P-256 ---
 
-    private static final BigInteger P =
+    static final BigInteger P =
             new BigInteger("ffffffff00000001000000000000000000000000ffffffffffffffffffffffff", 16);
     private static final BigInteger B =
             new BigInteger("5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b", 16);
+
+    static BigInteger ySquare(BigInteger x) {
+        return x.pow(3).subtract(x.multiply(BigInteger.valueOf(3))).add(B).mod(P);
+    }
 
     /** From 33 to 65 bytes. Android can't read the short form itself. */
     static byte[] fullPoint(byte[] small) throws CodeException {
         BigInteger x = new BigInteger(1, Arrays.copyOfRange(small, 1, SMALL_POINT));
         need((small[0] == 2 || small[0] == 3) && x.compareTo(P) < 0, "a key is not valid");
-        BigInteger square = x.pow(3).subtract(x.multiply(BigInteger.valueOf(3))).add(B).mod(P);
+        BigInteger square = ySquare(x);
         BigInteger y = square.modPow(P.add(BigInteger.ONE).shiftRight(2), P);
         need(y.multiply(y).mod(P).equals(square), "a key is not valid");
         if (y.testBit(0) != (small[0] == 3)) {

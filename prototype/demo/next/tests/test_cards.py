@@ -293,7 +293,7 @@ class Taking:
         return taken.token
 
     def tokens(self):
-        return [bytes.fromhex(token) for token in self.store.state["tokens"]]
+        return [bytes.fromhex(token) for token in (self.store if self.role else self.leader).state["tokens"]]
 
     def hand_in(self, lose_answer=False):
         """To whoever this phone hands in to. Returns the statuses."""

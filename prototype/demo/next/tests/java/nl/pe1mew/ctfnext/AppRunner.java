@@ -22,6 +22,8 @@ import java.util.TreeMap;
 public class AppRunner {
     private static final Map<String, Player> players = new HashMap<>();
     private static final Map<String, Leader> leaders = new HashMap<>();
+    private static final List<HandIn> handIns = new ArrayList<>();
+    private static final List<Parts> parts = new ArrayList<>();
     private static Message message;
 
     public static void main(String[] args) throws Exception {
@@ -37,6 +39,8 @@ public class AppRunner {
                 answer = "refused " + e.reason;
             } catch (Message.Refusal e) {
                 answer = "refusal " + e.reason;
+            } catch (Parts.WrongPart e) {
+                answer = e.unreadable ? "wrong unreadable" : "wrong";
             } catch (Player.NotAllowed e) {
                 answer = "refused " + e.meaning;
             } catch (GameFile.StorageException e) {
@@ -102,6 +106,70 @@ public class AppRunner {
                 Taker.Taken taken = new Taker(players.get(p[1])).take(card(p[2], in), Ntag424.hex(p[3]), Long.parseLong(p[4]));
                 return "ok " + (taken.again ? "again " : "done ") + describe(taken.token);
 
+            // handing in, and parts
+            case "handin":  // file phone-key phone-public; a leader if there is one in that file
+                handIns.add(leaders.containsKey(p[1]) ? leaders.get(p[1]).handIn(phone(p[2], p[3]))
+                        : players.get(p[1]).handIn(phone(p[2], p[3])));
+                return "ok " + (handIns.size() - 1);
+            case "next": {  // hand-in
+                Message next = handIns.get(Integer.parseInt(p[1])).next();
+                return next == null ? "ok" : "ok " + Ntag424.hex(next.bytes) + " " + Ntag424.hex(next.content);
+            }
+            case "accept":  // hand-in answer
+                return "ok" + statuses(handIns.get(Integer.parseInt(p[1])).accept(Ntag424.hex(p[2])));
+            case "finished":  // hand-in
+                return "ok " + handIns.get(Integer.parseInt(p[1])).finished();
+            case "cut":  // size data
+                return "ok" + all(Parts.cut(Ntag424.hex(p[2]), Integer.parseInt(p[1])));
+            case "connect":
+                parts.add(new Parts());
+                return "ok " + (parts.size() - 1);
+            case "part": {  // connection data
+                byte[] whole = parts.get(Integer.parseInt(p[1])).add(Ntag424.hex(p[2]));
+                return whole == null ? "ok" : "ok " + Ntag424.hex(whole);
+            }
+            case "receive": {  // file size message
+                Leader.Received received = leaders.get(p[1]).receive(Ntag424.hex(p[3]));
+                return "ok " + received.reason + " " + (statuses(received.statuses) + " ").substring(1) + ";"
+                        + all(received.parts(Integer.parseInt(p[2])));
+            }
+            case "atonce": {  // file message ...: each from a phone of its own
+                Leader receiver = leaders.get(p[1]);
+                Leader.Received[] received = new Leader.Received[p.length - 2];
+                List<Thread> threads = new ArrayList<>();
+                for (int i = 0; i < received.length; i++) {
+                    int number = i;
+                    threads.add(new Thread(() -> received[number] = receiver.receive(Ntag424.hex(p[number + 2]))));
+                }
+                for (Thread thread : threads) {
+                    thread.start();
+                }
+                for (Thread thread : threads) {
+                    thread.join();
+                }
+                StringBuilder results = new StringBuilder("ok");
+                for (Leader.Received each : received) {
+                    results.append(statuses(each.statuses)).append(" ;");
+                }
+                return results.toString();
+            }
+            case "addtokens": {  // file phone token ...
+                List<byte[]> tokens = new ArrayList<>();
+                for (String each : Arrays.asList(p).subList(3, p.length)) {
+                    tokens.add(Ntag424.hex(each));
+                }
+                return "ok" + statuses(leaders.get(p[1]).add(tokens, Ntag424.hex(p[2])));
+            }
+            case "point":  // a public key
+                return "ok " + Ntag424.hex(Keys.bytes(Keys.publicKey(Ntag424.hex(p[1]))));
+            case "score":  // file
+                return "ok " + leaders.get(p[1]).score();
+            case "kind":  // file phone-key phone-public hunted
+                message = leaders.get(p[1]).teamKind(p[4].equals("yes"), phone(p[2], p[3]));
+                return "ok " + Ntag424.hex(message.bytes) + " " + Ntag424.hex(message.content);
+            case "kindstored":  // plain answer
+                return "ok " + Leader.isKindStored(Ntag424.hex(p[1]));
+
             // for a leader
             case "ask":  // code now phone-key phone-public
                 message = Message.join(code(p[1], p[2]), phone(p[3], p[4]));
@@ -125,8 +193,8 @@ public class AppRunner {
             case "leaveleader":  // file folder
                 leaders.remove(p[1]).leave(new File(p[2]));
                 return "ok";
-            case "leavedamagedleader":  // file folder
-                Leader.leaveDamaged(new File(p[1]), new File(p[2]));
+            case "leavedamagedleader":  // file folder now
+                Leader.leaveDamaged(new File(p[1]), new File(p[2]), Long.parseLong(p[3]));
                 return "ok";
             case "show":  // file role now
                 return "ok " + leaders.get(p[1]).playerCode(Integer.parseInt(p[2]), Long.parseLong(p[3]));
@@ -143,6 +211,22 @@ public class AppRunner {
             default:
                 return "error unknown command";
         }
+    }
+
+    private static String statuses(int[] statuses) {
+        StringBuilder text = new StringBuilder();
+        for (int status : statuses) {
+            text.append(' ').append(status);
+        }
+        return text.toString();
+    }
+
+    private static String all(List<byte[]> each) {
+        StringBuilder text = new StringBuilder();
+        for (byte[] one : each) {
+            text.append(' ').append(Ntag424.hex(one));
+        }
+        return text.toString();
     }
 
     private static GameCard card(String kind, BufferedReader in) {

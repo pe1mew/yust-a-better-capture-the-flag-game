@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Tests the hunter's part of the app for the next version against the Python version: reading codes, taking tokens and keeping them.
+"""Tests the hunter's part of the app for the next version against the Python version: reading codes, taking tokens, keeping them, and
+handing them in, still without Bluetooth.
 
 The tests of test_cards.py for taking run again, with the app's Java code as the phone of every hunter and receiver. The leader, the Game
 Master and the cards are the Python version. On simulated cards; no phone, reader or card.
@@ -25,8 +26,8 @@ from smartcard.Exceptions import SmartcardException  # noqa: E402
 
 APP = HERE.parent / "android/app/src/main/java/nl/pe1mew/ctfnext"
 DEMO_APP = HERE.parents[1] / "android/app/src/main/java/nl/pe1mew/ctfdemo"
-CORE = ("Codes", "GameCard", "GameFile", "Joined", "Keys", "Leader", "Message", "Ntag21xCard", "Ntag424", "Ntag424Card", "Player",
-        "Taker", "TapGuard", "TeamCards", "Token")
+CORE = ("Codes", "GameCard", "GameFile", "HandIn", "Incoming", "Joined", "Keys", "Leader", "Message", "Ntag21xCard", "Ntag424", "Ntag424Card",
+        "Parts", "Player", "Taker", "TapGuard", "TeamCards", "Token")
 REASONS = {"NOT_GAME": cards.NOT_GAME, "OTHER_GAME": cards.OTHER_GAME, "UNKNOWN": cards.UNKNOWN, "IS_COPY": cards.IS_COPY,
            "NOT_VALID": cards.NOT_VALID, "OWN_TEAM": cards.OWN_TEAM, "OTHER_TEAM": cards.OTHER_TEAM, "TAKEN_BEFORE": cards.TAKEN_BEFORE,
            "EMPTY": cards.EMPTY, "NOT_STARTED": cards.NOT_STARTED, "OVER": cards.OVER, "HAS_TOKEN": cards.HAS_TOKEN,
@@ -95,9 +96,10 @@ class File:
     @property
     def state(self):
         first, *lines, last = self.path.read_text().splitlines()
-        assert (first, last) == ("ctf-player 1", "end"), "not a complete file"
+        assert (first, last) == ("ctf-player 2", "end"), "not a complete file"
         rows = [line.split(" ") for line in lines]
         return {"code": next(row[1] for row in rows if row[0] == "code"),
+                "sequence": next(int(row[1]) for row in rows if row[0] == "sequence"),
                 "tokens": {row[1]: row[2] == "1" for row in rows if row[0] == "token"},
                 "taking": {row[1]: row[2] for row in rows if row[0] == "taking"}}
 
@@ -105,17 +107,47 @@ class File:
     def change(self):
         state = self.state
         yield state
-        lines = [f"code {state['code']}", *(f"token {token} {int(done)}" for token, done in state["tokens"].items()),
+        lines = [f"code {state['code']}", f"sequence {state['sequence']}", *(f"token {token} {int(done)}" for token, done in state["tokens"].items()),
                  *(f"taking {uid} {token}" for uid, token in state["taking"].items())]
-        self.path.write_text("\n".join(["ctf-player 1", *lines, "end", ""]))
+        self.path.write_text("\n".join(["ctf-player 2", *lines, "end", ""]))
         answer(app.ask("open", self.path))
 
 
-class JavaPlayer:
-    """The same functions as rules.Player. The messages are still made in Python: the app has no Bluetooth yet."""
+receivers = {}  # everyone in Python who can read messages, by public key
 
-    def __init__(self, path):
-        self.path, self.store, self.sequence = path, File(path), 0
+
+def know_receivers():
+    """A test may look into the messages of the app."""
+    real = rules._Receiver.__init__
+
+    def init(self, path):
+        real(self, path)
+        receivers[x.public_bytes(self.message_key())] = self.message_key()
+    rules._Receiver.__init__ = init
+
+
+def private(phone):
+    return phone.key.private_numbers().private_value.to_bytes(32).hex()
+
+
+def messages(path, phone, receiver):
+    """What the app hands in, as Python objects. Each next one comes after an answer to the one before, as rules.py does it."""
+    number = answer(app.ask("handin", path, private(phone), phone.public.hex()))
+    while line := answer(app.ask("next", number)):
+        message, content = map(bytes.fromhex, line.split())
+        incoming = x.Incoming(receivers[receiver], message)
+        assert incoming.content == content and incoming.signed_by(phone.public)
+        request = x.read_content(content)
+        yield request
+        plain = x.results_answer(content[0], request.tokens, [x.ACCEPTED] * len(request.tokens))
+        answer(app.ask("accept", number, incoming.seal_answer(plain).hex()))
+
+
+class JavaPlayer:
+    """The same functions as rules.Player."""
+
+    def __init__(self, path, phone):
+        self.path, self.store, self.phone = path, File(path), phone
 
     @property
     def code(self):
@@ -131,12 +163,8 @@ class JavaPlayer:
         answer(app.ask("handedin", self.path, key.hex(), *(token.hex() for token in tokens)))
 
     def hand_in(self, phone):
-        code, batches = self.code, rules.in_batches(self.to_hand_in())
-        for number, batch in enumerate(batches, 1):
-            if self.code.hand_in_key != code.hand_in_key:
-                return
-            self.sequence += 1
-            yield x.HandIn(number < len(batches), self.sequence, code.entry, phone, batch)
+        assert phone == self.phone.public
+        return messages(self.path, self.phone, self.code.hand_in_key)
 
 
 class JavaTaking(t.Taking):
@@ -152,7 +180,7 @@ class JavaTaking(t.Taking):
         self.phone.scan(code)
         path = Path(tempfile.mkdtemp(dir=game.folder)) / "player.txt"
         answer(app.ask("join", path, NOW, c.code_text(code).encode().hex()))
-        self.player, self.store = JavaPlayer(path), File(path)
+        self.player, self.store = JavaPlayer(path, self.phone), File(path)
         self.taker = self
 
     def reload(self):
@@ -168,6 +196,23 @@ class JavaTaking(t.Taking):
             app.tap(chip, "take", self.player.path, kind, chip.uid.hex(), now, watch=watch)).split()
         self.again = again == "again"
         return c.Token(int(team), int(leader), int(counter), int(issued), bytes.fromhex(uid), b"")
+
+    def hand_in(self, lose_answer=False):
+        """The whole way: with the app's own messages, and it also reads the answers itself."""
+        receiver, statuses = self.leader if self.role == c.HUNTER else self.master, []
+        number = answer(app.ask("handin", self.player.path, private(self.phone), self.phone.public.hex()))
+        while line := answer(app.ask("next", number)):
+            reply = receiver.receive(bytes.fromhex(line.split()[0]), NOW)
+            statuses += reply.statuses
+            if lose_answer:
+                return statuses
+            joiner = x.Joiner()
+            said = app.ask("accept", number, [joiner.add(part) for part in reply.parts][-1].hex())
+            if said.startswith("refusal "):
+                return said.replace("refusal", "refused")
+            assert list(map(int, answer(said).split())) == list(reply.statuses)
+        assert answer(app.ask("finished", number)) == "true"
+        return statuses
 
 
 PythonTaking = t.Taking
@@ -304,7 +349,8 @@ def test_storage(folder):
         expect(f"{kind}: and the same card finishes it", hunter.take(chip).team == 1 and hunter.tokens() == [token])
     good = hunter.player.path.read_text()
     broken = []
-    for damaged in ("", good[:-1], good[:-4], good[:len(good) // 2], good.replace("ctf-player 1", "ctf-player 2"),
+    for damaged in ("", good[:-1], good[:-4], good[:len(good) // 2], good.replace("ctf-player 2", "ctf-player 1"), good.replace("sequence", "sequences"),
+                    good.replace("sequence 0\n", ""),
                     good.replace("code 02", "code 09"), good.replace("token ", "tokens ")):
         hunter.player.path.write_text(damaged)
         try:
@@ -399,12 +445,151 @@ def test_leaving(folder):
     answer(app.ask("leave", path, kept))
     left = "".join(file.read_text() for file in path.parent.iterdir())
     expect("J7, T8: after leaving, the tokens are still there and the key of the cards is not", key not in left and not path.exists()
-           and all(token.hex() in left for token in tokens) and left.startswith("ctf-left 1\n") and left.endswith("\nend\n"))
+           and all(token.hex() in left for token in tokens) and left.startswith("ctf-left 2\n") and left.endswith("\nend\n"))
     os.chmod(path.parent, 0o300)  # can be written, but not opened to be synced
     code = c.code_text(hunter.leader.player_code(c.HUNTER, NOW)).encode().hex()
     failed = app.ask("join", path, NOW, code).startswith("storage")
     expect("if only the last step of saving fails, the game is there after all", failed and app.ask("open", path) == "ok")
     os.chmod(path.parent, 0o700)
+
+
+def refuses(what, *words):
+    return app.ask(*words).startswith(what)
+
+
+def test_parts():
+    random = Random("parts")
+    message = random.randbytes(44741)
+    expect("parts: the same as those of Python", all(answer(app.ask("cut", size, data.hex())).split() == [part.hex() for part in x.parts(data, size)]
+           for size in (20, 182, 499, 500, 512) for data in (message[:1], message[:496], message[:497], message[:1400], message)))
+
+    def add(connection, part):
+        line = app.ask("part", connection, part.hex())
+        return None if line == "ok" else line if line.startswith("wrong") else bytes.fromhex(line[3:])
+
+    def same(parts):
+        joiner, connection, results = x.Joiner(), answer(app.ask("connect")), []
+        for part in parts:
+            try:
+                python = joiner.add(part)
+            except x.MessageError as exc:
+                python = "wrong unreadable" if exc.reason == x.NOT_READABLE else "wrong"
+            java = add(connection, part)
+            if java != python:
+                expect("parts: Python and the app agree", False, f"{part[:8].hex()} {python} {java}")
+            results.append(java)
+        return results
+    pieces = x.parts(message[:1400])
+    expect("parts: put together again", same(x.parts(message))[-1] == message and same(pieces)[-1] == message[:1400])
+    seen = []
+    for _ in range(300):  # lost, repeated, swapped and strange parts, in any order
+        several = [random.choice([*pieces, *pieces, *pieces, x.parts(b"other")[0], b"", b"\0\0\0\1", b"\0\0\0\0a", b"\0\1\0\4aa", pieces[1] + b"a",
+                                  x.UNREADABLE]) for _ in range(random.randrange(12))]
+        seen += same([*several, *pieces])
+    expect("parts: whatever came before, part 0 starts again", {type(one) for one in seen} == {bytes, str, type(None)})
+    expect("parts: a message of more than 64 kB is refused", same(x.parts(bytes(x.MAX_MESSAGE)))[-1] == bytes(x.MAX_MESSAGE)
+           and same(x.parts(bytes(x.MAX_MESSAGE + 1)))[-1] == "wrong")
+
+
+def test_handing_in(folder):
+    """What the sender does with answers. The rest is in test_player and test_whole_chain."""
+    game = t.Game(folder)
+    leader = game.join(2)[0]
+    hunter = JavaTaking(game, leader, c.HUNTER)
+    with hunter.store.change() as state:
+        state["tokens"] = {game.token(1, number).hex(): False for number in range(1, 502)}
+    path, who = hunter.player.path, (private(hunter.phone), hunter.phone.public.hex())
+    waiting = lambda: len(hunter.player.to_hand_in())  # noqa: E731
+    number = answer(app.ask("handin", path, *who))
+
+    def following():
+        return x.Incoming(leader.message_key(), bytes.fromhex(answer(app.ask("next", number)).split()[0]))
+
+    first = following()
+    second = following()
+    old, new = x.read_content(first.content), x.read_content(second.content)
+    expect("H10: trying again is a new message with a new number, and the same tokens", (old.sequence, new.sequence) == (1, 2)
+           and old.tokens == new.tokens and len(new.tokens) == 500 and new.more)
+    tokens, fine = new.tokens, [x.ACCEPTED] * 500
+    good = x.results_answer(x.HAND_IN, tokens, fine)
+    wrong = [first.seal_answer(good), second.seal_answer(good)[:-1], b"", *(second.seal_answer(plain) for plain in (
+        x.results_answer(x.LEADER_HAND_IN, tokens, fine), x.results_answer(x.HAND_IN, tokens[:-1], fine[:-1]), good + b"\0", good[:-1],
+        x.results_answer(x.HAND_IN, (*tokens[1:], tokens[0]), fine), good[:8] + b"\0" + good[9:], good[:-1] + b"\4", good[:-1] + b"\xff", b"\5"))]
+    before = path.read_text()
+    expect("an answer that is damaged, to another message, or not about exactly these tokens changes nothing",
+           all(refuses(("error java.security.GeneralSecurityException", "error javax.crypto.AEADBadTagException"), "accept", number, each.hex())
+               for each in wrong) and path.read_text() == before)
+    expect("a refusal changes nothing either", all(app.ask("accept", number, second.seal_refusal(why).hex()) == f"refusal {why}"
+           for why in (1, 2, 3, 5)) and path.read_text() == before)
+    os.chmod(path.parent, 0o500)
+    failed = refuses("storage", "accept", number, second.seal_answer(good).hex()), refuses("storage", "next", number)
+    os.chmod(path.parent, 0o700)
+    expect("if the phone can't save, everything stays to be handed in, and no message is made", all(failed) and waiting() == 501)
+    third = following()
+    expect("and trying again works", x.read_content(third.content).tokens == tokens and x.read_content(third.content).sequence == 3
+           and answer(app.ask("accept", number, third.seal_answer(good).hex())).split() == ["1"] * 500 and waiting() == 1
+           and app.ask("finished", number) == "ok false")
+    hunter.reload()
+    last = x.read_content(following().content)
+    expect("the last message says that nothing follows", (len(last.tokens), last.more, last.sequence) == (1, False, 4))
+
+    hunter = JavaTaking(game, leader, c.HUNTER)
+    path = hunter.player.path
+    with hunter.store.change() as state:
+        state["tokens"] = {game.token(1, 1).hex(): False}
+    number = answer(app.ask("handin", path, private(hunter.phone), hunter.phone.public.hex()))
+    message = following()
+    game.master.replace_leader(2, NOW)
+    hunter.player.scan(game.join(2)[0].player_code(c.HUNTER, NOW))
+    unasked = answer(app.ask("handin", path, private(hunter.phone), hunter.phone.public.hex()))
+    token = x.read_content(message.content).tokens
+    app.ask("accept", number, message.seal_answer(x.results_answer(x.HAND_IN, token, [1])).hex())
+    expect("H5: a late answer of a replaced leader doesn't count, and doesn't look finished", waiting() == 1
+           and app.ask("next", number) == "ok" and app.ask("finished", number) == "ok false")
+    before = path.read_text()
+    game.master.replace_leader(2, NOW)
+    hunter.player.scan(game.join(2)[0].player_code(c.HUNTER, NOW))
+    changed = path.read_text()
+    expect("H5: nothing more is sent to a leader who was replaced before an answer came", app.ask("next", unasked) == "ok"
+           and app.ask("finished", unasked) == "ok false" and before != changed == path.read_text())
+
+
+def test_sequence_kept(folder):
+    """H10: a receiver who leaves and joins the same game again must not start from 1: the Game Master would take that for old messages."""
+    game = t.Game(folder)
+    receiver = JavaTaking(game, game.leader, c.RECEIVER)
+    path, text = receiver.player.path, c.code_text(game.leader.player_code(c.RECEIVER, NOW)).encode().hex()
+    number = lambda: receiver.store.state["sequence"]  # noqa: E731
+    receiver.hand_in()
+    receiver.hand_in()
+    receiver.reload()
+    used = number()
+    answer(app.ask("leave", path, path.with_name("left-1.txt")))
+    left = path.with_name("left-1.txt").read_text()
+    answer(app.ask("join", path, NOW, text))
+    expect("H10: a player who joins the same game again goes on counting", (used, number()) == (2, 2))
+    receiver.hand_in()
+    answer(app.ask("leave", path, path.with_name("left-2.txt")))
+    answer(app.ask("join", path, NOW, text))
+    expect("H10: from the last time, if there were several", number() == 3)
+    path.write_text("damaged")
+    answer(app.ask("leavedamaged", path, path.with_name("left-3.txt")))
+    answer(app.ask("join", path, NOW, text))
+    expect("H10: if the last number isn't known, from the time of the code", number() == NOW)
+    path.unlink()
+    for name in ("left-1.txt", "left-2.txt", "left-3.txt"):
+        path.with_name(name).unlink()
+    path.with_name("left-1.txt").write_text(left.replace("game ", "game 0").replace("sequence 2", "sequence 9"))
+    answer(app.ask("join", path, NOW, text))
+    expect("H10: another game doesn't count", number() == 0)
+    receiver.reload()
+    old = answer(app.ask("handin", path, private(receiver.phone), receiver.phone.public.hex()))
+    before = path.read_text()
+    answer(app.ask("leave", path, path.with_name("left-4.txt")))
+    answer(app.ask("join", path, NOW, text))
+    same = path.read_text() == before
+    expect("a hand-in from before leaving can't change the same game after joining it again", same
+           and refuses("storage", "next", old) and path.read_text() == before and receiver.hand_in() == [])
 
 
 def test_commands(folder):
@@ -423,6 +608,7 @@ def main(jdk, parts):
     with tempfile.TemporaryDirectory() as folder:
         (Path(folder) / "classes").mkdir()
         app = App(jdk, f"{folder}/classes")
+        know_receivers()
         t.Taking = JavaTaking
         for part in parts or ("formats", *t.KINDS):
             if part == "formats":
@@ -432,6 +618,9 @@ def main(jdk, parts):
                 test_storage(folder)
                 test_phone_only(folder)
                 test_leaving(folder)
+                test_parts()
+                test_handing_in(folder)
+                test_sequence_kept(folder)
                 test_commands(folder)
                 t.test_player(folder)
                 t.test_whole_chain(folder)

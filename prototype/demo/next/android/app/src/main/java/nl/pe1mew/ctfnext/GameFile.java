@@ -24,6 +24,7 @@ final class GameFile {
     }
 
     private final File file;
+    private boolean left;
 
     GameFile(File file) {
         this.file = file;
@@ -35,6 +36,9 @@ final class GameFile {
 
     /** before: what the file must hold now, or null if there must be no file. done: as soon as the change stands. */
     void replace(String before, String text, Runnable done) {
+        if (left) {  // a hand-in or tap that was still busy must not change the next game
+            throw new StorageException("the player left this game", null);
+        }
         if (before == null && file.exists()) {
             throw new StorageException("there is already a game in this file", null);
         }
@@ -60,6 +64,7 @@ final class GameFile {
             }
             Files.deleteIfExists(temporary().toPath());
             Files.delete(file.toPath());
+            left = true;
         } catch (IOException e) {
             throw new StorageException("the phone could not leave the game", e);
         }

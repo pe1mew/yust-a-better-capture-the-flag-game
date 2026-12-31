@@ -93,7 +93,7 @@ The phone announces itself over Bluetooth LE and the Master connects to it. Mess
 | `prototype/demo/ios/CTFDemo/Core/` | The same card and message code for iPhone, also built on a Mac by the tests |
 | `prototype/demo/next/codes.py`, `exchange.py` | Formats of the next version: codes, passes, tokens, messages |
 | `prototype/demo/next/cards.py` | Cards of the next version: preparing, restoring, adding to a team, loading and taking tokens |
-| `prototype/demo/next/android/` | The app of the next version, for hunters (`Player`, `Taker`, `HunterActivity`) and leaders (`Leader`, `TeamCards`, `LeaderActivity`). Only `*Activity` and `KeystoreIdentity` use Android |
+| `prototype/demo/next/android/` | The app of the next version, for hunters (`Player`, `Taker`, `HandIn`, `HunterActivity`) and leaders (`Leader`, `TeamCards`, `LeaderActivity`). Only `*Activity` and `KeystoreIdentity` use Android |
 | `prototype/demo/next/rules.py` | Rules of the next version: joining, handing in, counting, replacing a leader |
 | `prototype/demo/tests/test_demo.py` | Main test: cards and messages, with every connection cut |
 | `prototype/demo/tests/test_mac.py` | The Mac's window and Bluetooth link |

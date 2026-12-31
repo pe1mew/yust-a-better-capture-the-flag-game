@@ -312,7 +312,7 @@ public class LeaderActivity extends CardActivity {
                 if (leader != null) {
                     leader.leave(getFilesDir());
                 } else {
-                    Leader.leaveDamaged(file, getFilesDir());
+                    Leader.leaveDamaged(file, getFilesDir(), now());
                 }
                 leader = null;
                 early = false;

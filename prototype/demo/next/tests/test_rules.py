@@ -508,9 +508,9 @@ def test_replay(folder):
     receiver.hand_in(game.master, more=True)
     game.master.receive(old.message, NOW)
     expect("the same for a receiver", game.master.state["teams"]["2"]["receivers"][receiver.public.hex()]["done"] is False)
+    last = leader.state["sequence"]
     again = rules.Leader(leader.store.path)
-    expect("a leader never uses a sequence number twice, also after a restart",
-           again.team_kind(1).sequence == leader.state["sequence"] + 1)
+    expect("a leader never uses a sequence number twice, also after a restart", again.team_kind(1).sequence == last + 1)
     joined = rules.Leader.join(game.folder / "again.json", leader.joined, leader.master_key, again.state["sequence"])
     expect("also not after joining the same game again", joined.team_kind(1).sequence == again.state["sequence"] + 1)
 

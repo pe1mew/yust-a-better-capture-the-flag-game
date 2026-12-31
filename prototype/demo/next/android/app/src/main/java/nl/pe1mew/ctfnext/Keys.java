@@ -3,6 +3,7 @@ package nl.pe1mew.ctfnext;
 import java.math.BigInteger;
 import java.security.AlgorithmParameters;
 import java.security.GeneralSecurityException;
+import java.security.InvalidKeyException;
 import java.security.KeyFactory;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
@@ -43,9 +44,16 @@ final class Keys {
         return parameters.getParameterSpec(ECParameterSpec.class);
     }
 
+    /** Refuses a point that is not on the curve: with those, someone could find out our private key bit by bit. */
     static PublicKey publicKey(byte[] point) throws GeneralSecurityException {
-        ECPoint w = new ECPoint(new BigInteger(1, Arrays.copyOfRange(point, 1, 33)),
-                new BigInteger(1, Arrays.copyOfRange(point, 33, 65)));
+        if (point.length != 65 || point[0] != 4) {
+            throw new InvalidKeyException("not a key of 65 bytes");
+        }
+        BigInteger x = new BigInteger(1, Arrays.copyOfRange(point, 1, 33)), y = new BigInteger(1, Arrays.copyOfRange(point, 33, 65));
+        if (x.compareTo(Codes.P) >= 0 || y.compareTo(Codes.P) >= 0 || !y.multiply(y).mod(Codes.P).equals(Codes.ySquare(x))) {
+            throw new InvalidKeyException("the key is not on the curve");
+        }
+        ECPoint w = new ECPoint(x, y);
         return KeyFactory.getInstance("EC").generatePublic(new ECPublicKeySpec(w, curve()));
     }
 
