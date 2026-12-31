@@ -9,6 +9,8 @@ date.
 
 ### 31 December 2026
 
+- The app is always in portrait and never turns with the phone (rule G80). The GUI app and the iPhone apps already did this; the other Android
+  apps do it now too.
 - `check_cards.py` checks a pile of cards on the reader, one after another, without writing to them.
 - The leader's part of the next version for Android, without Bluetooth: join as leader, show the code for hunters and receivers, add cards and
   load tokens. The tests run its Java code in the same card tests as the Python version. A Galaxy S9 joined, added a real NTAG215 and

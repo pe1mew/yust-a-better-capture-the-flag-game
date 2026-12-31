@@ -4,7 +4,7 @@ Design of the user interface of **nfCTF** (NFC-Capture The Flag), the phone app.
 behavioural app; version 2 added sliding tabs, a Game Master who also leads a team, and what building it brought up. Version 3
 adds hunting mode, copied cards, and lost and found. Version 4 adds what follows from the decisions in the
 [next contract](../demo/next/CONTRACT.md): a new leader's code (G70 to G73), handing in after the game (G74), closing a team (G75), lost cards
-(G76 and G77), and Android's own screen (G78 and G79).
+(G76 and G77), and Android's own screen (G78 and G79). G80, always portrait, was added on the same day.
 
 **Version 3 is accepted for now** by the project owner, on 31 December 2026. What version 4 adds is in the app, but not judged yet.
 
@@ -116,6 +116,8 @@ purple. That is why G6 and G15 matter.
 └──────────────────────────────────┘
 ```
 
+- **G80** The app is always upright (portrait), on every screen, also when the phone is turned. Android may ignore this on a tablet or an
+  unfolded folding phone.
 - **G21** At the top right is the button for the settings with three bars, on every screen in the same place.
 - **G22** To the left of it are **tabs** for the roles and tasks that are allowed in the current state. What is not allowed
   has no tab.

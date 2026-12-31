@@ -21,6 +21,7 @@ day, and the project owner has not judged them yet.
 - Android's own screen when joining as a leader or handing in (G78 and G79). In the app that window is pretended too.
 - A leader of hunters receives by itself, without a button (D8).
 - The message about a code that is too old also names a wrong clock.
+- The app never turns with the phone: always portrait (G80). Asked for by the project owner; the GUI app already did this.
 
 ## Still to design
 
