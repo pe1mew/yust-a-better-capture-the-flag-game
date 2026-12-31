@@ -9,6 +9,7 @@ date.
 
 ### 31 December 2026
 
+- A Mac can announce itself and receive as the next protocol asks, tried with a Galaxy S9 (`prototype/demo/next/trial/README.md`).
 - Handing in over Bluetooth, from a hunter's Android phone to the leader's: a button for the hunter, and the leader's phone receives by itself.
   `phone_game.py handin` is a game to try it with. Tested on a computer with a pretended connection that breaks at
   every step. A Galaxy S23 handed in four tokens to a Galaxy S9.

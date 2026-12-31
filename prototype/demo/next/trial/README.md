@@ -48,8 +48,32 @@ fits, **From a list** shows all, and **Send again** uses the earlier choice.
 So a choice is good for a few minutes, and not for a whole game: the player confirms at each hand-in. Android remembers every choice, also
 after the address has changed. The app should have it forget them (`forget` in `Chooser.java`).
 
-Not tested with this screen: Android 12 and newer, an Android phone as leader (its filter is calculated, not tried), more than one leader
-in the list, and location switched off on the phone, which Android's documentation says must be on.
+Later that day, in the app of the next version, this screen also worked on an S23 (Android 17) with the S9 as leader.
 
-**Not tested yet:** several senders at once, a greater distance, two phones of the same kind, and going on
-after a lost connection.
+Not tested with this screen: more than one leader in the list, and location switched off on the phone, which Android's documentation says
+must be on.
+
+## A Mac that receives
+
+31 December 2026, the S9's trial app sends to a Mac (macOS 27.2). A small test program on the Mac, which is not in this repository, announced
+the same leader as the trial app and answered like it.
+
+- **Announcing works**, also for a program without a window. The announcement has the same bytes in front as that of an iPhone, so the filters
+  above fit. The S9 found it in 0.1 to 0.8 s. macOS asks once for permission to use Bluetooth, for each app.
+- **The large message arrived in all 28 runs**, in packets of 500 bytes. Connecting took 0.8 to 1.8 s and sending 9.7 to 11.3 s, with one run
+  of 35.5 s.
+- **Connections broke**, often in the first 5 seconds. The phone then tried again, and got through within the minute of the protocol.
+  In the first two that broke, it lost the Mac just after it had changed the timing of the connection.
+
+| | Runs | Went well | Attempts | Broken |
+|---|--:|--:|--:|--:|
+| The Mac asks for nothing | 13 | 13 | 21 | 8 |
+| The Mac asks for fast timing (`setDesiredConnectionLatency(.low)`) at the start of a message | 15 | 15 | 16 | 1 |
+
+Asking for fast timing seems to help, but that isn't proven: in the round where it was looked at, the timing on the S9 didn't change, and broken
+connections came in groups.
+
+Not tested with the Mac: Android's own screen, other phones than the S9, the announcement of a Game Master (kinds 1 and 2), encrypted messages,
+and several phones at once.
+
+**Not tested yet, with any receiver:** several senders at once, and a greater distance.

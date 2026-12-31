@@ -31,6 +31,7 @@ Last audit: never
   message to join goes over the USB cable to `phone_game.py leader`. Handing in is built in the same
   Java code, over Bluetooth from hunter to leader; try it with `phone_game.py handin`. The S23 handed
   in to the S9 (4 tokens); no broken connection, Cancel or several hunters tried on phones yet.
+  A Mac can announce itself and receive (`next/trial/README.md`), so it can be the Game Master over Bluetooth; that isn't built.
   Not built: Bluetooth to the Game Master, and the rest of the apps.
   Not tried: a real NTAG213 or 216. Its decisions
   D1 to D8 are made (section 8 of the contract). The hunters' code holds the token file key, for fast joining, and handing in goes to the

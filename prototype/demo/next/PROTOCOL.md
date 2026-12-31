@@ -302,7 +302,8 @@ keeps them (T8).
 
 Already tried with the [trial apps](trial/README.md), on a Galaxy S9 and an iPhone XR: the announcement in the UUID, one phone connecting to
 the other, and a message as large as 500 tokens, in both directions; and scanning the largest code, in both directions,
-in the light and in the dark.
+in the light and in the dark. A Mac can also announce and receive in this way, tried with the S9 as sender: every message arrived, but some
+connections broke first.
 
 An app in another language must read every worked example in [tests/examples.json](tests/examples.json), refuse the codes and tokens that are
 listed there as refused, and make the same codes, passes, marks and parts.
