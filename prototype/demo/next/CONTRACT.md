@@ -14,8 +14,8 @@ simulated cards. On a Galaxy S9 it joined with the code and took a token from a 
 two taps that were too short. Not tried on a phone: a token that is only half taken, a new leader's code, and leaving a game. Also built
 there: the leader's part, which joins, shows the code for players, adds cards and loads tokens, compared with Python in the same way. On the
 same S9 it joined, added a real NTAG215 (0.09 s), loaded it (0.33 and 0.46 s, once after the card had moved away too early) and showed the
-hunters' code; the Mac found the right mark on the token. The message to join went over USB. Not tried on a phone: scanning that code, the leader's part with
-an NTAG424, a card of another team, and leaving and joining again. **Not built:** a Game Master who also leads a team, Bluetooth, handing in, a leader
+hunters' code. It also added a real NTAG424 (0.29 s) and loaded it (0.42 s). The Mac found the right mark on a token of both kinds. The
+message to join went over USB. Not tried on a phone: scanning that code, a card of another team, and leaving and joining again. **Not built:** a Game Master who also leads a team, Bluetooth, handing in, a leader
 who hunts, and the rest of the apps. The demo and its tests follow the current
 contract until this one is built; then it replaces the sections it names. Everything that isn't named stays as it is. Section 8 has the decisions of the project
 owner.
