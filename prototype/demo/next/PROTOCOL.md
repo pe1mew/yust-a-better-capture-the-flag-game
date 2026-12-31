@@ -5,7 +5,8 @@ Python and tested: [codes.py](codes.py) for sections 1 and 2, and [exchange.py](
 [tests/examples.json](tests/examples.json). No app or Master uses them yet: the demo follows the current [PROTOCOL.md](../PROTOCOL.md).
 
 What stays: section 2 of the current protocol (cards and taking a token), with the changes in sections 2 and 3 of the next contract. What
-changes: the codes, who announces and who connects, and the contents of the messages. All numbers are big-endian. `||` joins bytes.
+changes: a token has version 3 (section 2), page 15 of a tag starts with `43 46 03`, and `tests/examples.json` has a
+card with a token under `card`. Also the codes, who announces and who connects, and the contents of the messages. All numbers are big-endian. `||` joins bytes.
 
 ## 1. Codes
 

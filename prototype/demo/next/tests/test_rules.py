@@ -4,7 +4,9 @@
 Everything goes the whole way: codes are scanned as text, and messages are encrypted, cut in parts and answered.
 """
 import dataclasses
+import functools
 import json
+import os
 import random
 import sys
 import tempfile
@@ -84,7 +86,8 @@ class Game:
 
     def __init__(self, folder, teams=4, **options):
         self.folder = Path(tempfile.mkdtemp(dir=folder))
-        self.master = rules.GameMaster.create(self.folder / "master.json", tuple(range(1, teams + 1)), START, END, **options)
+        self.master = rules.GameMaster.create(self.folder / "master.json", tuple(range(1, teams + 1)), START, END,
+                                               **{"card_master_key": os.urandom(16), **options})
 
     def join(self, team, phone=None, now=NOW):
         """Returns the leader and the phone."""
@@ -115,14 +118,15 @@ class Game:
 
 
 def test_create(folder):
+    create = functools.partial(rules.GameMaster.create, card_master_key=bytes(16))
     game = Game(folder, 7, limit=300, link="https://example.org/ctf")
     state = game.master.state
     expect("a new game has a key for every team, all different", len({t["key"] for t in state["teams"].values()} | {state["message_key"]}) == 8)
-    expect("a file with a game is never overwritten", not_allowed(rules.GameMaster.create, game.master.store.path, (1, 2), START, END)
+    expect("a file with a game is never overwritten", not_allowed(create, game.master.store.path, (1, 2), START, END)
            and rules.GameMaster(game.master.store.path).state == state)
     expect("only the owner of the computer can read the file", game.master.store.path.stat().st_mode & 0o777 == 0o600)
     new = game.folder / "other.json"
-    expect("a game that isn't possible is refused", all(not_allowed(rules.GameMaster.create, new, *args) for args in (
+    expect("a game that isn't possible is refused", all(not_allowed(create, new, *args) for args in (
         ((1,), START, END), (tuple(range(1, 9)), START, END), ((1, 13), START, END), ((1, 2), END, START), ((1, 2), START, END, 65536),
         ((1, 2), START, END, 0, "http://example.org"), ((3, 3), START, END))) and not new.exists() and not_allowed(rules.GameMaster, new))
 

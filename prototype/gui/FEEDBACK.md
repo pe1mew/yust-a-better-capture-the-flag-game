@@ -19,6 +19,7 @@ Hunting mode (G55 to G59), copied cards (G60 and G61), and lost and found (G62 a
   still walking to the Game Master then, and one of their phones can break. Handing in again must be possible from there.
 - The Game Master's screen shows how many phones of a team have started and not finished, and can **close a team** by hand.
 - The result names teams without tokens whose kind is unknown.
+- **Cards:** a question when a tag was used for something else since it was prepared, and a way to take a lost card off the list.
 - In **Teams**, a team can be "unknown" besides hunted or hunters, until the leader's phone has been near the Game Master.
 - A code that is refused because of its time can also mean that a phone's clock is wrong. The message should say that too.
 - Still to design: a copy of the Game Master's keys, for when that phone breaks.

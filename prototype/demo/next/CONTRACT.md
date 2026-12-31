@@ -3,9 +3,10 @@
 What changes in the [contract](../CONTRACT.md) so that the app of the [GUI design](../../gui/GUI-DESIGN.md) can work for real: up to seven
 teams, a phone as Game Master, one join code for all hunters, and handing in to the leader. [PROTOCOL.md](PROTOCOL.md) has the formats.
 
-**Status:** draft, 31 December 2026. **Built in Python, without cards or Bluetooth:** the formats, and the rules for
-joining, handing in, counting and replacing a leader ([rules.py](rules.py)). **Not built:** cards, making tokens on a leader's phone (T6,
-and stopping at the limit, T12), a Game Master who also leads a team, keeping card keys for a next game (section 4), and the apps. The demo and its tests follow the current contract until this one is
+**Status:** draft, 31 December 2026. **Built in Python:** the formats; the rules for
+joining, handing in, counting and replacing a leader ([rules.py](rules.py)); and preparing and restoring cards, adding them to a team, and
+making and loading tokens ([cards.py](cards.py)). The cards are tested **only on simulated ones**, not on a reader. **Not built:** taking a
+token off a card, a Game Master who also leads a team, Bluetooth, and the apps. The demo and its tests follow the current contract until this one is
 built; then it replaces the sections it names. Everything that isn't named stays as it is. Section 8 has the decisions of the project
 owner.
 
@@ -85,17 +86,32 @@ structure:
   could otherwise take the place of the real one with that number. So a hunter's phone also compares all bytes, and not the number, in step 3
   of taking a token. A leader hands in both, and the Game Master counts the real one.
 
-T2, T3, T6, T7 and T9 stay.
+A leader who leaves the game and joins it again as the same leader **goes on counting** where the phone was (T1, T6). A token that never
+reached its card, because the card didn't come back, still uses a number and counts for the limit.
+
+- **T6** The issuer stores a new number before writing the token. After an error, a token that did reach the card is finished. If the card
+  turns out to be **empty**, it gets a **new** token, and the first number is lost: that token may have been on the card and taken since, and
+  would be worth nothing the second time.
+
+T2, T3, T7 and T9 stay.
 
 ## 3. Card (changes sections 2 and 7)
 
 A card is prepared by the Game Master and belongs to no team until a leader of a hunted team adds it (G60). Then its public status gets the
 team. The status stays information and not proof (C2).
 
-- **C13** Preparing sets the team to 0 and the status to empty. An app shows such a card as a game card without a team.
+- **C13** Preparing sets the team to 0 and the status to empty. An app shows such a card as a game card without a team. What is on the card
+  decides the rest:
+  - a **real token of this game** stays, and so does the team: only the web address changes (L1);
+  - a token that isn't valid, such as one of an earlier game, and a flag's receipt are cleared;
+  - a **copied** token is refused: restore the card first (G60).
+- **C16** Restoring asks first if the card has a real token of this game. It clears a copy without asking (G60).
+- **C17** Between two actions anything can happen to a card. If a known tag has contents that are neither the game's nor from the backup, its
+  owner used it for something else: preparing and restoring ask first. An NTAG424 with factory keys and settings is treated as a new card.
 - **C14** A leader adds only a card that is empty. The leader's phone counts a card once, by its UID. A card of another team gets the new
   team only after a question.
-- **C15** A leader loads a token only onto a card with the own team in its status.
+- **C15** A leader loads a token only onto a card with the own team in its status. A card that an earlier leader of the team added can be
+  loaded at once, and then counts as added.
 
 **NTAG21x:** the team is on page 15, which now changes once, when a leader adds the card. A page that is being written can end up as zeros
 when the card is pulled away, and then it is no longer a game card. Therefore:
@@ -103,7 +119,8 @@ when the card is pulled away, and then it is no longer a game card. Therefore:
 - **F6** Page 15 is `43 46 03` (hex) and the team, where 0 is no team yet. The `03` is a new layout number: apps of the current contract
   refuse the card.
 - **F7** The leader's phone stores the UID as pending, writes page 15, reads it back, and only then counts the card. If the same UID comes
-  back with zeros on page 15, it writes the page again. Page 15 is never written while the card has a token.
+  back **within 2 minutes**, with zeros on page 15 and the same pages 4 to 14, it writes the page again. Otherwise the card goes to the Game
+  Master: a tag that was restored meanwhile can have zeros there too. Page 15 is never written while the card has a token.
 
 ## 4. Keys (replaces the first table of section 3)
 
@@ -122,6 +139,8 @@ when the card is pulled away, and then it is no longer a game card. Therefore:
 - The **grants** of the current contract disappear. The Game Master stores the phone key of each leader, and a pass replaces the grant of
   hunters and receivers.
 - How card keys are derived doesn't change.
+- The card master key and what was on every card before the game are kept **apart from the game**, because they last longer. That file may
+  go only when every card has been restored, or taken off the list by the Game Master because it is lost.
 - When the Game Master goes on with the cards of an earlier game, only the **card master key** is kept, and
   with it the token file key, which is made from it. So a photo of an old code still opens these cards (D1). All other keys are new, or old tokens
   would be valid again and the game would have the same ID.

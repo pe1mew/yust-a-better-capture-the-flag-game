@@ -182,8 +182,10 @@ class GameMaster(_Receiver):
     """Makes the keys, lets leaders join, and counts."""
 
     @classmethod
-    def create(cls, path, animals, start, end, limit=0, link=""):
-        """A new game. animals: one for each team, from team 1. limit: tokens per leader, 0 = none."""
+    def create(cls, path, animals, start, end, limit=0, link="", *, card_master_key):
+        """A new game. animals: one for each team, from team 1. limit: tokens per leader, 0 = none.
+
+        card_master_key: that of the cards (CardStock.key in cards.py). All other keys are new for every game."""
         try:
             c.check_teams(1, animals)
             c.check_period(start, end)
@@ -195,8 +197,9 @@ class GameMaster(_Receiver):
         teams = {str(team): {"key": new_key(), "kind": None, "leaders": [cls._new_leader()], "receivers": {}, "ever": [],
                              "told_after_captured": False, "closed": False}
                  for team in range(1, len(animals) + 1)}
-        Store(path).create({"card_master_key": os.urandom(16).hex(), "message_key": new_key(), "animals": list(animals), "start": start,
-                            "end": end, "limit": limit, "link": link, "teams": teams, "tokens": {}})
+        Store(path).create({"card_master_key": card_master_key.hex(), "message_key": new_key(),
+                            "animals": list(animals), "start": start, "end": end, "limit": limit, "link": link,
+                            "teams": teams, "tokens": {}})
         return cls(path)
 
     @staticmethod
@@ -408,12 +411,14 @@ class Leader(_Receiver):
     """Shows the code for players. In a hunters' team, also collects the tokens of the hunters."""
 
     @classmethod
-    def join(cls, path, joined, master_key, sequence=0):
+    def join(cls, path, joined, master_key, sequence=0, issued=0):
         """Store the Game Master's answer, with a new key for what the hunters hand in, in one step.
 
-        sequence: the last number that this phone key has used, if it was in this game before."""
+        If this phone was the same leader before: sequence is the last message number that it used, and issued the number of tokens
+        that it made. Starting again from 0 would give out numbers twice (T1)."""
         Store(path).create({"joined": joined.to_bytes().hex(), "master_key": master_key.hex(), "message_key": new_key(),
-                            "sequence": sequence, "tokens": {}})
+                            "sequence": sequence, "tokens": {},
+                            "issued": issued, "cards": [], "adding": {}, "loading": {}, "receipts": {}})
         return cls(path)
 
     def __init__(self, path):

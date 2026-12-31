@@ -12,6 +12,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
 import codes as c  # noqa: E402  (first: it makes the demo's modules findable)
+import cards  # noqa: E402
 import exchange as x  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric import ec  # noqa: E402
 
@@ -108,6 +109,17 @@ def refused_tokens():
         (old + c.sign(key("team 1"), old), "version of the current contract"))]
 
 
+def card_contents():
+    """What is on a card of team 1 that carries a token, and the key that opens it."""
+    file_key, data = player_code(c.HUNTER).file_key, token(1)
+    record = bytes([len(data)]) + data
+    return {"card_uid": UID.hex(), "token_file_key": file_key.hex(), "key_3": cards.card_key(file_key, UID, 3).hex(),
+            "ntag424_token_file": record.ljust(128, b"\0").hex(), "ntag424_public_status": bytes([1, 1, 2]).hex(),
+            "ntag424_public_status_no_team": bytes([1, 0, 1]).hex(),
+            "ntag21x_pages_15_to_39": (cards.MARK + b"\1" + record[:1] + bytes(3) + data).ljust(100, b"\0").hex(),
+            "ntag21x_page_15_no_team": (cards.MARK + b"\0").hex()}
+
+
 def in_parts(data, size):
     return {"most_at_once": size, "data": data.hex(), "parts": [part.hex() for part in x.parts(data, size)]}
 
@@ -133,6 +145,7 @@ def main():
                     "join_key": leader_key(t, n).hex(), "mark": data[17:25].hex(), "token": data.hex()}
                    for (t, n, i), data in zip(((1, 0, 7), (3, 200, c.MAX_COUNTER), (TEAM, LEADER, 7)), captured + own)],
         "refused_tokens": refused_tokens(),
+        "card": card_contents(),
         "announcements": [{"kind": a.kind, "team": a.team, "score": a.score, "uuid": a.uuid()} for a in (
             x.Announcement(x.MASTER_JOIN, 0, hunter.game), x.Announcement(x.MASTER_RECEIVES, 0, hunter.game),
             x.Announcement(x.LEADER_RECEIVES, TEAM, hunter.game, 12), x.Announcement(x.LEADER_RECEIVES, 7, hunter.game),

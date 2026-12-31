@@ -36,7 +36,7 @@ design/                 game rules and security model, from before the prototype
 documentation/          manuals of the card reader, by its maker
 prototype/              card tests on the reader
   demo/                 the Master, the Android app, the iPhone app and their tests
-    next/               draft of the next contract and protocol, its rules in Python, and two trial apps
+    next/               draft of the next contract and protocol, its rules and card handling in Python, and two trial apps
   gui/                  the GUI design, its app and the artwork
 memory/                 working memory for AI coding agents
 CLAUDE.md               orientation file for AI coding agents

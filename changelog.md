@@ -11,6 +11,7 @@ date.
 
 - The demo Master restores an NTAG424 completely when onboarding it broke off early. It used to leave the public file changed and forget
   what was on it before.
+- Cards of the next version in Python: preparing, restoring, adding to a team, and making and loading tokens. Tested on simulated cards.
 - Fixes in the next version after a review: a team no longer shows as handed in while tokens are missing, no team drops out of the result, and
   old messages that are sent again change nothing. A replaced leader can't spoil the new leader's tokens; tokens get version 3 for that.
 - Rules of the next version in Python: joining, handing in, counting and replacing a leader, with tests.
