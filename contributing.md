@@ -1,7 +1,7 @@
 # Contributing Guidelines
 
 Thank you for considering contributing to this capture-the-flag game. It is a prototype: the card and Bluetooth technique works, the app's
-screens are being judged, and the two are not connected yet.
+screens are designed and accepted for now, and the two are not connected yet.
 
 ## What to contribute, and where
 

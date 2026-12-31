@@ -27,6 +27,14 @@ settings on the card, and deleted its backup.
 **Fix**: What is in the key file decides: a known card is always restored in full. Test an action that follows a *different* broken-off one,
 and not only its own repetition.
 
+### Android's screen to choose a Bluetooth device stays away (2026-12-31)
+**Problem**: On Android 10, `CompanionDeviceManager.associate` with a `ScanFilter` on our service never shows its screen and gives no error,
+while the phone's log shows that it receives the leader.
+**Root cause**: Probably Android compares the service with those it knows from the device itself, not with the announcement. Not read in its
+source; the same request with raw bytes works at once.
+**Fix**: `setRawDataFilter` with exactly 62 bytes, one filter for each place where the ID can stand, and an own time limit of 21 s. See
+`Chooser.java` in the trial app.
+
 ## Promoted
 
 <!-- Lessons moved up to a topic file, the memory index or CLAUDE.md. Keep counting after promotion: a recurrence means

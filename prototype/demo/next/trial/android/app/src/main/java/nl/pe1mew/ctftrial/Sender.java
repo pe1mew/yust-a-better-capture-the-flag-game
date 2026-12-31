@@ -42,11 +42,14 @@ final class Sender extends Thread {
 
     private final Context context;
     private final int runs;
+    private final BluetoothDevice known;
     private final Consumer<String> log;
     private final LinkedBlockingQueue<Event> events = new LinkedBlockingQueue<>();
     private volatile boolean stopped;
 
-    Sender(Context context, int runs, Consumer<String> log) {
+    /** known: the leader that was chosen on Android's screen, or null to look for one. */
+    Sender(Context context, int runs, BluetoothDevice known, Consumer<String> log) {
+        this.known = known;
         this.context = context;
         this.runs = runs;
         this.log = log;
@@ -85,7 +88,7 @@ final class Sender extends Thread {
     private String send() throws IOException, InterruptedException {
         byte[] message = Formats.random(Formats.HAND_IN);
         long start = SystemClock.elapsedRealtime();
-        BluetoothDevice device = find();
+        BluetoothDevice device = known == null ? find() : known;
         long found = SystemClock.elapsedRealtime();
         events.clear();
         BluetoothGatt gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE);
@@ -142,8 +145,14 @@ final class Sender extends Thread {
         }
         events.clear();
         ScanCallback seen = new ScanCallback() {
+            private boolean told;
+
             @Override
             public void onScanResult(int type, ScanResult result) {
+                if (!told) {
+                    told = true;
+                    log.accept("announcement: " + Formats.hex(result.getScanRecord().getBytes()));
+                }
                 events.add(new Event("found", 0, result.getDevice()));
             }
 

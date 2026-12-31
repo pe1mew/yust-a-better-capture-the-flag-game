@@ -12,7 +12,7 @@ works without internet, and the app never asks for a name.
   on Linux and on a Mac, with two Android phones and an iPhone. The [demo README](prototype/demo/README.md) lists what is tested on real
   hardware, what only in simulation, and what not at all.
 - **The GUI app** (`prototype/gui`) shows how the game should look and behave, for up to seven teams. Everything outside it is pretended. The
-  design still has to be accepted.
+  design is accepted for now.
 
 The next version of the formats, for seven teams and a phone as Game Master, is [drafted](prototype/demo/next/CONTRACT.md). Its
 formats and its rules for handing in and counting are built in Python and tested. A first Android

@@ -4,6 +4,8 @@ Design of the phone app's user interface. Version 3, 30 December 2026. Version 1
 behavioural app; version 2 added sliding tabs, a Game Master who also leads a team, and what building it brought up. Version 3
 adds hunting mode, copied cards, and lost and found.
 
+**Version 3 is accepted for now** by the project owner, on 31 December 2026. The points in [FEEDBACK.md](FEEDBACK.md) are still to be worked in.
+
 It describes what people see and do, not how it works underneath. After approval, an app is built that behaves as
 described here with nothing real behind it (section 12), to try out and accept.
 
@@ -454,7 +456,7 @@ judge the design, and to be filled with real functions later.
 - **B6** It installs next to the demo app, under another name.
 - **B7** Texts are in language files from the start.
 
-Accepted when the project owner has tried every role in both themes and both languages, once in daylight and once in the dark,
+Accepted for now on 31 December 2026. It is final when the project owner has tried every role in both themes and both languages, once in daylight and once in the dark,
 and has no more changes.
 
 ## 13. What this changes in the game

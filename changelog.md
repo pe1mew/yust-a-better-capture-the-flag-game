@@ -9,6 +9,8 @@ date.
 
 ### 31 December 2026
 
+- The Android trial app can let Android itself look for the leader, as Google asks of apps for children. It works on the Galaxy S9 without
+  the location permission.
 - `design/` is now a map of where each part of the design is, with the ideas that are still open. The first design round moved to
   `design/archive/`, with two older versions of the game design and the notes of the first conversations.
 - The hunter's part of the next version for Android: scan the leader's code, take tokens and keep them. The tests run its Java code in the

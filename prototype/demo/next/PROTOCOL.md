@@ -2,7 +2,7 @@
 
 The formats that go with the [next contract](CONTRACT.md). **Draft, 31 December 2026.** The formats are built in
 Python and tested: [codes.py](codes.py) for sections 1 and 2, and [exchange.py](exchange.py) for the rest, with worked examples in
-[tests/examples.json](tests/examples.json). No app or Master uses them yet: the demo follows the current [PROTOCOL.md](../PROTOCOL.md).
+[tests/examples.json](tests/examples.json). The hunter's app in [android/](android) uses sections 1 and 2; the demo follows the current [PROTOCOL.md](../PROTOCOL.md).
 
 What stays: section 2 of the current protocol (cards and taking a token), with the changes in sections 2 and 3 of the next contract. What
 changes: step 2 of taking a token (C18 of the contract), a token has version 3 (section 2), page 15 of a tag starts with `43 46 03`, and `tests/examples.json` has a
@@ -136,6 +136,10 @@ An iPhone can only announce service UUIDs, so the information is in the UUID its
 - They show who is near. Another team could notice a receiver or leader in the dark this way, so the score can be switched off (G53). A
   receiver then announces nothing.
 - An iPhone does this only with the app open and the screen on.
+- On Android, the sender lets Android look for the receiver, and the player confirms it on Android's own screen (D7 of the contract). The
+  filter must be the raw bytes of the announcement: on Android 10, a filter on the service never matches ([trial](trial/README.md)).
+  The player confirms **at each hand-in**, because a phone changes its address: after 18 minutes the earlier choice no longer worked. After
+  the exchange, the app has Android forget the choice. Android stops looking after 20 s without telling the app.
 
 ### Service
 

@@ -235,6 +235,11 @@ When the Game Master replaces a leader (G47):
 - **D4** The leader's phone tells the Game Master whether the team is hunted or hunters, when it is near. Until then the Game Master sees
   "unknown". This keeps the order of the GUI design.
 - **D5** Hunters scan the code of a new leader (N3), because that phone has another key. They keep their tokens.
+- **D7** On Android, the app lets **Android look for the receiver**, and the player confirms it on Android's own screen. Google asks this of
+  apps with children among their players, and on the S9 it worked without the location permission. It costs one tap more at each
+  hand-in. On an iPhone the app looks itself. The alternative was that the app looks itself on Android too.
+- **D8** The **leader receives automatically**: hunters hand in one after another, and the leader presses nothing. The **hunter starts** each
+  hand-in. A phone never hands in by itself when a leader happens to be near.
 
 ## 9. Not solved
 

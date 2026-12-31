@@ -22,6 +22,7 @@ Hunting mode (G55 to G59), copied cards (G60 and G61), and lost and found (G62 a
 - **Cards:** a question when a tag was used for something else since it was prepared, and a way to take a lost card off the list.
 - In **Teams**, a team can be "unknown" besides hunted or hunters, until the leader's phone has been near the Game Master.
 - A code that is refused because of its time can also mean that a phone's clock is wrong. The message should say that too.
+- On Android, handing in and joining over Bluetooth show **Android's own screen** to confirm the other phone (D7). Help must say what to press.
 - Still to design: a copy of the Game Master's keys, for when that phone breaks.
 
 ## Artwork
@@ -44,7 +45,8 @@ The name is still to do.
 - Hunting mode in the dark: the brightness, whether the vibrations can be told apart through clothing, and what it costs in battery.
 - A real NTAG213; a few will be bought. The NTAG216 stays untested.
 
-The lost and found link works on an iPhone XR, from both kinds of card. The iPhone version of this app comes after the design is accepted.
+The lost and found link works on an iPhone XR, from both kinds of card. The design is accepted for now (31 December 2026), so the iPhone version
+of this app can be made.
 
 Already seen on a Galaxy S23: the new screens of version 3 in Dutch with the light theme, and most of them in English with the dark theme.
 Not viewed: a card of another game, and hunting mode for the receiver and the leader. The vibrations, including the warning of the power

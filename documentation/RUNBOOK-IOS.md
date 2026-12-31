@@ -31,7 +31,7 @@ Both need iOS 16 or newer and are for iPhone only. They install next to each oth
 
 - **Demo:** works with real cards and the Master on a computer, for two teams.
 - **Trial:** tries the join code and Bluetooth of the next version, without cards.
-- **There is no iPhone version of the GUI app or of the hunter's app.** The GUI follows when its design is accepted
+- **There is no iPhone version of the GUI app or of the hunter's app.** The GUI design is accepted for now, so it can be made
   ([feedback list](../prototype/gui/FEEDBACK.md)).
 
 None of these is the app for the store.

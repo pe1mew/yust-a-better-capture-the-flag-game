@@ -1,6 +1,7 @@
 package nl.pe1mew.ctftrial;
 
 import android.app.Activity;
+import android.bluetooth.BluetoothDevice;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
@@ -30,7 +31,7 @@ import java.util.Map;
 
 /**
  * Tries two parts of the draft protocol: a join code from phone to phone, and Bluetooth with the receiver announcing.
- * Can be started by a computer: --es mode receive|send|show|scan [--ei runs 5]
+ * Can be started by a computer: --es mode receive|send|choose|again|forget|show|scan [--ei runs 5] [--ez list true] [--ez service true]
  */
 public class TrialActivity extends Activity {
     private static final int CAMERA = 1, BLUETOOTH = 2;
@@ -41,6 +42,8 @@ public class TrialActivity extends Activity {
     private DecoratedBarcodeView camera;
     private Receiver receiver;
     private Sender sender;
+    private Chooser chooser;
+    private BluetoothDevice chosen;
     private Runnable afterPermission;
     private boolean dim;
     private int scanned;
@@ -60,8 +63,13 @@ public class TrialActivity extends Activity {
         button(second, "Receive", this::receive);
         button(second, "Send", () -> send(1));
         button(second, "Stop", this::stop);
+        LinearLayout third = new LinearLayout(this);
+        button(third, "Choose + send", () -> choose(false));
+        button(third, "From a list", () -> choose(true));
+        button(third, "Send again", () -> again(1));
         page.addView(first);
         page.addView(second);
+        page.addView(third);
         stage = new FrameLayout(this);
         page.addView(stage);
         text = new TextView(this);
@@ -88,6 +96,7 @@ public class TrialActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        setIntent(intent);
         String mode = intent.getStringExtra("mode");
         if (mode == null) {
             return;
@@ -95,6 +104,9 @@ public class TrialActivity extends Activity {
         switch (mode) {
             case "receive": receive(); break;
             case "send": send(intent.getIntExtra("runs", 1)); break;
+            case "choose": choose(intent.getBooleanExtra("list", false)); break;
+            case "again": again(intent.getIntExtra("runs", 1)); break;
+            case "forget": chooser().forget(); break;
             case "show": showCode(); break;
             case "scan": scanCode(); break;
             default: stop();
@@ -229,8 +241,48 @@ public class TrialActivity extends Activity {
         if (bluetoothAllowed(() -> send(runs))) {
             stop();
             log("looking for a receiver");
-            sender = new Sender(this, runs, this::log);
+            sender = new Sender(this, runs, null, this::log);
             sender.start();
+        }
+    }
+
+    /** Google's way for apps for children: Android looks for the leader, and the player confirms. */
+    private void choose(boolean list) {
+        if (Build.VERSION.SDK_INT < 31 || allowed(BLUETOOTH, () -> choose(list), "android.permission.BLUETOOTH_CONNECT")) {
+            stop();
+            log("asking Android for a leader; may look for devices itself: " + (checkSelfPermission(Build.VERSION.SDK_INT >= 31
+                    ? "android.permission.BLUETOOTH_SCAN" : "android.permission.ACCESS_FINE_LOCATION")
+                    == PackageManager.PERMISSION_GRANTED));
+            chooser().ask(!list, getIntent().getBooleanExtra("service", false));
+        }
+    }
+
+    private Chooser chooser() {
+        if (chooser == null) {
+            chooser = new Chooser(this, this::log, device -> {
+                chosen = device;
+                again(1);
+            });
+        }
+        return chooser;
+    }
+
+    /** To the leader that was chosen before, without Android's screen. */
+    private void again(int runs) {
+        if (chosen == null) {
+            log("choose a leader first");
+            return;
+        }
+        stop();
+        sender = new Sender(this, runs, chosen, this::log);
+        sender.start();
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == Chooser.REQUEST) {
+            chooser().answered(result, data);
         }
     }
 

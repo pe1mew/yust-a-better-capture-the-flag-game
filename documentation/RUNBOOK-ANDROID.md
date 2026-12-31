@@ -196,7 +196,7 @@ Nothing here is decided, unless it says so.
 | Age groups | Name the real ages of the players. Choose 13 and over only if younger scouts really don't use the app | Google checks the answer. Any group under 13 brings the Families policy, see below | Yes, with a new review |
 | Countries | The Netherlands and Belgium first | The texts are Dutch and English, and support stays small | Yes; easier to add than to take away |
 | Languages of the listing | Dutch and English | The app has both (G8) | Yes |
-| Lowest Android version | Keep 8.0, or go to 12 to be free of the location permission. Decide with the age groups | Going to Android 12 excludes older phones, such as the Galaxy S9 that is used for testing | Yes, but it drops users |
+| Lowest Android version | Keep 8.0. The location permission is no longer a reason for 12, because Android looks for the leader | Going to Android 12 excludes older phones, such as the Galaxy S9 that is used for testing | Yes, but it drops users |
 | Version numbers | `1.0.0` for people, and a number that only goes up for `versionCode` | Play refuses a `versionCode` that was used before | A used number is gone |
 | How a reviewer can try it | A practice mode in the app, with pretended cards and players | A reviewer has no cards, leader or Game Master. The GUI app already works that way | Yes |
 | Contact address | A project address, not a private one | It is shown in public | Yes |
@@ -241,8 +241,9 @@ Children's e-mail addresses don't belong on a test list. Use adult testers.
 | `INTERNET` | **None of the manifests** | Not needed: online help opens in the browser (G64) | Keep it out. It supports the privacy answers |
 
 - The demo only announces itself, so it needs no location. In the
-  [next protocol](../prototype/demo/next/PROTOCOL.md) a player's phone looks for the leader,
-  so the real app does need `BLUETOOTH_SCAN`, and location up to Android 11.
+  [next protocol](../prototype/demo/next/PROTOCOL.md) a player's phone needs the leader,
+  but Android looks for it (D7 of the [contract](../prototype/demo/next/CONTRACT.md)). On Android 10 that worked without location. Whether the
+  real app can also do without `BLUETOOTH_SCAN` on Android 12 and newer: **check this first**.
 - Libraries can add permissions. Before each release, look at the merged manifest, not only at our own.
 - From target API 37, Play wants a declaration for `ACCESS_FINE_LOCATION`. Whether that also holds with
   `maxSdkVersion="30"`: **check this first**.
@@ -255,8 +256,8 @@ If any age group under 13 is chosen, the **Families policy** applies. What matte
 
 | Rule | Consequence for this game |
 |---|---|
-| "Apps must use the Companion Device Manager (CDM) when requesting Bluetooth" | **The largest open point.** The exception is only for Android versions without CDM, and it exists from 8.0. The draft protocol looks for the leader by itself and connects without pairing. CDM shows a system screen to choose a device. Ask Google whether this fits, and try it, **before** building Bluetooth in the real app |
-| An app **only** for children may not ask for location | Then the permission for Android 11 and older can't stay: raise the lowest version to 12, or use CDM |
+| "Apps must use the Companion Device Manager (CDM) when requesting Bluetooth" | It holds as soon as children are **one** of the age groups. The only exception is for Android versions without CDM, and it exists from 8.0. **Tried on a Galaxy S9: the game can work with it**, see the [trial](../prototype/demo/next/trial/README.md). A player then confirms the leader on a screen of Android. CDM has nothing for the phone that announces itself, the leader: ask Google about that |
+| An app **only** for children may not ask for location | Then the permission for Android 11 and older can't stay: raise the lowest version to 12, or use CDM. On the S9, CDM worked without the location permission |
 | No advertising ID, MAC address, IMEI and the like may be sent | The game doesn't need them. Keep them out, also in libraries |
 | Libraries must be suitable for children | Few libraries, and none for ads, statistics or crash reports |
 | Social features need extra care | The game has no chat or free text. Keep it so |
@@ -447,7 +448,8 @@ Read on 31 December 2026:
 
 **Not checked, so check this first:**
 
-- Whether the Companion Device Manager rule covers this way of using Bluetooth, and whether the game can work with it.
+- What the Companion Device Manager rule asks of a phone that only announces itself, as a leader does.
+- Whether CDM works the same on Android 12 and newer.
 - Whether the location declaration is needed for a permission that stops at Android 11.
 - Moving an app to another account, changing between app and game, and switching off the listing for PC.
 - Which privacy laws apply, and from which age a child may decide.

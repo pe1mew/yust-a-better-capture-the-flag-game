@@ -19,15 +19,15 @@ Last audit: never
 - **Demo:** the whole chain ran on real hardware, on Linux with a Galaxy S23, and on a Mac with a Galaxy S9 and an iPhone XR. What is and isn't tested is in
   `prototype/demo/README.md`, under Results.
 - **iPhone demo app** (`prototype/demo/ios`): works on a real iPhone XR, with both kinds of card (31 December).
-- **GUI app:** design version 3 is built. It waits for acceptance by the project owner: every role, both themes and languages, by day and
-  in the dark (`prototype/gui/GUI-DESIGN.md`, section 12).
+- **GUI app:** design version 3 is built, and accepted for now by the project owner on 31 December 2026. Final after trying every role,
+  both themes and languages, by day and in the dark (`prototype/gui/GUI-DESIGN.md`, section 12).
 - **Next version of the contract and protocol:** draft of 31 December in `prototype/demo/next/`. The formats
   (`codes.py`, `exchange.py`) and the rules for handing in and counting (`rules.py`) are built and tested in Python, and so is
   everything with cards (`cards.py`), also on a real NTAG424 and NTAG215 (`next/tests/real_card.py`). The hunter's part
   is also built for Android (`next/android/`), tested against Python, and on the S9 with a real NTAG424 and NTAG215
   (no half taken token yet). Not built: Bluetooth and the rest of the apps.
   Not tried: a real NTAG213 or 216. Its decisions
-  D1 to D6 are made (section 8 of the contract). The hunters' code holds the token file key, for fast joining, and handing in goes to the
+  D1 to D8 are made (section 8 of the contract). The hunters' code holds the token file key, for fast joining, and handing in goes to the
   leader. Not solved: a Game Master's phone that breaks.
 
 ## Known gaps between the GUI app and the demo
@@ -53,4 +53,4 @@ Found on 31 December by comparing `Ports.java` and `Game.java` with the demo. Re
 
 - Cards: NTAG424 DNA, with NTAG213, 215 and 216 as cheaper cards with less protection → `prototype/demo/CONTRACT.md`, section 7
 - Lost and found is a web page, not a telephone number → `prototype/demo/CONTRACT.md`, section 9
-- The iPhone version of the GUI app comes after the GUI design is accepted → `prototype/gui/FEEDBACK.md`
+- The iPhone version of the GUI app can be made, now that the design is accepted for now → `prototype/gui/FEEDBACK.md`

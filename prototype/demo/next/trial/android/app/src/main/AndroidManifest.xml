@@ -9,6 +9,9 @@
     <!-- Up to Android 11, looking for Bluetooth devices counts as finding out where the phone is. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
 
+    <!-- Android's own screen to choose a Bluetooth device. -->
+    <uses-feature android:name="android.software.companion_device_setup" android:required="false" />
+
     <application
         android:allowBackup="false"
         android:label="CTF trial"
