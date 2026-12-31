@@ -9,6 +9,8 @@ date.
 
 ### 31 December 2026
 
+- Version 4 of the GUI design: a new leader's code, handing in after the game, closing a team, lost cards, and Android's own screen when
+  handing in. Not in the app yet.
 - The Android trial app can let Android itself look for the leader, as Google asks of apps for children. It works on the Galaxy S9 without
   the location permission.
 - `design/` is now a map of where each part of the design is, with the ideas that are still open. The first design round moved to

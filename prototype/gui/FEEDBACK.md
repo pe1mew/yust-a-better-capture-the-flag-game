@@ -7,23 +7,23 @@ in one go.
 
 Hunting mode (G55 to G59), copied cards (G60 and G61), and lost and found (G62 and G63). Decided on 30 December 2026.
 
-## To work in: from the next contract
+## Worked in, in version 4 of the design: not in the app yet
 
-*31 December 2026. These follow from the decisions in the [draft contract](../demo/next/CONTRACT.md), and are not in the design or the app yet.*
+From the decisions in the [next contract](../demo/next/CONTRACT.md), on 31 December 2026. The project owner has not judged them on a phone
+yet.
 
-- After **Replace leader** (G47), the hunters scan the new leader's code. They keep their tokens, and hand in everything again. Receivers don't
-  have to scan again. Both phones and Help must say so.
-- **A place to scan a new leader's code.** Someone in a game has no Join tab, and leaving the game first deletes the tokens. The code of a
-  leader with a lower number gives a warning, "this seems to be your old leader", and goes on only after a confirmation.
-- **Keep the tokens after leaving by itself** (section 9 of the design, 5 minutes after the end): until the next game or for a day. Leaders are
-  still walking to the Game Master then, and one of their phones can break. Handing in again must be possible from there.
-- The Game Master's screen shows how many phones of a team have started and not finished, and can **close a team** by hand.
-- The result names teams without tokens whose kind is unknown.
-- **Cards:** a question when a tag was used for something else since it was prepared, and a way to take a lost card off the list.
-- In **Teams**, a team can be "unknown" besides hunted or hunters, until the leader's phone has been near the Game Master.
-- A code that is refused because of its time can also mean that a phone's clock is wrong. The message should say that too.
-- On Android, handing in and joining over Bluetooth show **Android's own screen** to confirm the other phone (D7). Help must say what to press.
-- Still to design: a copy of the Game Master's keys, for when that phone breaks.
+- A place to scan a new leader's code, and what the app says then (G70 to G73). What to do after **Replace leader** (G47).
+- Keeping the tokens after a game, and handing in again (G74). The hunter's app of the next version now keeps only the tokens; it must
+  also keep the pass and the leader's key, but not the key of the cards.
+- How far the phones of a team are, closing a team (G75), and a team of an unknown kind, also in the result.
+- **Tell the Game Master** whether the team is hunted or hunters.
+- A card that was used for something else (G76), and lost cards (G77).
+- Android's own screen when joining as a leader or handing in (G78 and G79).
+- The message about a code that is too old also names a wrong clock.
+
+## Still to design
+
+- A copy of the Game Master's keys, for when that phone breaks. The contract must first say what is copied, and to where.
 
 ## Artwork
 

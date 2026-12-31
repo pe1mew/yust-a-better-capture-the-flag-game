@@ -20,7 +20,8 @@ Last audit: never
   `prototype/demo/README.md`, under Results.
 - **iPhone demo app** (`prototype/demo/ios`): works on a real iPhone XR, with both kinds of card (31 December).
 - **GUI app:** design version 3 is built, and accepted for now by the project owner on 31 December 2026. Final after trying every role,
-  both themes and languages, by day and in the dark (`prototype/gui/GUI-DESIGN.md`, section 12).
+  both themes and languages, by day and in the dark (`prototype/gui/GUI-DESIGN.md`, section 12). Version 4 of the design adds G70 to G79 from
+  the next contract; these are not judged and not in the app yet (`prototype/gui/FEEDBACK.md`).
 - **Next version of the contract and protocol:** draft of 31 December in `prototype/demo/next/`. The formats
   (`codes.py`, `exchange.py`) and the rules for handing in and counting (`rules.py`) are built and tested in Python, and so is
   everything with cards (`cards.py`), also on a real NTAG424 and NTAG215 (`next/tests/real_card.py`). The hunter's part

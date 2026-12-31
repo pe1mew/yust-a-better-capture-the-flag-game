@@ -1,10 +1,12 @@
 # GUI design
 
-Design of the phone app's user interface. Version 3, 30 December 2026. Version 1 was approved for building the
+Design of the phone app's user interface. Version 4, 31 December 2026. Version 1 was approved for building the
 behavioural app; version 2 added sliding tabs, a Game Master who also leads a team, and what building it brought up. Version 3
-adds hunting mode, copied cards, and lost and found.
+adds hunting mode, copied cards, and lost and found. Version 4 adds what follows from the decisions in the
+[next contract](../demo/next/CONTRACT.md): a new leader's code (G70 to G73), handing in after the game (G74), closing a team (G75), lost cards
+(G76 and G77), and Android's own screen (G78 and G79).
 
-**Version 3 is accepted for now** by the project owner, on 31 December 2026. The points in [FEEDBACK.md](FEEDBACK.md) are still to be worked in.
+**Version 3 is accepted for now** by the project owner, on 31 December 2026. What version 4 adds is not judged yet, and not in the app.
 
 It describes what people see and do, not how it works underneath. After approval, an app is built that behaves as
 described here with nothing real behind it (section 12), to try out and accept.
@@ -255,13 +257,36 @@ Hand out is there before the start too, because a leader may start early.
 - **G43** The code refreshes about every 30 seconds, and the app refuses one that is too old. (A)
 - **G44** Team leaders join one by one, with confirmation on the Game Master's phone. (A)
 
+**Another code during a game**
+- **G70** Whoever is in a game can scan a new code from the settings: **Scan a code**. It is meant for the code of a new leader. (A)
+- **G71** A code of the same game, team and role keeps all tokens. What happens depends on the code: (A for the exact form)
+
+| Code | What the player sees |
+|---|---|
+| Of a new leader | "You have a new leader. You keep your tokens". For a hunter, the number becomes **all** tokens again, because they must be handed in again |
+| Of the same leader | "This is already your leader". Nothing changes |
+| Of a leader with a lower number | A question: "This seems to be your old leader. Use this code anyway?" |
+| Of another game, team or role | A question, to leave this game first |
+
+- **G72** If a hunter hands in and the leader's phone refuses the player, or there is no answer twice in a row, the message also says: "Do
+  you have a new leader? Scan the new code", with a button for it. (A)
+- **G73** A **receiver** doesn't have to scan again after a new leader, and is not asked to.
+
+**Android's own screen**
+- **G78** On Android, the phone that joins as a leader or hands in lets **Android** look for the other phone. The same goes for **Tell the
+  Game Master**. Android then shows its own small window, with a name such as "CTF team 01", and the player presses **OK**, at each
+  hand-in. The app can't change that window, its language or its colours. "00" is the Game Master, and the teams are numbered in the order
+  of the table of team colours. An iPhone doesn't have this window.
+- **G79** Just before, the app says what is coming: "Your phone asks if it may connect. Press OK". If the player presses Cancel, nothing is
+  sent, and the large button is there again. (A)
+
 ### Game Master (yellow-red stripes)
 
 **G45** Creating a game is a deliberate action: settings, **Create a game**, and one confirmation. It is locked while a game is being
 set up nearby: "There is already a game being set up nearby". After a clear warning it can be started anyway (A).
 
 **Game**, before the start, step by step: (A for the order)
-1. A new key, or go on with the last one. An old key is kept until all cards made with it are restored.
+1. A new key, or go on with the last one. An old key is kept until all cards made with it are restored, or lost (G77).
 2. The number of teams, 2 to 7, and an animal for each.
 3. The kind of game: with or without a limit on the number of tokens.
 4. Start and end time.
@@ -273,6 +298,11 @@ During the game it shows the time left, very large, and how many teams have join
    Then hold the cards against the phone one by one; a number counts along. Can be done long
   before a game, or in between. (A)
 - **G46** Restoring asks for one confirmation, not one for every card. (A) During the game G60 applies as well.
+- **G76** If a card was used for something else since it was prepared, the app asks first, for that card: "This card was used for
+  something else. Overwrite it?" After "Overwrite", the same card must be held against the phone again. (A for the last sentence)
+- **G77** Under Restore is how many cards are still out: "3 cards not back yet". Below it is a quieter button, **These cards are lost**.
+  After one confirmation they are taken off the list. If such a card turns up later, it can't be restored any more, and the question says
+  so. All cards that are still there must be restored first, because the app can't tell which ones are lost. (A)
 
 **During the game**, Game shows the time left, a bar that fills from the start time to the end time, and the animals of all teams in one
 row. A team that hasn't joined yet is grey. (A)
@@ -289,17 +319,23 @@ row. A team that hasn't joined yet is grey. (A)
   on the card is in section 9 of the [contract](../demo/CONTRACT.md).
 
 **Teams**
-- A row for each team: colour, animal, hunted or hunters, joined or not, handed in or not.
+- A row for each team: colour, animal, joined or not, handed in or not, and hunted, hunters or **unknown**. It is unknown until the leader's
+  phone has told it (see Team leader), or until the team hands in.
 - Tapping a team that hasn't joined shows the code for its leader.
 - **G46a** **The Game Master can lead a team too:** tapping a team without a leader also offers **I lead this team myself**. That is
   possible for one team. Its tokens count without sending anything. In the list that team has a star. (A for all but the first
   sentence)
-- **G47** Tapping a team that has joined offers **Replace leader**, for when a leader's phone is broken. After one confirmation, the
-  old leader can no longer take part, and a code for a new leader appears. The team comes to the Game Master and sets up
-  again in the normal way. Its members keep their tokens, also those they had handed in to the old leader. (A for the last
-  sentence)
+- **G47** Tapping a team that has joined offers **Replace leader**, for when a leader's phone is broken. After one confirmation, the old
+  leader can no longer take part, and a code for a new leader appears. The team comes to the Game Master and sets up again in the normal
+  way. Its members keep their tokens, also those they had handed in to the old leader. (A for the last sentence) The confirmation also
+  says what the team must do: "Hunters scan the code of the new leader. Receivers don't have to do anything". The new leader's phone says
+  the same after joining. The old leader's phone stops showing codes when it hears that it was replaced: "Another phone leads this team
+  now". (A for the texts)
 - If all teams are of the same kind, a warning appears. It doesn't block anything. (A)
 - After the end: **Receive tokens**, from every receiver and leader in turn, with a tick for each team. (A)
+- **G75** After the end, a team's row also says how many of its phones have started and not finished: "2 phones, 1 not finished". Tapping
+  it offers **Close team**, for a phone that broke halfway. One confirmation says that what was received still counts. A closed team opens
+  again by itself if one of its phones goes on, or if its leader is replaced. (A for the texts and the place)
 
 **Result**, only after the end, and only on this phone: (A for the last part)
 - **G48** The joint totals at the top, and below them **two rankings**: the best hunted team and the best hunters' team.
@@ -313,11 +349,15 @@ row. A team that hasn't joined yet is grey. (A)
 
 - Teams with the same number share a place. If there is only one kind of team, there is one ranking. (A)
 - If a team hasn't handed in yet, that is shown above the result. (A)
+- A team without tokens is in the ranking of its kind, with 0. If its kind is unknown, it is named below the rankings: "Nothing handed in:
+  Pink – Bear". (A for the text)
 
 ### Team leader (team colour)
 
 **Team**
 - First, once: **We are hunted** or **We are hunters**, with a confirmation. It can be changed until the start. (A)
+- After that the phone offers **Tell the Game Master**, for when that phone is near. It may be skipped: the Game Master then sees
+  "unknown", and nothing is blocked. It stays on the Team screen as a quieter button until it is done. (A)
 - **G49** The leader picks the role, and then shows the code for it: **Add hunters** in a hunters' team, **Add receiver** in a hunted team.
 - **G50** There is no button to stop accepting players. Who doesn't show the code, accepts nobody.
 - Hunted team: **Add cards**. Hold the carriers' cards against the phone one by one. (A)
@@ -348,8 +388,9 @@ row. A team that hasn't joined yet is grey. (A)
 - Large number: tokens I hold. "Hold a card against the phone."
 - **G54** A hunter may take tokens from every other team. The message shows whose it was: "Token captured from Blue", with Blue's colour and
   animal in the panel. (A for the message)
-- **Hand in to leader**, when there is something to hand in. After that the number is 0. The phone keeps a copy until the
-  game is left, and the sheet says "3 handed in". (A)
+- **Hand in to leader**, when there is something to hand in. After that the number is 0. The phone keeps a copy, see
+  G74, and the sheet says "3 handed in". (A)
+- **The hunter always starts handing in**, also when the leader is near. The leader's phone receives by itself.
 
 ### Settings
 
@@ -359,8 +400,10 @@ row. A team that hasn't joined yet is grey. (A)
 - **G69** Whatever opens outside the app has an icon behind it that shows this: a square with an arrow going out.
 - General: language and theme as pull-downs, sound as a checkbox (A). Then help (A) and about this app (A)
 - Not in a game: **Create a game**
-- In a game: **Leave the game**, with a warning if there are still tokens on the phone (A)
-- **Help** has one or two sentences and a picture for each screen. (A)
+- In a game: **Scan a code** (G70), and **Leave the game**. The warning says how many tokens are not handed in, and how many cards must
+  still be tapped again (A)
+- **Help** has one or two sentences and a picture for each screen. (A) On Android it also shows the window of G78, and says to press OK.
+  It explains what to do after a new leader.
 - **G64** In a game, Settings also has **Online help** / **Online uitleg**, "Opens in your browser. Needs internet". It opens the web page of the game (G62)
   in the phone's browser. The address comes with the code that a player scans to join: from the Game Master to the leader, and from
   the leader to the team. Without an address it isn't there. After leaving the game it is forgotten.
@@ -384,6 +427,12 @@ row. A team that hasn't joined yet is grey. (A)
 
 A phone leaves the game by itself 5 minutes after the end, if everything is handed in, and otherwise only from the settings. (A)
 Opening the app during a game goes straight back to it. (A)
+
+- **G74** After a game is left, also by hand, the phone **keeps its tokens** until it joins another game, or until a day after the end.
+  Leaders may still be walking to the Game Master, and one of their phones can break. The Join screen then shows, below the large button,
+  "Your last game: 3 tokens", with a quieter button **Hand in again**. It goes to the same leader or Game Master as before. Scanning a
+  code of the same game brings the tokens back, for a new leader. The key of the cards is deleted when the game is left, so no card can be
+  read any more. (A for the form, and for leaving by hand)
 
 ## 10. Texts
 
@@ -410,7 +459,17 @@ The most important ones. The rest follows the same style: short, friendly, and a
 | Clearing a real token | Question | This card has a real token from Blue. Clear it anyway? | Deze kaart heeft een echt token van Blauw. Toch wissen? |
 | Card of another game | ! | This card belongs to another game | Deze kaart is van een ander spel |
 | Not a game card | ! | This is not a game card | Dit is geen spelkaart |
-| Code too old | ! | This code is too old. Scan the new one | Deze code is te oud. Scan de nieuwe |
+| Code too old, or a clock is wrong | ! | This code is too old, or the clock of one of the phones is wrong. Scan the new one | Deze code is te oud, of de klok van een van de telefoons staat verkeerd. Scan de nieuwe |
+| New leader | ✓ | You have a new leader. You keep your tokens | Je hebt een nieuwe leider. Je houdt je tokens |
+| Same leader | ! | This is already your leader | Dit is al je leider |
+| Old leader | Question | This seems to be your old leader. Use this code anyway? | Dit lijkt je oude leider. Deze code toch gebruiken? |
+| Handing in is refused | ✕ | This leader doesn't know you. Do you have a new leader? Scan the new code | Deze leider kent je niet. Heb je een nieuwe leider? Scan de nieuwe code |
+| Replaced leader | ✕ | Another phone leads this team now | Een andere telefoon leidt dit team nu |
+| Leader replaced, for the Game Master and the new leader | ! | Hunters scan the code of the new leader. Receivers don't have to do anything | Jagers scannen de code van de nieuwe leider. Ontvangers hoeven niets te doen |
+| Before Android's window | – | Your phone asks if it may connect. Press OK | Je telefoon vraagt of hij mag koppelen. Druk op OK |
+| Card used for something else | Question | This card was used for something else. Overwrite it? | Deze kaart is voor iets anders gebruikt. Overschrijven? |
+| Cards that are lost | Question | Take 3 cards off the list? If one turns up, it can't be restored any more | 3 kaarten van de lijst halen? Als er een terugkomt, kan die niet meer worden hersteld |
+| Close a team | Question | 1 phone has not finished. Close this team? What was received still counts | 1 telefoon is nog niet klaar. Dit team afsluiten? Wat ontvangen is, telt mee |
 | Wrong code | ✕ | This is not a game code | Dit is geen spelcode |
 | Not started | ! | The game hasn't started yet | Het spel is nog niet begonnen |
 | Nobody answers | ! | No answer. Stand closer together and try again | Geen antwoord. Ga dichter bij elkaar staan en probeer het opnieuw |
@@ -456,8 +515,8 @@ judge the design, and to be filled with real functions later.
 - **B6** It installs next to the demo app, under another name.
 - **B7** Texts are in language files from the start.
 
-Accepted for now on 31 December 2026. It is final when the project owner has tried every role in both themes and both languages, once in daylight and once in the dark,
-and has no more changes.
+Version 3 was accepted for now on 31 December 2026. The design is final when the project owner has tried every role in both themes and both
+languages, once in daylight and once in the dark, and has no more changes.
 
 ## 13. What this changes in the game
 
