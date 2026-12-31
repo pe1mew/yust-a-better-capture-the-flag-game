@@ -33,7 +33,7 @@ The [demo README](prototype/demo/README.md) has the setup and the steps.
 ## Repository structure
 
 ```
-design/                 game rules and security model, from before the prototype
+design/                 where each part of the design is, and the archive of the first design round
 documentation/          runbooks for Android and iPhone, and manuals of the card reader by its maker
 prototype/              card tests on the reader
   demo/                 the Master, the Android app, the iPhone app and their tests
@@ -43,21 +43,21 @@ memory/                 working memory for AI coding agents
 CLAUDE.md               orientation file for AI coding agents
 ```
 
-Development happens on the branch `prototype`.
+Development happens on the branch `prototype`, which is merged into `main` now and then.
 
 ## The documents
 
 | Document | Read it when |
 |---|---|
-| [design/game1.md](design/game1.md) | You want to know the game rules, roles and scoring |
-| [design/life-token-design.md](design/life-token-design.md) | You want to know which cheating the tokens must stop, and why this way |
+| [design/README.md](design/README.md) | You want to know where a part of the design is, or which ideas are still open |
+| [design/archive/life-token-design.md](design/archive/life-token-design.md) | You want to know which cheating the tokens must stop, and why this way |
 | [prototype/README.md](prototype/README.md) | You want to know what the cards can do, or run a script on a card |
 | [prototype/demo/README.md](prototype/demo/README.md) | You set up or show the demo |
 | [prototype/demo/CONTRACT.md](prototype/demo/CONTRACT.md) | You work on anything that reads or writes a card or token |
 | [prototype/demo/PROTOCOL.md](prototype/demo/PROTOCOL.md) | You work on joining, handing in, the QR code or Bluetooth |
-| [prototype/gui/GUI-DESIGN.md](prototype/gui/GUI-DESIGN.md) | You change a screen, a text or what a player sees |
+| [prototype/gui/GUI-DESIGN.md](prototype/gui/GUI-DESIGN.md) | You want to know the game rules, roles and scoring, or change a screen or text |
 
-Where `game1.md` and the GUI design differ, the GUI design is newer.
+The documents in `design/archive/` are from before the prototype. Where they differ from the others, the others are newer.
 
 ## Contributing
 

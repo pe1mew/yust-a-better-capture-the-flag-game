@@ -9,6 +9,8 @@ date.
 
 ### 31 December 2026
 
+- `design/` is now a map of where each part of the design is, with the ideas that are still open. The first design round moved to
+  `design/archive/`, with two older versions of the game design and the notes of the first conversations.
 - The hunter's part of the next version for Android: scan the leader's code, take tokens and keep them. The tests run its Java code in the
   same card tests as the Python version. A Galaxy S9 took tokens from a real NTAG424 and NTAG215.
 - Runbooks for Android and iPhone: installing and starting the apps, common problems, and what is still to decide before a store release.

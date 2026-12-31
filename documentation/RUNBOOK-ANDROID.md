@@ -186,7 +186,7 @@ Nothing here is decided, unless it says so.
 
 | Decision | Recommendation | Why | Can it be undone? |
 |---|---|---|---|
-| In a public store at all? | Settle this first. Look again at `game1.md`, N11 | [N11](../design/game1.md) says to keep the app private, because the app would hold the card master key. In the demo and the next version a phone gets only the token file key, when it joins. The [draft](../prototype/demo/next/CONTRACT.md) accepts the remaining risk of a modified app (D1), but doesn't mention stores | Partly: an app can be taken down, copies stay |
+| In a public store at all? | Settle this first. Look again at N11 of the first design | [N11](../design/archive/game1-v3.md) says to keep the app private, because the app would hold the card master key. In the demo and the next version a phone gets only the token file key, when it joins. The [draft](../prototype/demo/next/CONTRACT.md) accepts the remaining risk of a modified app (D1), but doesn't mention stores | Partly: an app can be taken down, copies stay |
 | Application ID | A new one, without `demo`, `gui`, `trial` or `next`, the same as on iPhone if it is free | Those names are for test apps, which then stay installed next to it | **No. Permanent on Play, and never reusable** |
 | Free or paid | Free, without ads or purchases | Fits a scouts' game, and avoids the ad rules for children | **Free can't become paid** |
 | Account and developer name | An organisation, if one wants to own the game; otherwise a person | A personal account shows the person's legal name and country, and needs the closed test below. An organisation needs a D-U-N-S number | Developer name can change. Moving an app to another account: check this first |

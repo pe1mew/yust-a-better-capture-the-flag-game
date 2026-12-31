@@ -3,7 +3,7 @@
 Proof of concept for the Game 1 token on real hardware: an ACS ACR1252U reader and two NTAG424 DNA
 cards, tested on Linux on 27 December 2026.
 
-The tests are based on the design notes as they were on that date (`design/game1.md`, v3). The
+The tests are based on the design notes as they were on that date ([`design/archive/game1-v3.md`](../design/archive/game1-v3.md)). The
 [design points](#design-points) below are input for the design, not decisions.
 
 The [end-to-end demo](demo/README.md) builds on these tests: a Linux Master with a window and an Android

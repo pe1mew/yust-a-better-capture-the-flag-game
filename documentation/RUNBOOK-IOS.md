@@ -200,7 +200,7 @@ Nothing here is decided, unless it says so.
 
 | Decision | Recommendation | Why | Can it be undone? |
 |---|---|---|---|
-| In a public store at all? | Settle this first. Look again at `game1.md`, N11 | [N11](../design/game1.md) says to keep the app private, because the app would hold the card master key. In the demo and the next version a phone gets only the token file key, when it joins. The [draft](../prototype/demo/next/CONTRACT.md) accepts the remaining risk of a modified app (D1), but doesn't mention stores | Partly: an app can be taken down, copies stay |
+| In a public store at all? | Settle this first. Look again at N11 of the first design | [N11](../design/archive/game1-v3.md) says to keep the app private, because the app would hold the card master key. In the demo and the next version a phone gets only the token file key, when it joins. The [draft](../prototype/demo/next/CONTRACT.md) accepts the remaining risk of a modified app (D1), but doesn't mention stores | Partly: an app can be taken down, copies stay |
 | Bundle ID | A new one, without `demo` or `trial`, the same as on Android if it is free | Those names are for test apps, which then stay installed next to it | **Not after the first upload of a build** |
 | Person or organisation | An organisation, if one wants to own the game | The store shows the seller: a person's **legal name**, or the organisation's name. An organisation needs a D-U-N-S number | Difficult; check this first |
 | Kids category | No, at first | It asks for a parental gate before links, and the online help is a link. Its age bands end at 11, and scouts can be older | **Not after approval with *Made for Kids*** |

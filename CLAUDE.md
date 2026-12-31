@@ -27,8 +27,8 @@ computer as Master. `prototype/gui` shows how the app should look and behave, fo
 | Setting up, running or demonstrating the Master or the demo app | `prototype/demo/README.md` — setup on Linux and Mac, demo steps, keys, what is and isn't tested on real hardware |
 | Installing an app on a phone, reading its log, or preparing a store release | `documentation/RUNBOOK-ANDROID.md` or `documentation/RUNBOOK-IOS.md` — commands per app, common problems, and what is still to decide for the stores |
 | Running a script on a real card, or judging what a card can do | `prototype/README.md` — which scripts write to the card, and the measured results |
-| Deciding on game rules, roles or scoring | `design/game1.md`, section 2 — decisions so far. Where it differs from `prototype/gui/GUI-DESIGN.md`, the GUI design is newer (seven teams, receiver instead of collector) |
-| Questioning why tokens, NTAG424 cards or signatures were chosen | `design/life-token-design.md` — the attacks it must stop, and the alternatives |
+| Deciding on game rules, roles or scoring | `design/README.md` — which document has which part of the design, and ideas that are still open. The rules are in `prototype/gui/GUI-DESIGN.md`; `design/archive/game1-v3.md` is older |
+| Questioning why tokens, NTAG424 cards or signatures were chosen | `design/archive/life-token-design.md` — the attacks it must stop, and the alternatives |
 | Stuck or debugging something weird | `memory/gotcha-log.md` — problem-fix archive; log a fix when found |
 | **Before committing** | Diff-driven review, lenses chosen by what changed — `/review-changes` where your tool has skills, otherwise paste `templates/review-changes.md` <!-- placeholder --> as a prompt. This row is what fires it: nothing else prompts either party mid-flow. It reads this repo's `.claude/review-profile.md`, and stops without it. |
 | A task is done, before clearing the context | `/savepoint`, or paste `templates/savepoint.md` <!-- placeholder -->. It reads this file's `## Savepoint` block and proposes one if absent. |
@@ -60,7 +60,7 @@ computer as Master. `prototype/gui` shows how the app should look and behave, fo
 ## Architecture
 
 ```
-design/                  game rules and security model (before the prototype)
+design/                  map of the design, and the archive from before the prototype
 documentation/           runbooks for Android and iPhone; manuals of the ACR1252U reader (PDF)
 prototype/
   01_…07_*.py, ntag424.py   card tests on the reader; ntag424.py is also used by the demo
@@ -144,4 +144,4 @@ python3 prototype/demo/mac_app.py       # Mac
 ## Commit Conventions
 
 One imperative sentence as the subject, without a prefix ("Give the GUI a calmer layout and one even tab bar"), then a short body in plain
-English on what changed and why. A notable change also gets a line under `[Unreleased]` in `changelog.md`. The prototype is developed on the `prototype` branch; `main` has only the design documents.
+English on what changed and why. A notable change also gets a line under `[Unreleased]` in `changelog.md`. The prototype is developed on the `prototype` branch and merged into `main` when the project owner asks.

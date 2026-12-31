@@ -7,7 +7,7 @@ screens are being judged, and the two are not connected yet.
 
 | You want to | Do this |
 |---|---|
-| Question a game rule or role | Open an issue. Quote the section of [design/game1.md](design/game1.md). |
+| Question a game rule or role | Open an issue. Quote the rule number or section of [GUI-DESIGN.md](prototype/gui/GUI-DESIGN.md). [design/README.md](design/README.md) says where other subjects are. |
 | Give feedback on the app's screens or texts | Open an issue. Quote the rule number (`G…`, `B…`) of [GUI-DESIGN.md](prototype/gui/GUI-DESIGN.md) if there is one. |
 | Report a weakness in the cards, tokens or messages | Open an issue. Quote the rule number of [CONTRACT.md](prototype/demo/CONTRACT.md) or the section of [PROTOCOL.md](prototype/demo/PROTOCOL.md). |
 | Try the demo on another phone, card or computer | Follow the [demo README](prototype/demo/README.md) and report what you used and what happened. |
