@@ -4,7 +4,7 @@ Setup version 5. Version 4 had no refusals and used a fixed nonce for answers, a
 these formats are in [CONTRACT.md](CONTRACT.md).
 
 What a phone app must do to work with the demo Master: read the setup QR, join the game, take
-tokens off cards, and hand them in over Bluetooth LE. The Android app follows this, and an iPhone app can be built from it.
+tokens off cards, and hand them in over Bluetooth LE. The Android and iPhone apps follow this.
 
 [`tests/examples.json`](tests/examples.json) has a worked example of every step, made with throwaway
 keys. A new app should reproduce those values before it is tried on real cards. Signatures are random by
@@ -69,7 +69,7 @@ finds the card, see [CONTRACT.md](CONTRACT.md), section 9.
 | 6–9 | Issue time, Unix seconds |
 | 10–16 | UID of the card |
 | 17–24 | Latitude and longitude, not used yet (0) |
-| 25–88 | ECDSA P-256 signature with SHA-256 over bytes 0–24, as *r* || *s* (32 bytes each) |
+| 25–88 | ECDSA P-256 signature with SHA-256 over bytes 0–24, as *r* \|\| *s* (32 bytes each) |
 
 ### Taking a token
 
@@ -212,7 +212,7 @@ The same phone may repeat a request with the same invite and gets the same grant
 | 2 | Role: 1 = collector, 2 = hunter |
 | 3–6 | Issue time, Unix seconds |
 | 7–71 | Public phone key |
-| 72–135 | Signature of the team key over `"ctfdemo-grant-1"` || bytes 0–71, as *r* || *s* |
+| 72–135 | Signature of the team key over `"ctfdemo-grant-1"` \|\| bytes 0–71, as *r* \|\| *s* |
 
 The phone checks that the role is the one from the QR and that the key is its own. In the demo the Master
 holds both team keys; in the real game each team leader would hold one.

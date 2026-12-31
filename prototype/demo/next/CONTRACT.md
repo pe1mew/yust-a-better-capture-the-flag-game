@@ -8,9 +8,12 @@ joining, handing in, counting and replacing a leader ([rules.py](rules.py)); and
 loading and taking tokens ([cards.py](cards.py)). On the reader this ran
 on a real NTAG424 and a real NTAG215: the whole chain, every command that changes the card with the connection broken off before and after
 it (43 and 158 breaks), and 60 seconds of loading and taking while the card was pulled away (27 tokens with 24 broken connections, and 49
-with 20; none lost). Not yet on a real NTAG213 or 216, and not with a phone ([real_card.py](tests/real_card.py)). **Not built:** a Game
-Master who also leads a team, Bluetooth, and the apps. The demo and its tests follow the current contract until this one is
-built; then it replaces the sections it names. Everything that isn't named stays as it is. Section 8 has the decisions of the project
+with 20; none lost). Not yet on a real NTAG213 or 216 ([real_card.py](tests/real_card.py)). **Built for
+Android** ([android/](android)): the hunter's part, which scans the code, takes tokens and keeps them. The tests compare it with Python on
+simulated cards. On a Galaxy S9 it joined with the code and took a token from a real NTAG215 (0.14 s) and a real NTAG424 (0.45 s), after
+two taps that were too short. Not tried on a phone: a token that is only half taken, a new leader's code, and leaving a game.
+**Not built:** a Game Master who also leads a team, Bluetooth, and the rest of the apps. The demo and its tests follow the current
+contract until this one is built; then it replaces the sections it names. Everything that isn't named stays as it is. Section 8 has the decisions of the project
 owner.
 
 ## 1. The hunters' join code

@@ -23,7 +23,9 @@ Last audit: never
   in the dark (`prototype/gui/GUI-DESIGN.md`, section 12).
 - **Next version of the contract and protocol:** draft of 31 December in `prototype/demo/next/`. The formats
   (`codes.py`, `exchange.py`) and the rules for handing in and counting (`rules.py`) are built and tested in Python, and so is
-  everything with cards (`cards.py`), also on a real NTAG424 and NTAG215 (`next/tests/real_card.py`). Not built: Bluetooth and the apps.
+  everything with cards (`cards.py`), also on a real NTAG424 and NTAG215 (`next/tests/real_card.py`). The hunter's part
+  is also built for Android (`next/android/`), tested against Python, and on the S9 with a real NTAG424 and NTAG215
+  (no half taken token yet). Not built: Bluetooth and the rest of the apps.
   Not tried: a real NTAG213 or 216. Its decisions
   D1 to D6 are made (section 8 of the contract). The hunters' code holds the token file key, for fast joining, and handing in goes to the
   leader. Not solved: a Game Master's phone that breaks.

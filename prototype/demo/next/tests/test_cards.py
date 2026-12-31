@@ -317,6 +317,13 @@ def test_taking(folder, kind):
     chip = game.ready(kind)
     expect(f"{kind}: an empty card and a card that is not ours are refused", refused(hunter.take, chip) == cards.EMPTY
            and refused(hunter.take, new_chip(kind)) == cards.NOT_GAME)
+    if kind == "NTAG424":
+        half_ready = game.ready(kind)
+        half_ready.versions[1] = 1
+        expect(f"{kind}: C4: a card without all our keys is not a game card", refused(hunter.take, half_ready) == cards.NOT_GAME)
+        other = Game(folder).ready(kind)
+        expect(f"{kind}: C10: a card of another game is refused after one login", refused(hunter.take, other) == cards.OTHER_GAME
+               and other.failed_logins == 1)
     token = game.team.load(tap(chip), START)
     before = contents(chip)
     expect(f"{kind}: Z2: nothing is taken before the start or after the end", refused(hunter.take, chip, START - 1) == cards.NOT_STARTED
@@ -499,9 +506,9 @@ def test_taking_cut(folder, kind):
                f"{runs} cuts, {half} half taken")
 
 
-def receipt_for(token):
-    """What a flag leaves on the card. The signature is not real."""
-    fields = (1, 1, bytes(8), token[1], int.from_bytes(token[2:6]), START, token[10:17])
+def receipt_for(token, later=0):
+    """What a flag leaves on the card. The signature is not real. later: for a later token of the same card."""
+    fields = (1, 1, bytes(8), token[1], int.from_bytes(token[2:6]) + later, START, token[10:17])
     return core.RECEIPT_FIELDS.pack(*fields) + bytes(64)
 
 
@@ -545,9 +552,11 @@ def test_taking_other_action(folder, kind):
 
     chip, token, hunter = half_taken()
     second = game.team.load(tap(chip), START)
-    for what, contents_now in (("a receipt for another token", receipt_for(second)), ("a receipt without a token", b"\x52" + bytes(89)),
+    for what, contents_now in (("a receipt for a later token", None), ("a receipt of another card", receipt_for(second)),
+                               ("a receipt without a token", b"\x52" + bytes(89)),
                                ("unknown contents", bytes(50))):
         chip, token, hunter = half_taken()
+        contents_now = contents_now or receipt_for(token, later=1)
         put(chip, contents_now)
         hunter.take(chip, END + 60)
         expect(f"{kind}: C18: {what} on the card doesn't erase a half taken token", hunter.tokens() == [token]

@@ -9,6 +9,9 @@ date.
 
 ### 31 December 2026
 
+- The hunter's part of the next version for Android: scan the leader's code, take tokens and keep them. The tests run its Java code in the
+  same card tests as the Python version. A Galaxy S9 took tokens from a real NTAG424 and NTAG215.
+- Runbooks for Android and iPhone: installing and starting the apps, common problems, and what is still to decide before a store release.
 - Taking tokens in the next version, in Python: by hunters, receivers and leaders who hunt, and what a player's phone keeps and hands in.
   Tested on simulated cards.
 - `real_card.py` runs the card code of the next version on a real card and restores it. Everything passed on a real NTAG424 and a

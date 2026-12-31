@@ -9,7 +9,7 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-feature android:name="android.hardware.nfc" android:required="true" />
 
-    <!-- No backup: the app's data includes the card master key. -->
+    <!-- No backup: the app's data includes the token file key and the phone's own key. -->
     <application
         android:allowBackup="false"
         android:label="CTF demo"

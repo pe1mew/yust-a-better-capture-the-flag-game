@@ -460,8 +460,8 @@ and has no more changes.
 ## 13. What this changes in the game
 
 To settle in the [contract](../demo/CONTRACT.md) and protocol before real functions are filled in. It doesn't affect the
-behavioural app. There is a [draft](../demo/next/CONTRACT.md) that settles these points. Its decisions are made, and its formats and rules are
-built in Python; the cards and apps are not.
+behavioural app. There is a [draft](../demo/next/CONTRACT.md) that settles these points. Its decisions are made, and its formats, rules and
+card handling are built in Python, and the hunter's part for Android; Bluetooth and the rest of the apps are not.
 
 - **One code for all hunters** holds the token file key, which the contract now says is never in a QR code. A photo of the code can
   be misused with a modified app, for as long as the keys of those cards are used.

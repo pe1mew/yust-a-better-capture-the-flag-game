@@ -138,11 +138,11 @@ def snapshot(card):
 
 def need_free(card, stock):
     """Without a login. Stops unless this card is new, or was prepared by this script."""
-    if card.uid.hex() in stock.store.state["cards"]:
-        return
     demo = KEYS / "demo-master.json"
     if demo.exists() and card.uid.hex() in json.loads(demo.read_text()).get("cards", {}) or (KEYS / f"{card.uid.hex()}.json").exists():
         sys.exit("STOP: the demo or a card test still has keys for this card. Restore it there first.")
+    if card.uid.hex() in stock.store.state["cards"]:
+        return
     if ntag21x.is_tag(card):
         ntag21x.check_usable(card)
         if ntag21x.pages(card, 15, 1)[:2] == b"CF":

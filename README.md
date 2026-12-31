@@ -15,7 +15,8 @@ works without internet, and the app never asks for a name.
   design still has to be accepted.
 
 The next version of the formats, for seven teams and a phone as Game Master, is [drafted](prototype/demo/next/CONTRACT.md). Its
-formats and its rules for handing in and counting are built in Python and tested, but no app uses them yet.
+formats and its rules for handing in and counting are built in Python and tested. A first Android
+app for the hunter joins and takes tokens from real cards, but it can't hand in yet.
 
 The [changelog](changelog.md) lists what changed and when.
 
@@ -33,7 +34,7 @@ The [demo README](prototype/demo/README.md) has the setup and the steps.
 
 ```
 design/                 game rules and security model, from before the prototype
-documentation/          manuals of the card reader, by its maker
+documentation/          runbooks for Android and iPhone, and manuals of the card reader by its maker
 prototype/              card tests on the reader
   demo/                 the Master, the Android app, the iPhone app and their tests
     next/               draft of the next contract and protocol, its rules and card handling in Python, and two trial apps

@@ -6,7 +6,7 @@ Read by `review-changes` Step 1. This is this repo's half of that skill; the ski
 
 | Tier | File patterns | Depth |
 |------|-------------|-------|
-| **HIGH** | `prototype/demo/CONTRACT.md`, `prototype/demo/PROTOCOL.md`, `prototype/demo/*.py`, `prototype/demo/next/*.py`, `prototype/demo/next/*.md`, `prototype/demo/next/tests/examples.json`, `prototype/demo/next/tests/make_examples.py`, `prototype/ntag424.py`, `prototype/06_replace_keys.py`, `prototype/demo/android/app/src/main/**`, `prototype/demo/ios/**`, `prototype/demo/tests/examples.json`, `prototype/demo/tests/make_examples.py`, `**/.gitignore`, `.claude/review-profile.md` | Full battery (3-4 lenses) |
+| **HIGH** | `prototype/demo/CONTRACT.md`, `prototype/demo/PROTOCOL.md`, `prototype/demo/*.py`, `prototype/demo/next/*.py`, `prototype/demo/next/android/app/src/main/**`, `prototype/demo/next/*.md`, `prototype/demo/next/tests/examples.json`, `prototype/demo/next/tests/make_examples.py`, `prototype/ntag424.py`, `prototype/06_replace_keys.py`, `prototype/demo/android/app/src/main/**`, `prototype/demo/ios/**`, `prototype/demo/tests/examples.json`, `prototype/demo/tests/make_examples.py`, `**/.gitignore`, `.claude/review-profile.md` | Full battery (3-4 lenses) |
 | **MEDIUM** | `CLAUDE.md`, `design/**`, `prototype/*.py`, `prototype/**/README.md`, `prototype/demo/mac/**`, `prototype/demo/tests/**`, `prototype/demo/next/tests/**`, `prototype/demo/next/trial/**`, `README.md`, `changelog.md`, `prototype/gui/GUI-DESIGN.md`, `prototype/gui/android/**` | Two lenses (adversarial + doc-accuracy) |
 | **LOW** | `memory/**`, `documentation/**`, `prototype/gui/artwork/**`, `prototype/gui/FEEDBACK.md`, `prototype/gui/GUI-NOTES.md` | One lens (adversarial) |
 
@@ -44,6 +44,7 @@ python3 prototype/demo/tests/test_demo.py "$JDK" bluetooth
 python3 prototype/demo/next/tests/test_next.py
 python3 prototype/demo/next/tests/test_rules.py
 python3 prototype/demo/next/tests/test_cards.py
+python3 prototype/demo/next/tests/test_hunter.py "$JDK"
 python3 prototype/demo/tests/test_mac.py "$JDK"    # only on a Mac
 python3 prototype/demo/tests/test_demo.py swift cards        # only on a Mac
 python3 prototype/demo/tests/test_demo.py swift bluetooth    # only on a Mac
@@ -57,9 +58,9 @@ python3 prototype/demo/tests/test_demo.py swift bluetooth    # only on a Mac
 
 ## Project lenses
 
-- `two-implementations` — fires on: `prototype/demo/*.py`, `prototype/demo/next/*.py`, `prototype/demo/next/PROTOCOL.md`, `prototype/demo/android/app/src/main/**`, `prototype/demo/ios/**`, `prototype/demo/PROTOCOL.md`
+- `two-implementations` — fires on: `prototype/demo/*.py`, `prototype/demo/next/*.py`, `prototype/demo/next/android/app/src/main/**`, `prototype/demo/next/PROTOCOL.md`, `prototype/demo/android/app/src/main/**`, `prototype/demo/ios/**`, `prototype/demo/PROTOCOL.md`
   *The card and message formats exist three times: in Python, Java and Swift. For each changed format, length, constant, status or waiting time, find
-  the other implementations and the row in PROTOCOL.md or CONTRACT.md. Report MISMATCH with both places, or MATCH with what you compared. The next version exists only in Python so far: compare it with next/PROTOCOL.md and next/CONTRACT.md.*
+  the other implementations and the row in PROTOCOL.md or CONTRACT.md. Report MISMATCH with both places, or MATCH with what you compared. The next version exists in Python and, for the hunter only, in Java (next/android/): compare both with next/PROTOCOL.md and next/CONTRACT.md.*
 - `both-languages` — fires on: `prototype/gui/android/app/src/main/**`
   *Every text is in values/strings.xml and values-nl/strings.xml with the same placeholders, and none is fixed in the code. Report the
   names that are missing or differ.*
