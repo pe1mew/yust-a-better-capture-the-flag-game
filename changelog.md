@@ -9,9 +9,11 @@ date.
 
 ### 31 December 2026
 
+- Handing in over Bluetooth, from a hunter's Android phone to the leader's: a button for the hunter, and the leader's phone receives by itself.
+  `phone_game.py handin` is a game to try it with. Tested on a computer with a pretended connection that breaks at
+  every step. A Galaxy S23 handed in four tokens to a Galaxy S9.
 - Handing in for the next version, in Android's Java code: hunters and receivers send their tokens, and a leader's phone receives, keeps and
-  hands them in. The tests compare it with Python and break the connection off after every part. No Bluetooth or screen yet, so it hasn't run
-  on a phone. The saved games have a new format: leave a game of an earlier trial app
+  hands them in. The tests compare it with Python and break the connection off after every part. The saved games have a new format: leave a game of an earlier trial app
   first. After updating, a phone can still leave a game it led, but not lead again as that leader.
 - The app is always in portrait and never turns with the phone (rule G80). The GUI app and the iPhone apps already did this; the other Android
   apps do it now too.

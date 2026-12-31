@@ -27,7 +27,7 @@ All have Android 8.0 (API 26) as minimum and target Android 16 (API 36). They in
 | Demo | CTF demo | `prototype/demo/android` | `nl.pe1mew.ctfdemo` | Works with real cards and the Master on a computer, for two teams |
 | GUI | nfCTF | `prototype/gui/android` | `nl.pe1mew.ctfgui` | Shows the design; everything from outside is pretended |
 | Trial | CTF trial | `prototype/demo/next/trial/android` | `nl.pe1mew.ctftrial` | Tries the join code and Bluetooth of the next version; no cards |
-| Next | CTF hunter and CTF leader | `prototype/demo/next/android` | `nl.pe1mew.ctfnext` | Next version, one app with two icons. The hunter joins and takes tokens. The leader joins, shows the code, adds cards and loads tokens. Nobody can hand in yet |
+| Next | CTF hunter and CTF leader | `prototype/demo/next/android` | `nl.pe1mew.ctfnext` | Next version, one app with two icons. The hunter joins, takes tokens and hands them in to the leader. The leader joins, shows the code, adds cards, loads tokens and receives from hunters. Handing in to the Game Master isn't built |
 
 None of these is the app for the stores. That one has to be made from the GUI and the next version.
 
@@ -122,10 +122,11 @@ What to do next:
 - **Demo:** it needs the Master and a card reader. Follow the [demo steps](../prototype/demo/README.md#demo-steps).
 - **GUI:** use the dashed **SIM** button for everything from outside. See the [GUI README](../prototype/gui/README.md).
 - **Trial:** it needs a second phone with the trial app, Android or [iPhone](RUNBOOK-IOS.md).
-- **Hunter:** it needs a leader's code and prepared cards. It can't hand in yet. **Ask the project owner before writing to a real card.**
+- **Hunter:** it needs a leader's code and prepared cards. **Hand in to leader** works when that leader is a phone with CTF leader open, and Bluetooth
+  is on for both. **Ask the project owner before writing to a real card.**
 - **Leader:** it needs `phone_game.py leader` on a Mac with a card reader, and the USB cable: the message to join goes over
-  the cable as long as there is no Bluetooth. After that the window shows the code for a hunter of the other team, for a second
-  phone. **Ask the project owner before writing to a real card.**
+  the cable, because there is no Bluetooth to the Game Master yet. After that the window shows the code for a hunter of the other team, for a second
+  phone. To try handing in, start `phone_game.py handin`: then the phone leads the hunters. **Ask the project owner before writing to a real card.**
 
 ## Read the logs
 
@@ -177,7 +178,8 @@ Removing an app doesn't restore cards. The Master does that, with its own keys: 
 | The first taps after scanning a QR do nothing, or open Android's own tag screen | The phone blocks NFC for a moment when the camera closes | Wait a second and tap again. The demo and hunter's app ask for NFC again after 1 second |
 | "Card moved too early" | Contact was lost before anything was taken | Hold the card still until the phone vibrates |
 | "Tap this card again!" | The token is only half taken | Hold the **same** card against the phone |
-| "No answer from the Game Master" in the leader's app | `phone_game.py leader` isn't running, or the cable isn't connected | Start it, check `adb devices`, and scan the code again |
+| "Your leader's phone is not found" while handing in | CTF leader isn't open on the leader's screen, Bluetooth is off, or it leads another team | The leader's screen must say "Hunters can hand in now". Nothing is lost; try again |
+| "No answer from the Game Master" in the leader's app | `phone_game.py leader` or `handin` isn't running, or the cable isn't connected | Start it, check `adb devices`, and scan the code again |
 | "Wrong card" | Not an NTAG424 DNA or NTAG213, 215 or 216 | Use a game card |
 | Joining or handing in gets no answer | Bluetooth off, permission refused, too far away, or the Master isn't receiving | Check those four and try again; nothing is lost |
 | No question about a permission any more | It was refused before | Phone settings, the app, *Permissions* |

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests the hunter's part of the app for the next version against the Python version: reading codes, taking tokens, keeping them, and
-handing them in, still without Bluetooth.
+handing them in. Bluetooth itself is pretended.
 
 The tests of test_cards.py for taking run again, with the app's Java code as the phone of every hunter and receiver. The leader, the Game
 Master and the cards are the Python version. On simulated cards; no phone, reader or card.
@@ -26,8 +26,8 @@ from smartcard.Exceptions import SmartcardException  # noqa: E402
 
 APP = HERE.parent / "android/app/src/main/java/nl/pe1mew/ctfnext"
 DEMO_APP = HERE.parents[1] / "android/app/src/main/java/nl/pe1mew/ctfdemo"
-CORE = ("Codes", "GameCard", "GameFile", "HandIn", "Incoming", "Joined", "Keys", "Leader", "Message", "Ntag21xCard", "Ntag424", "Ntag424Card",
-        "Parts", "Player", "Taker", "TapGuard", "TeamCards", "Token")
+CORE = ("Announcement", "Codes", "GameCard", "GameFile", "HandIn", "Incoming", "Joined", "Keys", "Leader", "Message", "Ntag21xCard", "Ntag424", "Ntag424Card",
+        "Parts", "Player", "Receiver", "Sender", "Taker", "TapGuard", "TeamCards", "Token")
 REASONS = {"NOT_GAME": cards.NOT_GAME, "OTHER_GAME": cards.OTHER_GAME, "UNKNOWN": cards.UNKNOWN, "IS_COPY": cards.IS_COPY,
            "NOT_VALID": cards.NOT_VALID, "OWN_TEAM": cards.OWN_TEAM, "OTHER_TEAM": cards.OTHER_TEAM, "TAKEN_BEFORE": cards.TAKEN_BEFORE,
            "EMPTY": cards.EMPTY, "NOT_STARTED": cards.NOT_STARTED, "OVER": cards.OVER, "HAS_TOKEN": cards.HAS_TOKEN,
@@ -40,7 +40,7 @@ class App:
     """The Java program."""
 
     def __init__(self, jdk, folder):
-        sources = [*(APP / f"{name}.java" for name in CORE), HERE / "java/nl/pe1mew/ctfnext/AppRunner.java"]
+        sources = [*(APP / f"{name}.java" for name in CORE), *(HERE / f"java/nl/pe1mew/ctfnext/{name}.java" for name in ("AppRunner", "Link"))]
         subprocess.run([f"{jdk}/bin/javac", "-Xlint:all,-serial", "-Werror", "--release", "17", "-d", folder, *map(str, sources)],
                        check=True)
         self.process = subprocess.Popen([f"{jdk}/bin/java", "-cp", folder, "nl.pe1mew.ctfnext.AppRunner"], text=True,

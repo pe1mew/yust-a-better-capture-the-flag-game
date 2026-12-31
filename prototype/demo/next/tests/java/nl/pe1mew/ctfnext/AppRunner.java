@@ -24,6 +24,8 @@ public class AppRunner {
     private static final Map<String, Leader> leaders = new HashMap<>();
     private static final List<HandIn> handIns = new ArrayList<>();
     private static final List<Parts> parts = new ArrayList<>();
+    private static final List<Receiver.Connection> connections = new ArrayList<>();
+    private static final List<Runnable> work = new ArrayList<>();
     private static Message message;
 
     public static void main(String[] args) throws Exception {
@@ -169,6 +171,47 @@ public class AppRunner {
                 return "ok " + Ntag424.hex(message.bytes) + " " + Ntag424.hex(message.content);
             case "kindstored":  // plain answer
                 return "ok " + Leader.isKindStored(Ntag424.hex(p[1]));
+
+            // Bluetooth, without Bluetooth itself
+            case "announce":  // kind team game score
+                return "ok " + Announcement.uuid(Integer.parseInt(p[1]), Integer.parseInt(p[2]), p[3], Integer.parseInt(p[4]));
+            case "filter": {  // kind team game before
+                byte[][] filter = Announcement.filter(Integer.parseInt(p[1]), Integer.parseInt(p[2]), p[3], Integer.parseInt(p[4]));
+                return "ok " + Ntag424.hex(filter[0]) + " " + Ntag424.hex(filter[1]) + " " + Announcement.teamAt(Integer.parseInt(p[4]));
+            }
+            case "sender":  // file now packet: someone connects
+                connections.add(new Receiver(leaders.get(p[1])::receive, work::add).new Connection(Long.parseLong(p[2])));
+                connections.get(connections.size() - 1).packet(Integer.parseInt(p[3]));
+                return "ok " + (connections.size() - 1);
+            case "write":  // sender now part
+                return "ok " + connections.get(Integer.parseInt(p[1])).write(Ntag424.hex(p[3]), Long.parseLong(p[2]));
+            case "select":  // sender now part
+                return "ok " + connections.get(Integer.parseInt(p[1])).select(Ntag424.hex(p[3]), Long.parseLong(p[2]));
+            case "read":  // sender now
+                return "ok " + Ntag424.hex(connections.get(Integer.parseInt(p[1])).read(Long.parseLong(p[2])));
+            case "idle":  // sender now
+                return "ok " + connections.get(Integer.parseInt(p[1])).isIdle(Long.parseLong(p[2]));
+            case "work":  // checks and saves what came in
+                for (Runnable each : work) {
+                    each.run();
+                }
+                work.clear();
+                return "ok";
+            case "send": {  // hunter-file phone-key phone-public leader-file packet fault step broken [now text: a code that is scanned meanwhile]
+                Link link = new Link(leaders.get(p[4]), Integer.parseInt(p[5]), Link.Fault.valueOf(p[6]), Integer.parseInt(p[7]),
+                        Integer.parseInt(p[8]));
+                link.meanwhile = () -> {
+                    try {
+                        players.get(p[1]).scan(code(p[10], p[9]), false);
+                    } catch (Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                };
+                Sender.Result sent = new Sender(link::open, link.clock).send(players.get(p[1]).handIn(phone(p[2], p[3])));
+                return "ok " + sent.statuses[1] + " " + sent.statuses[2] + " " + sent.statuses[3] + " " + sent.finished + " " + sent.refusal
+                        + " " + (sent.problem == null ? "none" : sent.problem.getClass().getSimpleName()) + " " + link.connections + " "
+                        + link.closed + " " + link.steps + " " + link.clock.now;
+            }
 
             // for a leader
             case "ask":  // code now phone-key phone-public

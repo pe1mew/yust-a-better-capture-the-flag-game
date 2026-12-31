@@ -1,5 +1,10 @@
 package nl.pe1mew.ctfnext;
 
+import android.bluetooth.BluetoothAdapter;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.os.Bundle;
@@ -25,15 +30,18 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
- * Tries the leader's part of the next version on a phone: join, show the code for players, add cards and load tokens.
+ * Tries the leader's part of the next version on a phone: join, show the code for players, add cards, load tokens, and receive what hunters
+ * hand in, by itself, as long as this screen is open (D8).
  *
- * There is no Bluetooth yet. The message to the Game Master and its answer go through two files that phone_game.py reads and writes
- * over the USB cable. They are the real messages, encrypted and signed.
+ * There is no Bluetooth to the Game Master yet. The message to join and its answer go through two files that phone_game.py reads and
+ * writes over the USB cable. They are the real messages, encrypted and signed.
  */
 public class LeaderActivity extends CardActivity {
-    private static final long REFRESH_MS = 30_000, WAIT_MS = 60_000, CONFIRMED_MS = 60_000;  // J4, and the 60 s of the protocol
+    private static final long REFRESH_MS = 30_000, WAIT_MS = 60_000, CONFIRMED_MS = 60_000, CHECK_MS = 2_000;  // J4, and the 60 s of the protocol
     private static final String SCAN = "Scan the leader's code of the Game Master.", LEFT = "leader-left-";
     private static final String QUESTION = "join-question.bin", ANSWER = "join-answer.bin";
 
@@ -50,6 +58,22 @@ public class LeaderActivity extends CardActivity {
     private volatile String confirmed = "";
     private volatile long confirmedUntil;
     private int shownRole;
+    private BluetoothReceiver receiver;
+    /** Whose tokens it receives. */
+    private Leader receiving;
+    private ExecutorService worker;
+    private boolean askedBluetooth;
+    /** The last hand-in. On a line of its own: the leader may be holding a card. */
+    private String handedIn = "";
+    /** Between two looks of keepReceiving, Bluetooth can go off and on again, and what was started before then does nothing any more. */
+    private final BroadcastReceiver bluetoothChanged = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.STATE_OFF) != BluetoothAdapter.STATE_ON) {
+                stopReceiving();
+            }
+        }
+    };
 
     @Override
     void addButtons() {
@@ -97,12 +121,111 @@ public class LeaderActivity extends CardActivity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        registerReceiver(bluetoothChanged, new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED));
+        keepReceiving.run();
+    }
+
+    @Override
     protected void onPause() {
         super.onPause();
         hideCode();
+        unregisterReceiver(bluetoothChanged);
+        result.removeCallbacks(keepReceiving);
+        stopReceiving();
+    }
+
+    // --- receiving
+
+    /** Starts when this phone leads a team, and again after Bluetooth was off. */
+    private final Runnable keepReceiving = new Runnable() {
+        @Override
+        public void run() {
+            Leader mine = leader;
+            boolean possible = mine != null && bluetoothIsOn();
+            if (receiver != null && (!possible || receiving != mine || receiver.stuck())) {
+                stopReceiving();
+            }
+            if (possible && receiver == null) {
+                boolean allowed = bluetoothAllowed(!askedBluetooth, "android.permission.BLUETOOTH_ADVERTISE", "android.permission.BLUETOOTH_CONNECT");
+                askedBluetooth = true;
+                if (allowed) {
+                    receiveFor(mine);
+                }
+            }
+            result.postDelayed(this, CHECK_MS);
+        }
+    };
+
+    @Override
+    void bluetoothAnswered(boolean allowed) {
+        showGame();  // keepReceiving goes on
+    }
+
+    private void receiveFor(Leader mine) {
+        receiving = mine;
+        worker = Executors.newFixedThreadPool(2);
+        receiver = new BluetoothReceiver(new Receiver(message -> {
+            Leader.Received received = mine.receive(message);
+            runOnUiThread(() -> received(received, mine));
+            return received;
+        }, worker), score -> Announcement.uuid(Announcement.LEADER_RECEIVES, mine.joined.team, mine.gameId(), score), mine.score(), this::showGame);
+        receiver.start(this);
+        showGame();
+    }
+
+    private void stopReceiving() {
+        if (receiver != null) {
+            receiver.stop();
+            worker.shutdown();  // what came in completely is still saved
+            receiver = null;
+            receiving = null;
+            showGame();
+        }
+    }
+
+    private void received(Leader.Received received, Leader mine) {
+        if (leader != mine) {
+            return;  // this phone just left that game
+        }
+        String time = DateFormat.getTimeInstance(DateFormat.MEDIUM).format(new Date()) + "  ";
+        if (received.reason == 0) {
+            int[] counts = new int[4];
+            for (int status : received.statuses) {
+                counts[status]++;
+            }
+            Log.i(TAG, "received " + received.statuses.length + " tokens, refused " + counts[HandIn.REFUSED]);
+            buzz(RECEIVED);
+            handedIn = time + "a hunter handed in " + received.statuses.length + (received.statuses.length == 1 ? " token." : " tokens.")
+                    + (counts[HandIn.ALREADY_ACCEPTED] == 0 ? "" : " " + counts[HandIn.ALREADY_ACCEPTED] + " came from another hunter before.")
+                    + (counts[HandIn.REFUSED] == 0 ? "" : " " + counts[HandIn.REFUSED] + " are not valid.");
+        } else {
+            Log.w(TAG, "a message was refused: " + received.reason, received.problem);
+            if (received.reason == Message.RECEIVER_PROBLEM) {
+                buzz(RECEIVED);
+                handedIn = time + "THE TOKENS OF A HUNTER COULD NOT BE SAVED. Free some space, and let the hunter try again.";
+            } else if (received.reason == Message.NOT_ALLOWED) {
+                handedIn = time + "a player with an old code, or of another team, tried to hand in. Hunters of your team can scan your code again.";
+            }  // the rest is a stranger, or a damaged message that is sent again
+        }
+        if (receiver != null && receiving == mine) {
+            receiver.score(mine.score());
+        }
+        showGame();
+    }
+
+    private String receivingState() {
+        return receiver != null ? receiver.problem() == null ? "Hunters can hand in now." : "Hunters can't hand in: " + receiver.problem() + "."
+                : bluetoothIsOn() ? "Hunters can't hand in: the app may not use Bluetooth. You can allow it in the settings of the phone."
+                : "Hunters can't hand in: Bluetooth is off.";
     }
 
     private void showGame() {
+        runOnUiThread(this::showGameNow);
+    }
+
+    private void showGameNow() {
         Leader now = leader;
         String text = "Not in a game";
         if (now != null) {
@@ -111,10 +234,10 @@ public class LeaderActivity extends CardActivity {
             text = "Leader " + (now.joined.leader + 1) + " of team " + TEAMS[now.joined.team] + ", game " + now.gameId()
                     + "\n" + time.format(new Date(now.joined.start * 1000)) + " to " + time.format(new Date(now.joined.end * 1000))
                     + "\nCards: " + now.cards() + "   Tokens made: " + now.issued() + (left < 0 ? "" : "   Left: " + left)
-                    + (half == 0 ? "" : "\nNot finished: " + half + ". Tap the same card again if you have it.");
+                    + (half == 0 ? "" : "\nNot finished: " + half + ". Tap the same card again if you have it.")
+                    + "\nFrom hunters: " + now.score() + "\n" + receivingState() + (handedIn.isEmpty() ? "" : "\n" + handedIn);
         }
-        String shown = text;
-        runOnUiThread(() -> game.setText(shown));
+        game.setText(text);
     }
 
     private void mode(boolean add) {
@@ -300,14 +423,16 @@ public class LeaderActivity extends CardActivity {
             ask("Leave the saved game, which can't be read? To lead this team again, the Game Master must replace the leader.", this::leave);
             return;
         }
-        int half = mine.unfinished().size();
+        int half = mine.unfinished().size(), tokens = mine.score();
         ask("Stop leading team " + TEAMS[mine.joined.team] + "? This phone can't add cards or load tokens after that."
+                + (tokens == 0 ? "" : "\n\nThis phone has " + tokens + " tokens of hunters. It can't hand them in to the Game Master yet.")
                 + (half == 0 ? "" : "\n\n" + half + " of the cards you tapped are not finished. Tap those again first, or take them to the Game Master."), this::leave);
     }
 
     private void leave() {
         hideCode();
         synchronized (busy) {
+            stopReceiving();
             try {
                 if (leader != null) {
                     leader.leave(getFilesDir());
@@ -315,6 +440,7 @@ public class LeaderActivity extends CardActivity {
                     Leader.leaveDamaged(file, getFilesDir(), now());
                 }
                 leader = null;
+                handedIn = "";
                 early = false;
                 confirmed = "";
                 otherGame.clear();

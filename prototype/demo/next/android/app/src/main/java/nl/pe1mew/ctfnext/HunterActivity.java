@@ -1,5 +1,7 @@
 package nl.pe1mew.ctfnext;
 
+import android.bluetooth.BluetoothDevice;
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.util.Log;
@@ -7,12 +9,13 @@ import android.widget.LinearLayout;
 
 import java.io.File;
 import java.io.IOException;
+import java.security.GeneralSecurityException;
 import java.text.DateFormat;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.Set;
 
-/** Tries the hunter's part of the next version on a phone: scan the leader's code, take tokens, and keep them. No handing in yet. */
+/** Tries the hunter's part of the next version on a phone: scan the leader's code, take tokens, and hand them in to the leader. */
 public class HunterActivity extends CardActivity {
     private static final String READY = "Hold a card against the back of the phone.";
     private static final String LEFT = "left-";
@@ -22,11 +25,15 @@ public class HunterActivity extends CardActivity {
     private static final Set<String> otherGame = new HashSet<>();
 
     private static volatile Player player;
+    private static volatile boolean sending;
+    private static volatile Thread sender;
 
     private File file;
+    private Chooser chooser;
 
     @Override
     void addButtons() {
+        button(row(), "Hand in to leader", this::handIn);
         LinearLayout row = row();
         button(row, "Scan code", this::scanCode);
         button(row, "Leave game", this::askToLeave);
@@ -41,6 +48,7 @@ public class HunterActivity extends CardActivity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         file = new File(getFilesDir(), "player.txt");
+        chooser = new Chooser(this, this::send, this::notChosen);
         show(GREY, "Scan the code on your leader's phone.");
         forgetOld();
         if (player != null) {
@@ -66,7 +74,7 @@ public class HunterActivity extends CardActivity {
             int half = now.halfTaken().size();
             text = (code.kind == Codes.HUNTER ? "Hunter" : "Receiver") + " of team " + TEAMS[code.team] + ", game " + code.gameId()
                     + "\n" + time.format(new Date(code.start * 1000)) + " to " + time.format(new Date(code.end * 1000))
-                    + "\nTokens: " + now.count() + (half == 0 ? "" : "\nHalf taken: " + half + ". Tap the same card again!");
+                    + "\nTokens: " + now.count() + "   To hand in: " + now.toHandIn().size() + (half == 0 ? "" : "\nHalf taken: " + half + ". Tap the same card again!");
         }
         String shown = text;
         runOnUiThread(() -> game.setText(shown));
@@ -126,7 +134,9 @@ public class HunterActivity extends CardActivity {
     }
 
     private void askToLeave() {
-        if (file.exists()) {
+        if (sending) {
+            show(ORANGE, "Still handing in. Wait until that is done.");
+        } else if (file.exists()) {
             ask(leaving(), this::leave);
         }
     }
@@ -136,8 +146,8 @@ public class HunterActivity extends CardActivity {
         if (mine == null) {
             return "Leave the saved game, which can't be read?";
         }
-        int half = mine.halfTaken().size();
-        return "Leave your game with " + mine.count() + " tokens? You can't hand them in after that."
+        int half = mine.halfTaken().size(), waiting = mine.toHandIn().size();
+        return "Leave your game?" + (waiting == 0 ? "" : " " + waiting + " of your tokens are not handed in yet, and you can't do that later.")
                 + (half == 0 ? "" : "\n\n" + half + " of the cards you tapped must still be tapped again. "
                         + "Those tokens will be lost to you.");
     }
@@ -164,6 +174,10 @@ public class HunterActivity extends CardActivity {
     }
 
     private boolean leave() {
+        if (sending) {  // the question can have been open for a while
+            show(ORANGE, "Still handing in. Wait until that is done.");
+            return false;
+        }
         synchronized (busy) {
             try {
                 if (player != null) {
@@ -184,6 +198,149 @@ public class HunterActivity extends CardActivity {
         return true;
     }
 
+    // --- handing in
+
+    private void handIn() {
+        Player mine = player;
+        if (sending) {
+            ask("Stop handing in? Tokens that your leader didn't confirm stay on this phone.", () -> {
+                Thread busy = sender;
+                if (busy != null && sending) {
+                    busy.interrupt();
+                }
+            });
+            return;
+        }
+        if (chooser.looking()) {
+            return;
+        }
+        stopCamera();
+        if (mine == null) {
+            show(GREY, "Scan the code on your leader's phone first.");
+        } else if (mine.code().kind != Codes.HUNTER) {
+            show(ORANGE, "Receivers hand in to the Game Master, and there is no app for that yet.");
+        } else if (mine.toHandIn().isEmpty()) {
+            show(GREY, "You have nothing to hand in.");
+        } else if (!bluetoothIsOn()) {
+            show(ORANGE, "Bluetooth is off. Turn it on, and try again.");
+        } else if (bluetoothAllowed(true, "android.permission.BLUETOOTH_CONNECT")) {
+            show(GREY, "Go to your leader.\n\nYour phone asks if it may connect. Press OK.");  // G79
+            chooser.ask(Announcement.LEADER_RECEIVES, mine.code().team, mine.code().gameId());
+        }
+    }
+
+    @Override
+    void bluetoothAnswered(boolean allowed) {
+        if (allowed) {
+            handIn();
+        } else {
+            show(ORANGE, "Without this permission, the app can't hand in. You can allow it in the settings of the phone.");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == Chooser.REQUEST) {
+            chooser.answered(result, data);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        chooser.resumed();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        chooser.stop();
+    }
+
+    private void notChosen(Chooser.Failure why) {
+        Log.i(TAG, "no leader chosen: " + why);
+        switch (why) {
+            case CANCELLED: show(GREY, "Nothing was handed in."); break;
+            case NOT_FOUND: show(ORANGE, "Your leader's phone is not found. It must have the app CTF leader open. Go closer and try again."
+                    + "\n\nIf that doesn't help, switch on location: some phones need that for Bluetooth."); break;
+            default: show(RED, "This phone can't choose another phone.");
+        }
+    }
+
+    private void send(BluetoothDevice leader) {
+        Player mine = player;
+        if (mine == null || sending) {
+            return;
+        }
+        sending = true;
+        show(GREY, "Handing in ...\n\nStay close to your leader.");
+        sender = new Thread(() -> {
+            try {
+                long start = SystemClock.elapsedRealtime();
+                HandIn handIn = mine.handIn(new KeystoreIdentity());
+                Sender.Result result = new Sender(() -> new BluetoothRadio(getApplicationContext(), leader), CLOCK).send(handIn);
+                Log.i(TAG, "handing in took " + (SystemClock.elapsedRealtime() - start) + " ms: " + result.total() + " tokens, finished "
+                        + result.finished + ", refusal " + result.refusal, result.problem);
+                sent(result, mine);
+            } catch (GameFile.StorageException e) {
+                Log.e(TAG, "saving", e);
+                buzz(REFUSED);
+                show(RED, "The phone could not save. Your tokens are still here. Try again.");
+            } catch (InterruptedException e) {
+                show(GREY, "Stopped.\n\n" + mine.toHandIn().size() + " to hand in are still on this phone.");
+            } catch (IOException | GeneralSecurityException | RuntimeException e) {
+                Log.e(TAG, "handing in", e);
+                buzz(REFUSED);
+                show(RED, "Something went wrong in the app. Your tokens are still here. Try again.");
+            } finally {
+                sending = false;
+                chooser.forget();
+                showGame();
+            }
+        });
+        sender.start();
+    }
+
+    private void sent(Sender.Result result, Player mine) {
+        int again = result.statuses[HandIn.ALREADY_ACCEPTED], refused = result.statuses[HandIn.REFUSED];
+        String done = (result.total() == 0 ? "" : result.total() + (result.total() == 1 ? " token" : " tokens") + " handed in.")
+                + (again == 0 ? "" : "\n" + again + " of them came from another hunter before.")
+                + (refused == 0 ? "" : "\n" + refused + " of them are not valid.");
+        if (result.finished) {
+            buzz(DONE);
+            show(GREEN, done);
+            return;
+        }
+        buzz(REFUSED);
+        String rest = "\n\n" + mine.toHandIn().size() + " to hand in are still on this phone.";
+        if (result.refusal == Message.NOT_ALLOWED) {
+            show(RED, "Your leader's phone doesn't know you. Scan your leader's code again." + rest);  // G72
+        } else if (result.refusal == Message.RECEIVER_PROBLEM) {
+            show(RED, "Your leader's phone could not save. Tell your leader." + rest);
+        } else if (result.refusal != 0) {
+            show(RED, "Your leader's phone refused the message (" + result.refusal + ")." + rest);
+        } else if (result.problem == null) {
+            show(ORANGE, "You have another leader now. Hand in again." + rest);
+        } else if (result.problem instanceof Parts.WrongPart && ((Parts.WrongPart) result.problem).unreadable) {
+            show(RED, "Your leader's phone can't read this. Scan your leader's code again." + rest);
+        } else {
+            show(ORANGE, (done.isEmpty() ? "" : done + "\n\n") + "The connection broke. Go closer and try again." + rest);
+        }
+    }
+
+    private static final Sender.Clock CLOCK = new Sender.Clock() {
+        @Override
+        public long ms() {
+            return SystemClock.elapsedRealtime();
+        }
+
+        @Override
+        public void sleep(long ms) throws InterruptedException {
+            Thread.sleep(ms);
+        }
+    };
+
     // --- cards
 
     @Override
@@ -194,6 +351,10 @@ public class HunterActivity extends CardActivity {
             if (mine == null) {
                 show(GREY, "Scan the code on your leader's phone first.");
                 return true;
+            }
+            if (sending) {  // one message on the screen at a time: "Tap this card again" must not disappear
+                show(ORANGE, "Still handing in. Tap the card again after that.");
+                return false;
             }
             if (otherGame.contains(uid)) {
                 refused(Taker.Reason.OTHER_GAME);

@@ -29,8 +29,9 @@ Last audit: never
   (no half taken token yet). The leader's part is in the same app (joining, codes, adding cards, loading), tested against Python, and on the S9 with a real NTAG215 and NTAG424.
   An S23 scanned its codes, took its tokens as receiver, and captured them as hunter of another team. The
   message to join goes over the USB cable to `phone_game.py leader`. Handing in is built in the same
-  Java code, tested against Python only: no Bluetooth or screen yet. That is the next step; the question before leaving
-  must then say how many hunters' tokens the leader's phone still has. Not built either: the rest of the apps.
+  Java code, over Bluetooth from hunter to leader; try it with `phone_game.py handin`. The S23 handed
+  in to the S9 (4 tokens); no broken connection, Cancel or several hunters tried on phones yet.
+  Not built: Bluetooth to the Game Master, and the rest of the apps.
   Not tried: a real NTAG213 or 216. Its decisions
   D1 to D8 are made (section 8 of the contract). The hunters' code holds the token file key, for fast joining, and handing in goes to the
   leader. Not solved: a Game Master's phone that breaks.

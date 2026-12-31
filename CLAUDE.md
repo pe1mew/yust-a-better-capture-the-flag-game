@@ -93,7 +93,7 @@ The phone announces itself over Bluetooth LE and the Master connects to it. Mess
 | `prototype/demo/ios/CTFDemo/Core/` | The same card and message code for iPhone, also built on a Mac by the tests |
 | `prototype/demo/next/codes.py`, `exchange.py` | Formats of the next version: codes, passes, tokens, messages |
 | `prototype/demo/next/cards.py` | Cards of the next version: preparing, restoring, adding to a team, loading and taking tokens |
-| `prototype/demo/next/android/` | The app of the next version, for hunters (`Player`, `Taker`, `HandIn`, `HunterActivity`) and leaders (`Leader`, `TeamCards`, `LeaderActivity`). Only `*Activity` and `KeystoreIdentity` use Android |
+| `prototype/demo/next/android/` | The app of the next version, for hunters (`Player`, `Taker`, `HandIn`, `HunterActivity`) and leaders (`Leader`, `TeamCards`, `LeaderActivity`). `Receiver` and `Sender` are Bluetooth without the radio. Only `*Activity`, `Bluetooth*`, `Chooser` and `KeystoreIdentity` use Android |
 | `prototype/demo/next/rules.py` | Rules of the next version: joining, handing in, counting, replacing a leader |
 | `prototype/demo/tests/test_demo.py` | Main test: cards and messages, with every connection cut |
 | `prototype/demo/tests/test_mac.py` | The Mac's window and Bluetooth link |
@@ -119,12 +119,13 @@ python3 prototype/demo/next/tests/test_cards.py    # or one kind at a time, such
 # The hunter's app against the Python version; the parts (formats, NTAG424, NTAG213 ...) can run at the same time
 python3 prototype/demo/next/tests/test_hunter.py "$JDK"
 
-# The leader's part of that app, in the same way and with the same parts
+# The leader's part of that app, in the same way and with the same parts, and one more: link (handing in over a pretended connection)
 python3 prototype/demo/next/tests/test_leader.py "$JDK"
 
 # A game on a Mac to try that app with: shows the join code, and prepares, loads and restores REAL cards. Ask first
 python3 prototype/demo/next/tests/phone_game.py           # the phone is a hunter
 python3 prototype/demo/next/tests/phone_game.py leader    # the phone leads the hunted team, and a second one can hunt; needs adb and the USB cable
+python3 prototype/demo/next/tests/phone_game.py handin    # the phone leads the hunters, and a second one hunts and hands in to it over Bluetooth
 
 # Check a pile of REAL cards on the reader, one after another; only reads
 python3 prototype/demo/next/tests/check_cards.py

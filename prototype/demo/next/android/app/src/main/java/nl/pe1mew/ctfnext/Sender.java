@@ -1,0 +1,130 @@
+package nl.pe1mew.ctfnext;
+
+import java.io.IOException;
+import java.security.GeneralSecurityException;
+
+/**
+ * The side that sends over Bluetooth, without Bluetooth itself: sends a whole hand-in, and tries again after a broken connection. See
+ * PROTOCOL.md, section 3. That is always safe (H5).
+ */
+final class Sender {
+    static final long KEEP_TRYING_MS = 60_000, PAUSE_MS = 2_000, ANSWER_MS = 20_000, LOOK_AGAIN_MS = 200;
+    /** One message with its answer. Otherwise a receiver that is very slow, or false, could keep this phone busy for hours. */
+    static final long EXCHANGE_MS = 120_000;
+
+    /** One connection to the receiver. An IOException means that it broke, or that something took too long. */
+    interface Radio {
+        /** Returns how many bytes fit in one write. */
+        int connect() throws IOException, InterruptedException;
+
+        void write(byte[] part) throws IOException, InterruptedException;
+
+        void select(byte[] part) throws IOException, InterruptedException;
+
+        byte[] read() throws IOException, InterruptedException;
+
+        /** Never throws; also after a connection that failed. */
+        void close();
+    }
+
+    interface Radios {
+        Radio open();
+    }
+
+    interface Clock {
+        long ms();
+
+        void sleep(long ms) throws InterruptedException;
+    }
+
+    static final class Result {
+        /** How many tokens got each status of HandIn. Those were handed in, also if the rest failed. */
+        final int[] statuses = new int[4];
+        /** Everything was handed in. */
+        boolean finished;
+        /** 0, or why the receiver refused: one of those in Message. */
+        int refusal;
+        /** What went wrong the last time, for the log. */
+        Exception problem;
+
+        int total() {
+            return statuses[HandIn.ACCEPTED] + statuses[HandIn.ALREADY_ACCEPTED] + statuses[HandIn.REFUSED];
+        }
+    }
+
+    private final Radios radios;
+    private final Clock clock;
+
+    Sender(Radios radios, Clock clock) {
+        this.radios = radios;
+        this.clock = clock;
+    }
+
+    /**
+     * Returns when all is handed in, the receiver refused, or a minute went by without success. A StorageException means that this phone
+     * can't save; what it didn't save is simply handed in again the next time.
+     */
+    Result send(HandIn handIn) throws InterruptedException {
+        Result result = new Result();
+        long until = clock.ms() + KEEP_TRYING_MS;
+        while (true) {
+            Radio radio = radios.open();
+            try {
+                int size = radio.connect();
+                for (Message message = handIn.next(); message != null; message = handIn.next()) {
+                    for (int status : handIn.accept(exchange(radio, size, message.bytes))) {
+                        result.statuses[status]++;
+                    }
+                    until = clock.ms() + KEEP_TRYING_MS;
+                }
+                result.finished = handIn.finished();
+                result.problem = null;
+                return result;
+            } catch (Message.Refusal e) {  // signed by the receiver's key, so trying again is of no use
+                result.refusal = e.reason;
+                result.problem = e;
+                return result;
+            } catch (IOException | GeneralSecurityException | Parts.WrongPart e) {
+                result.problem = e;
+            } finally {
+                radio.close();
+            }
+            if (clock.ms() + PAUSE_MS >= until) {
+                return result;
+            }
+            clock.sleep(PAUSE_MS);
+        }
+    }
+
+    private byte[] exchange(Radio radio, int size, byte[] message) throws IOException, InterruptedException, Parts.WrongPart {
+        long end = clock.ms() + EXCHANGE_MS;
+        for (byte[] part : Parts.cut(message, size)) {
+            inTime(end);
+            radio.write(part);
+        }
+        long until = clock.ms() + ANSWER_MS;
+        Parts answer = new Parts();
+        for (int number = 0; ; number++) {
+            inTime(end);
+            radio.select(new byte[]{(byte) (number >> 8), (byte) number});
+            byte[] part = radio.read();
+            while (part.length == 0) {
+                if (clock.ms() >= until) {
+                    throw new IOException("the answer did not come");
+                }
+                clock.sleep(LOOK_AGAIN_MS);
+                part = radio.read();
+            }
+            byte[] whole = answer.add(part);
+            if (whole != null) {
+                return whole;
+            }
+        }
+    }
+
+    private void inTime(long end) throws IOException {
+        if (clock.ms() >= end) {
+            throw new IOException("it takes too long");
+        }
+    }
+}

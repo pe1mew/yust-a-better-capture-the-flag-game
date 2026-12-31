@@ -3,6 +3,7 @@ package nl.pe1mew.ctfnext;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.PendingIntent;
+import android.bluetooth.BluetoothManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -38,11 +39,15 @@ abstract class CardActivity extends Activity implements NfcAdapter.ReaderCallbac
     static final int GREEN = 0xFF2E7D32, RED = 0xFFC62828, ORANGE = 0xFFE65100, GREY = 0xFF455A64;
     static final String[] TEAMS = {"", "red", "blue", "green", "orange", "yellow", "purple", "pink"};
     static final long[] DONE = {0, 400}, REFUSED = {0, 80, 100, 80}, HALF = {0, 500, 200, 500, 200, 500};
+    /** Not like any of the others: someone may be holding a card at that moment. */
+    static final long[] RECEIVED = {0, 60, 60, 60, 60, 60};
 
     // Once for the whole app: Android can make a new screen while the old one is still handling a card.
     private static final TapGuard guard = new TapGuard();
     /** Held while a card is handled, and while the game changes: a token must not end up in a game that was just left. */
     static final Object busy = new Object();
+
+    private static final int CAMERA = 1, BLUETOOTH = 2;
 
     volatile boolean reading;
     private NfcAdapter nfc;
@@ -59,6 +64,9 @@ abstract class CardActivity extends Activity implements NfcAdapter.ReaderCallbac
 
     /** What to do now, when nothing happened yet. */
     abstract String idle();
+
+    /** The answer to what bluetoothAllowed() asked. */
+    abstract void bluetoothAnswered(boolean allowed);
 
     /** The camera saw this code. It goes on until stopCamera(). */
     abstract void scanned(Codes.Code code);
@@ -134,7 +142,7 @@ abstract class CardActivity extends Activity implements NfcAdapter.ReaderCallbac
             return;
         }
         if (checkSelfPermission("android.permission.CAMERA") != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{"android.permission.CAMERA"}, 1);
+            requestPermissions(new String[]{"android.permission.CAMERA"}, CAMERA);
             return;
         }
         camera = new DecoratedBarcodeView(this);
@@ -163,11 +171,37 @@ abstract class CardActivity extends Activity implements NfcAdapter.ReaderCallbac
 
     @Override
     public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
-        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+        boolean allowed = results.length > 0;
+        for (int each : results) {
+            allowed &= each == PackageManager.PERMISSION_GRANTED;
+        }
+        if (request == BLUETOOTH) {
+            bluetoothAnswered(allowed);
+        } else if (allowed) {
             scanCode();
         } else {
             show(ORANGE, "Without the camera, the app can't scan the code. You can allow it in the settings of the phone.");
         }
+    }
+
+    /** Before Android 12, Bluetooth needs no question. If this asks one, the answer comes in bluetoothAnswered. */
+    final boolean bluetoothAllowed(boolean ask, String... permissions) {
+        if (Build.VERSION.SDK_INT >= 31) {
+            for (String permission : permissions) {
+                if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+                    if (ask) {
+                        requestPermissions(permissions, BLUETOOTH);
+                    }
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    final boolean bluetoothIsOn() {
+        BluetoothManager manager = getSystemService(BluetoothManager.class);
+        return manager != null && manager.getAdapter() != null && manager.getAdapter().isEnabled();
     }
 
     static long now() {

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Tests the leader's part of the app for the next version against the Python version: joining, the codes for players, adding cards,
-loading tokens, receiving those of hunters, and handing in. Still without Bluetooth.
+loading tokens, receiving those of hunters, and handing in. Bluetooth itself is pretended.
 
 The tests of test_cards.py and test_rules.py run again, with the app's Java code as the phone of every leader. The Game Master and the cards
 are the Python version, and so is what the app doesn't have yet: a leader who hunts. On simulated cards; no phone, reader or card.
 
-usage: test_leader.py JDK [formats | NTAG424 | NTAG213 | NTAG215 | NTAG216 | blank-NTAG213 ...]   without a part: all of them
+usage: test_leader.py JDK [formats | link | NTAG424 | NTAG213 | NTAG215 | NTAG216 | blank-NTAG213 ...]   without a part: all of them
 """
 import dataclasses
 import itertools
@@ -620,6 +620,192 @@ def test_points():
     expect("any other is refused", all("InvalidKeyException" in h.app.ask("point", key.hex()) for key in wrong))
 
 
+def test_announcement():
+    examples = json.loads((HERE / "examples.json").read_text())["announcements"]
+    random = Random("announcement")
+    examples += [{"kind": kind, "team": team, "score": score, "uuid": x.Announcement(kind, team, game, score).uuid()} for kind, team, game, score in (
+        (random.randint(1, 5), random.randrange(8), random.randbytes(4), random.choice([None, 0, 1, 65534, 65535, 70000])) for _ in range(200))]
+
+    def told(one):
+        return "announce", one["kind"], one["team"], one["uuid"][24:32], x.NOT_TOLD if one["score"] is None else min(one["score"], x.NOT_TOLD - 1)
+    expect("the announcement is the same as that of Python", all(answer(h.app.ask(*told(one))) == one["uuid"] for one in examples))
+    expect("a score that is too high is not taken for one that is not told", answer(h.app.ask("announce", 3, 1, "01020304", 70000)).endswith("fffe"))
+
+    def heard(one, before):
+        """As Android gives it: 62 bytes."""
+        return (before + bytes([17, 7]) + bytes.fromhex(one["uuid"].replace("-", ""))[::-1]).ljust(62, b"\0")
+
+    def matches(line, data):
+        value, mask, team_at = line.split()
+        return all(a & m == b for a, b, m in zip(data, bytes.fromhex(value), bytes.fromhex(mask))) and int(team_at)
+    base = next(one for one in examples if one["kind"] == 3 and one["score"] is not None)
+    good = True
+    for before in (b"", b"\2\1\x1a", b"\2\1\x1a\2\x0a\x0c"):
+        line = answer(h.app.ask("filter", 3, base["team"], base["uuid"][24:32], len(before)))
+        at = matches(line, heard(base, before))
+        good = good and at and heard(base, before)[at] == base["team"] and len(line.split()[0]) == 124
+        good = good and matches(line, heard({"uuid": base["uuid"][:-4] + "1234"}, before))  # another score
+        for wrong in (base["uuid"].replace("-03", "-02"), base["uuid"][:21] + "6" + base["uuid"][22:] if base["uuid"][21] != "6" else base["uuid"][:21]
+                      + "5" + base["uuid"][22:], base["uuid"][:24] + "deadbeef" + base["uuid"][32:], "7c9e0011" + base["uuid"][8:]):
+            good = good and not matches(line, heard({"uuid": wrong}, before))
+    expect("Android's filter finds only this leader, whatever the score", bool(good))
+
+
+def test_connection(folder):
+    """The leader's side of a connection, one step at a time."""
+    game = t.Game(folder)
+    leader, _ = game.join(2)
+    phone, token = Phone().scan(leader.player_code(c.HUNTER, NOW)), game.token(1, 1)
+
+    def message(*tokens):
+        return x.Outgoing(phone.code.hand_in_key, phone.key, x.HandIn(False, phone.next(), phone.code.entry, phone.public, tokens).to_bytes())
+
+    def connect(packet=23, now=0):
+        number = answer(h.app.ask("sender", leader.java, now, packet))
+        return lambda what, now, *words: answer(h.app.ask(what, number, now, *words)) if what != "work" else h.app.ask("work")
+    asked, one = message(token), connect()
+    parts = x.parts(asked.message, 20)
+    good = all(one("write", 1, part.hex()) == "true" for part in parts)
+    early = one("select", 2, "0000"), one("read", 2), one("select", 2, "0001"), leader.score()
+    one("work", 0)
+    joiner, whole, number = x.Joiner(), None, 0
+    while whole is None:
+        assert one("select", 3, number.to_bytes(2).hex()) == "true"
+        part = bytes.fromhex(one("read", 3))
+        assert len(part) <= 20 and part == bytes.fromhex(one("read", 3))
+        whole, number = joiner.add(part), number + 1
+    expect("a message and its answer in the smallest packets", good and x.read_results(asked.open_answer(whole), x.HAND_IN, (token,)) == [1])
+    expect("the answer is empty until it is saved, and then has no more parts than it says", early == ("true", "", "false", 0)
+           and one("select", 4, number.to_bytes(2).hex()) == "false" and leader.score() == 1)
+    expect("a wrong selection fails", all(one("select", 4, wrong) == "false" for wrong in ("00", "000000", "ffff")))
+    one("write", 5, parts[0].hex())
+    expect("part 0 forgets the earlier answer", one("read", 5) == "" and one("select", 5, "0001") == "false")
+    expect("after a wrong part only part 0 is accepted", one("write", 5, parts[2].hex()) == one("write", 5, parts[1].hex()) == "false"
+           and one("write", 5, parts[0].hex()) == one("write", 5, parts[1].hex()) == "true")
+    expect("a message is forgotten after 15 seconds without a part", one("write", 15_006, parts[2].hex()) == "false"
+           and [one("write", 20_000 + 15_000 * n, part.hex()) for n, part in enumerate(parts[:3])] == ["true"] * 3)
+    expect("a connection is idle after 15 seconds", (one("idle", 65_000), one("idle", 65_001)) == ("false", "true"))
+
+    # An answer that was still being made when the same phone began again must not become the answer to the new message.
+    more = tuple(game.token(1, number) for number in (2, 20, 21, 22))
+    first, second = message(token), message(*more)
+    one = connect(517)
+    for part in (*x.parts(first.message, 500), *x.parts(second.message, 500)[:-1]):
+        assert one("write", 1, part.hex()) == "true"
+    one("work", 0)
+    early = one("read", 1)
+    one("write", 1, x.parts(second.message, 500)[-1].hex())
+    one("work", 0)
+    said = x.Joiner().add(bytes.fromhex(one("read", 1)))
+    expect("an answer never goes to a later message", early == "" and x.read_results(second.open_answer(said), x.HAND_IN, more) == [1] * 4)
+    one = connect(517)
+    for part in x.parts(b"\4" + bytes(200), 500):
+        one("write", 1, part.hex())
+    one("work", 0)
+    expect("a message that can't be read gets the answer that isn't encrypted", one("read", 1) == x.UNREADABLE.hex())
+    several = [(connect(100), message(game.token(1, n), game.token(1, 3))) for n in range(4, 9)]
+    pieces = [x.parts(sent.message, 97) for _, sent in several]
+    for number in range(len(pieces[0])):  # all at the same time
+        assert all(one("write", 1, each[number].hex()) == "true" for (one, _), each in zip(several, pieces))
+    several[0][0]("work", 0)
+    said = [x.read_results(sent.open_answer(x.Joiner().add(bytes.fromhex(one("read", 1)))), x.HAND_IN,
+                           x.read_content(x.Incoming(leader.message_key(), sent.message).content).tokens) for one, sent in several]
+    expect("five phones at the same time each get their own answer", said == [[1, 1]] * 5 and leader.score() == 11, str(said))
+
+
+def test_link(folder):
+    """The app of the hunter and that of the leader, with the connection cut at every step, both ways."""
+    game = t.Game(folder)
+    leader, _ = game.join(2)
+    hunter = h.JavaTaking(game, leader, c.HUNTER)
+    path, who = hunter.player.path, (h.private(hunter.phone), hunter.phone.public.hex())
+    tokens = [game.token(1, number) for number in (1, 2)] + [game.token(3, 1)]
+
+    def start(some=tokens):
+        with hunter.store.change() as state:
+            state["tokens"] = {token.hex(): False for token in some}
+        hunter.reload()
+        leader.java.write_text("".join(line for line in leader.java.read_text().splitlines(keepends=True) if not line.startswith("token ")))
+        answer(h.app.ask("openleader", leader.java))
+
+    def send(packet, fault="BEFORE", step=0, broken=0):
+        accepted, again, refused, finished, refusal, problem, *numbers = answer(h.app.ask("send", path, *who, leader.java, packet, fault, step, broken)).split()
+        connections, closed, steps, ms = map(int, numbers)
+        assert connections == closed
+        return (int(accepted), int(again), int(refused)), finished == "true", int(refusal), problem, connections, steps, ms
+
+    for packet in (23, 185, 517):
+        start()
+        *said, connections, steps, _ = send(packet)
+        good = said == [(3, 0, 0), True, 0, "none"] and connections == 1 and leader.score() == 3
+        chosen = range(steps) if steps < 60 else [*range(8), *range(steps // 2, steps // 2 + 4), *range(steps - 25, steps)]
+        for fault in ("BEFORE", "AFTER"):
+            for step in chosen:
+                start()
+                once = send(packet, fault, step, 1)
+                good = good and once[:4] == ((3, 0, 0), True, 0, "none") and once[4] == 2 and not hunter.player.to_hand_in()
+                start()
+                never = send(packet, fault, step, 99)
+                had = leader.score()
+                good = good and never[:4] == ((0, 0, 0), False, 0, "IOException") and len(hunter.player.to_hand_in()) == 3 and had in (0, 3)
+                good = good and send(packet)[:2] == ((3, 0, 0), True) and leader.score() == 3
+        expect(f"packets of {packet}: a connection that breaks at any of {len(chosen)} steps, once or always, loses nothing and counts nothing twice",
+               good and steps > 6)
+    start()
+    *said, connections, _, ms = send(517, "BEFORE", 0, 99)
+    expect("without a connection it stops within a minute, and has tried often", said[3] == "IOException" and 20 < connections < 32 and 55_000 < ms <= 60_000,
+           f"{connections} {ms}")
+    *said, connections, _, ms = send(517, "SILENT", 0, 99)
+    expect("without an answer it waits 20 seconds each time", said == [(0, 0, 0), False, 0, "IOException"] and connections == 3 and ms < 85_000, f"{connections} {ms}")
+    expect("a damaged answer is not believed, and the next one is", send(517, "DAMAGED", 0, 2)[:2] == ((3, 0, 0), True))
+    many = [game.token(1, number) for number in range(1, 502)]
+    start(many)
+    sent = send(517)
+    expect("501 tokens go over one connection", sent[:2] == ((501, 0, 0), True) and sent[4] == 1 and leader.score() == 501, f"{sent} {leader.score()}")
+    start(many)
+    sent = send(517, "BEFORE", sent[5] - 2, 1)  # while the second message is on its way
+    expect("the second message is sent again after a broken connection, and the first one isn't", sent[:2] == ((501, 0, 0), True) and sent[4] == 2
+           and sent[5] < 20 and leader.score() == 501, str(sent))
+    start(many)
+    sent = send(517, "GONE", 111, 99)
+    expect("if only the first message got through, those tokens are handed in and the rest is not", sent[:4] == ((500, 0, 0), False, 0, "IOException")
+           and len(hunter.player.to_hand_in()) == 1, str(sent))
+    expect("the minute starts again after every message that got through", sent[6] > 60_000)
+    start()
+    leader.java.parent.chmod(0o500)
+    said = h.app.ask("send", path, *who, leader.java, 517, "BEFORE", 0, 0)
+    leader.java.parent.chmod(0o700)
+    expect("a leader who can't save is a refusal, without trying on", answer(said).split()[3:7] == ["false", str(x.RECEIVER_PROBLEM), "Refusal", "1"]
+           and len(hunter.player.to_hand_in()) == 3)
+    other = game.join(3)[0]
+    said = answer(h.app.ask("send", path, *who, other.java, 517, "BEFORE", 0, 0)).split()
+    expect("a leader who can't read it might be a stranger, so it keeps trying", said[3:6] == ["false", "0", "WrongPart"] and int(said[6]) > 20
+           and len(hunter.player.to_hand_in()) == 3)
+
+
+def test_link_slow(folder):
+    """What the sender does if the other side is slow, stops, or is replaced."""
+    game = t.Game(folder)
+    leader, _ = game.join(2)
+    hunter = h.JavaTaking(game, leader, c.HUNTER)
+    with hunter.store.change() as state:
+        state["tokens"] = {game.token(1, number).hex(): False for number in range(1, 502)}
+    hunter.reload()
+    who = (hunter.player.path, h.private(hunter.phone), hunter.phone.public.hex(), leader.java)
+    send = lambda *words: answer(h.app.ask("send", *who, *words)).split()  # noqa: E731
+    waiting = lambda: len(hunter.player.to_hand_in())  # noqa: E731
+    said = send(517, "SLOW", 0, 99)
+    expect("a very slow receiver can't keep the sender busy", said[3:7] == ["false", "0", "IOException", "1"] and int(said[9]) < 160_000 and waiting() == 501,
+           str(said))
+    said = send(517, "STOPPED", 0, 99)
+    expect("a receiver that just stopped takes nothing", said[3:6] == ["false", "0", "IOException"] and waiting() == 501 and leader.score() == 0)
+    game.master.replace_leader(2, NOW)
+    text = c.code_text(game.join(2)[0].player_code(c.HUNTER, NOW)).encode().hex()
+    said = send(517, "MEANWHILE", 50, 1, NOW, text)
+    expect("H5: if a new leader's code is scanned halfway, nothing counts and the sender says that it isn't finished",
+           said[3:7] == ["false", "0", "none", "1"] and waiting() == 501, str(said))
+
+
 def test_kind_answer():
     expect("D4: only 07 01 says that the kind of team was stored", answer(h.app.ask("kindstored", x.KIND_STORED.hex())) == "true"
            and all(answer(h.app.ask("kindstored", wrong.hex())) == "false" for wrong in (b"\7", b"\7\2", b"\7\1\0", b"\4\1")))
@@ -728,12 +914,13 @@ def main(jdk, parts):
         h.app = h.App(jdk, f"{folder}/classes")
         rules.Leader, cards.TeamCards = JavaLeader, JavaTeam
         h.know_receivers()
-        for part in parts or ("formats", *t.KINDS):
+        for part in parts or ("formats", "link", *t.KINDS):
             if part == "formats":
                 test_examples()
                 test_changed_answers()
                 test_kind_answer()
                 test_points()
+                test_announcement()
                 for test in (test_join, test_codes, test_tokens, test_storage, test_leaving, test_leaving_damaged, test_phone_only, test_clock,
                              test_tokens_kept, test_cut_hand_in, test_receiving, test_leader_storage, test_leader_at_once,
                              r.test_team_kind, r.test_hunters, r.test_counting, r.test_limit, r.test_order, r.test_replacing,
@@ -745,10 +932,16 @@ def main(jdk, parts):
                 t.test_player(folder)
                 t.Taking = h.PythonTaking
                 continue
+            if part == "link":
+                test_connection(folder)
+                test_link(folder)
+                test_link_slow(folder)
+                continue
             for test in (t.test_preparing, t.test_loading, t.test_teams, t.test_cut, t.test_other_action, t.test_leader_between, t.test_mixed,
                          t.test_taking, t.test_nothing_lost):
                 test(folder, part)
-        expect(f"the app's code took part in {JavaTeam.taps} taps", JavaTeam.taps > 5)
+        if parts != ["link"]:
+            expect(f"the app's code took part in {JavaTeam.taps} taps", JavaTeam.taps > 5)
         h.app.process.stdin.close()
         h.app.process.wait()
     print(f"ALL PASSED ({t.t.passed})")

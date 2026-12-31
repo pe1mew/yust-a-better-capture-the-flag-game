@@ -9,7 +9,10 @@ of red, for the app CTF leader: that phone adds the cards and loads them. The ap
 go over the USB cable, with adb. After that the window shows the code of blue, whose leader is this computer: a second phone scans it
 with CTF hunter, and takes the tokens that the first one loaded. Both phones may be connected at the same time.
 
-usage: phone_game.py [leader] [--check]   --check: only shows whether the window works, without a card
+With "handin", a phone leads the hunters, and this computer leads red: it makes cards of red ready and loads them. A second phone scans the
+hunters' code on the first phone, takes the tokens, and hands them in to the first phone over Bluetooth.
+
+usage: phone_game.py [leader | handin] [--check]   --check: only shows whether the window works, without a card
 """
 import json
 import os
@@ -79,16 +82,16 @@ def join(master, folder, team):
 
 
 class Window(tk.Tk):
-    def __init__(self, folder, stock, phone_leads=False):
+    def __init__(self, folder, stock, phone_team=None):
         super().__init__()
         self.title("CTF - game to try the app")
-        self.stock, self.phone_leads, now = stock, phone_leads, int(time.time())
+        self.stock, self.phone_team, now = stock, phone_team, int(time.time())
         self.master_game = rules.GameMaster.create(folder / "master.json", (1, 2, 3, 4), now, now + HOURS * 3600, link=LINK,
                                                    card_master_key=stock.key)
-        self.red = None if phone_leads else cards.TeamCards(join(self.master_game, folder, 1))
-        self.blue = join(self.master_game, folder, 2)
-        hunter = rules.Player.join(folder / "hunter.json", self.blue.player_code(c.HUNTER, now))
-        self.hunter = cards.Taker.for_player(hunter)
+        self.red = None if phone_team == 1 else cards.TeamCards(join(self.master_game, folder, 1))
+        self.blue = None if phone_team == 2 else join(self.master_game, folder, 2)
+        if self.blue:
+            self.hunter = cards.Taker.for_player(rules.Player.join(folder / "hunter.json", self.blue.player_code(c.HUNTER, now)))
         subprocess.run(["swiftc", "-o", str(folder / "qr"), str(HERE / "qr.swift")], check=True)
         self.qr = subprocess.Popen([str(folder / "qr")], text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.who = tk.StringVar()
@@ -98,14 +101,15 @@ class Window(tk.Tk):
         row = ttk.Frame(self)
         row.pack()
         for name, action in (("Prepare card", self.prepare), ("Look", self.look), ("Take the token", self.take),
-                             ("Restore card", self.restore), ("Replace leader", None)) if phone_leads else (
-                ("Make card ready", self.ready), ("Load a token", self.load), ("Look", self.look), ("Restore card", self.restore)):
+                             ("Restore card", self.restore), ("Replace leader", None)) if phone_team == 1 else (
+                ("Make card ready", self.ready), ("Load a token", self.load), ("Look", self.look), ("Restore card", self.restore),
+                *((("Replace leader", None),) if phone_team else ())):
             ttk.Button(row, text=name, command=lambda action=action: self.on_card(action) if action else self.replace_leader()).pack(side="left", padx=4)
         self.text = tk.StringVar(value="Put a card on the reader and choose what to do.")
         ttk.Label(self, textvariable=self.text, wraplength=560, padding=12).pack()
         self.timer = None
         self.refresh()
-        if phone_leads:
+        if phone_team:
             self.cable = Cable()
             self.listen()
 
@@ -117,9 +121,11 @@ class Window(tk.Tk):
             reply = self.master_game.receive(message, int(time.time()))
             try:
                 self.cable.answer([joiner.add(part) for part in reply.parts][-1])
-                self.text.set("The phone could not join. Scan the code again." if self.red_code() else
+                self.text.set("The phone could not join. Scan the code again." if self.leader_code() else
                               "The phone leads red now. Prepare cards here, and add and load them with the phone. A second phone can "
-                              "scan the code above, and take the tokens.")
+                              "scan the code above, and take the tokens." if self.phone_team == 1 else
+                              "The phone leads blue now. Make cards ready here, and load a token on each. On the phone, press Code for "
+                              "hunters, and scan that with CTF hunter on the second phone.")
             except (OSError, subprocess.TimeoutExpired, x.MessageError) as exc:
                 self.text.set(f"The phone could not join: {exc}")
             print(self.text.get(), flush=True)
@@ -128,24 +134,32 @@ class Window(tk.Tk):
 
     def replace_leader(self):
         """G47. Also when the phone did not get the answer."""
-        self.master_game.replace_leader(1, int(time.time()))
-        self.text.set("Red needs a new leader. Leave the old game on the phone first, and scan the code.")
+        self.master_game.replace_leader(self.phone_team, int(time.time()))
+        self.text.set(f"{self.team_name()} needs a new leader. Leave the old game on the phone first, and scan the code.")
         self.refresh()
 
-    def red_code(self):
-        """The code for the leader of red. None if red has one, or if this computer leads red."""
+    def team_name(self):
+        return {1: "Red", 2: "Blue"}[self.phone_team]
+
+    def leader_code(self):
+        """The code for the phone that must lead. None if it does already, or if this computer leads both teams."""
         try:
-            return self.master_game.leader_code(1, int(time.time())) if self.phone_leads else None
+            return self.master_game.leader_code(self.phone_team, int(time.time())) if self.phone_team else None
         except rules.RuleError:
             return None
 
     def refresh(self):
-        """J4: a new code every 30 seconds. First for the leader of red, if that must be a phone, and then for the hunters of blue."""
+        """J4: a new code every 30 seconds. First for the leader, if that must be a phone, and then for the hunters of blue."""
         if self.timer:
             self.after_cancel(self.timer)
         self.timer = self.after(30_000, self.refresh)
-        code = self.red_code()
-        self.who.set("Leader of red: scan this code with CTF leader" if code else "Hunters of blue: scan this code with CTF hunter")
+        code = self.leader_code()
+        if not code and not self.blue:
+            self.who.set("Hunters of blue: scan the code on the leader's phone")
+            self.code.configure(image="")
+            return
+        self.who.set(f"Leader of {self.team_name().lower()}: scan this code with CTF leader" if code else
+                     "Hunters of blue: scan this code with CTF hunter")
         code = code or self.blue.player_code(c.HUNTER, int(time.time()))
         self.shown = c.code_text(code)
         self.qr.stdin.write(self.shown + "\n")
@@ -238,7 +252,7 @@ def main():
         own.mkdir(mode=0o700, parents=True, exist_ok=True)
         path = own / "cards.json"
         window = Window(Path(folder), cards.CardStock(path) if path.exists() else cards.CardStock.create(path),
-                        "leader" in sys.argv)
+                        1 if "leader" in sys.argv else 2 if "handin" in sys.argv else None)
         if "--check" in sys.argv:
             window.update()
             print(f"the window works; the code has {window.modules} modules")
