@@ -6,7 +6,8 @@ card key and what was on the cards are kept in prototype/keys/next-test/, togeth
 
 Without "leader", the window shows the code of a hunters' leader, for the app CTF hunter. With "leader", it shows the code for the leader
 of red, for the app CTF leader: that phone adds the cards and loads them. The app has no Bluetooth yet, so its message and the answer
-go over the USB cable, with adb.
+go over the USB cable, with adb. After that the window shows the code of blue, whose leader is this computer: a second phone scans it
+with CTF hunter, and takes the tokens that the first one loaded. Both phones may be connected at the same time.
 
 usage: phone_game.py [leader] [--check]   --check: only shows whether the window works, without a card
 """
@@ -34,25 +35,31 @@ SHARED = "/sdcard/Android/data/nl.pe1mew.ctfnext/files/"  # where the app puts i
 
 
 class Cable:
-    """The phone at the other end of the USB cable. Stands in for Bluetooth."""
+    """The phones at the other end of the USB cables. Stands in for Bluetooth."""
 
     def __init__(self):
         self.adb = shutil.which("adb") or f"{os.environ.get('ANDROID_HOME', Path.home() / 'Library/Android/sdk')}/platform-tools/adb"
-        self.last = b""
+        self.last = {}  # the last message of every phone
+        self.phone = None  # the one that sent the last message
 
-    def _run(self, *words):
-        return subprocess.run([self.adb, *words], capture_output=True, timeout=10)
+    def _run(self, *words, phone=None):
+        return subprocess.run([self.adb, *(("-s", phone) if phone else ()), *words], capture_output=True, timeout=10)
+
+    def phones(self):
+        lines = [line.split() for line in self._run("devices").stdout.decode().splitlines()[1:]]
+        return [words[0] for words in lines if words[1:] == ["device"]]
 
     def message(self):
         """A message that we didn't have yet, or nothing."""
         try:
-            read = self._run("exec-out", f"cat {SHARED}join-question.bin 2>/dev/null")
+            for phone in self.phones():
+                read = self._run("exec-out", f"cat {SHARED}join-question.bin 2>/dev/null", phone=phone)
+                if not read.returncode and read.stdout and read.stdout != self.last.get(phone):
+                    self.phone, self.last[phone] = phone, read.stdout
+                    return read.stdout
         except (OSError, subprocess.TimeoutExpired):
-            return b""
-        if read.returncode or not read.stdout or read.stdout == self.last:
-            return b""
-        self.last = read.stdout
-        return read.stdout
+            pass
+        return b""
 
     def answer(self, data):
         """The name changes last, so that the app never sees half an answer."""
@@ -60,7 +67,7 @@ class Cable:
             file.write(data)
             file.flush()
             for words in (("push", file.name, f"{SHARED}join-answer.tmp"), ("shell", f"mv {SHARED}join-answer.tmp {SHARED}join-answer.bin")):
-                if self._run(*words).returncode:
+                if self._run(*words, phone=self.phone).returncode:
                     raise OSError("the answer could not be sent to the phone")
 
 
@@ -84,8 +91,8 @@ class Window(tk.Tk):
         self.hunter = cards.Taker.for_player(hunter)
         subprocess.run(["swiftc", "-o", str(folder / "qr"), str(HERE / "qr.swift")], check=True)
         self.qr = subprocess.Popen([str(folder / "qr")], text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-        ttk.Label(self, text="Leader of red: scan this code with CTF leader" if phone_leads
-                  else "Hunters of blue: scan this code with CTF hunter", font=("", 16)).pack(pady=(12, 0))
+        self.who = tk.StringVar()
+        ttk.Label(self, textvariable=self.who, font=("", 16)).pack(pady=(12, 0))
         self.code = tk.Label(self, bg="white")
         self.code.pack(padx=12, pady=12)
         row = ttk.Frame(self)
@@ -110,10 +117,13 @@ class Window(tk.Tk):
             reply = self.master_game.receive(message, int(time.time()))
             try:
                 self.cable.answer([joiner.add(part) for part in reply.parts][-1])
-                self.text.set("The phone leads red now. Prepare cards here, and add and load them with the phone.")
+                self.text.set("The phone could not join. Scan the code again." if self.red_code() else
+                              "The phone leads red now. Prepare cards here, and add and load them with the phone. A second phone can "
+                              "scan the code above, and take the tokens.")
             except (OSError, subprocess.TimeoutExpired, x.MessageError) as exc:
                 self.text.set(f"The phone could not join: {exc}")
             print(self.text.get(), flush=True)
+            self.refresh()
         self.after(500, self.listen)
 
     def replace_leader(self):
@@ -122,26 +132,23 @@ class Window(tk.Tk):
         self.text.set("Red needs a new leader. Leave the old game on the phone first, and scan the code.")
         self.refresh()
 
-    def code_now(self):
-        """J4. None if nobody needs a code any more: red has a leader."""
-        now = int(time.time())
-        if not self.phone_leads:
-            return self.blue.player_code(c.HUNTER, now)
+    def red_code(self):
+        """The code for the leader of red. None if red has one, or if this computer leads red."""
         try:
-            return self.master_game.leader_code(1, now)
+            return self.master_game.leader_code(1, int(time.time())) if self.phone_leads else None
         except rules.RuleError:
             return None
 
     def refresh(self):
-        """J4: a new code every 30 seconds."""
+        """J4: a new code every 30 seconds. First for the leader of red, if that must be a phone, and then for the hunters of blue."""
         if self.timer:
             self.after_cancel(self.timer)
         self.timer = self.after(30_000, self.refresh)
-        code = self.code_now()
-        if code is None:
-            self.code.configure(image="")
-            return
-        self.qr.stdin.write(c.code_text(code) + "\n")
+        code = self.red_code()
+        self.who.set("Leader of red: scan this code with CTF leader" if code else "Hunters of blue: scan this code with CTF hunter")
+        code = code or self.blue.player_code(c.HUNTER, int(time.time()))
+        self.shown = c.code_text(code)
+        self.qr.stdin.write(self.shown + "\n")
         self.qr.stdin.flush()
         rows = self.qr.stdout.readline().split()
         self.modules = len(rows)

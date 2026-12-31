@@ -124,7 +124,7 @@ python3 prototype/demo/next/tests/test_leader.py "$JDK"
 
 # A game on a Mac to try that app with: shows the join code, and prepares, loads and restores REAL cards. Ask first
 python3 prototype/demo/next/tests/phone_game.py           # the phone is a hunter
-python3 prototype/demo/next/tests/phone_game.py leader    # the phone leads the hunted team; needs adb and the USB cable
+python3 prototype/demo/next/tests/phone_game.py leader    # the phone leads the hunted team, and a second one can hunt; needs adb and the USB cable
 
 # Check a pile of REAL cards on the reader, one after another; only reads
 python3 prototype/demo/next/tests/check_cards.py

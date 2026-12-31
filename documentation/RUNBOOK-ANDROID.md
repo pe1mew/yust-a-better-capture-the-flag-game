@@ -124,7 +124,8 @@ What to do next:
 - **Trial:** it needs a second phone with the trial app, Android or [iPhone](RUNBOOK-IOS.md).
 - **Hunter:** it needs a leader's code and prepared cards. It can't hand in yet. **Ask the project owner before writing to a real card.**
 - **Leader:** it needs `phone_game.py leader` on a Mac with a card reader, and the USB cable: the message to join goes over
-  the cable as long as there is no Bluetooth. **Ask the project owner before writing to a real card.**
+  the cable as long as there is no Bluetooth. After that the window shows the code for a hunter of the other team, for a second
+  phone. **Ask the project owner before writing to a real card.**
 
 ## Read the logs
 
