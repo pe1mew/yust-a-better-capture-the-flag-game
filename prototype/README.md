@@ -136,7 +136,7 @@ What is given up compared to the NTAG424:
 ## Not tested
 
 - Pulling the card away during a key change.
-- Android phones other than the one used in the demo.
+- Android phones other than the two used in the demo.
 - NTAG215 tags on an iPhone, their password, and tags of other makes.
 - Grants issued by a team leader's phone; in the demo the Master issues them.
 
