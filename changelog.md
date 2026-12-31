@@ -1,0 +1,44 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/). There are no releases yet, so everything is under *Unreleased*, by
+date.
+
+## [Unreleased]
+
+### 31 December 2026
+
+- Root documents: README, licences, contributing guidelines, code of conduct and this changelog.
+- Two trial apps that try the join code and Bluetooth of the next protocol; both work between a Galaxy S9 and an iPhone XR.
+- Draft of the next contract and protocol: up to seven teams, a phone as Game Master and one join code for all hunters. Not built.
+- iPhone version of the demo app, tested on an iPhone XR. It shows the lost and found link of both kinds of card too.
+- Project file and memory for AI coding agents.
+- The demo Master runs on a Mac, besides Linux.
+
+### 30 December 2026
+
+- GUI app: hunting mode, copied cards, lost and found, and online help; own animals, icons, app icon and font; a calmer layout; settings on a
+  screen of their own.
+- The demo app lets go of cards when it closes, so that the phone opens the lost and found page again.
+
+### 29 December 2026
+
+- GUI design, and an app that behaves like it with everything outside pretended.
+- NTAG213, 215 and 216 use one layout. Cards can hold a lost and found link.
+- A real copy of a tag was refused, and copied tags can be cleared.
+
+### 28 December 2026
+
+- Contract for the token and the card, and the demo brought in line with it.
+- NTAG215 tags as a cheaper card with less protection.
+- Public card status that any phone can read; refusal messages and waiting times in the Bluetooth protocol.
+
+### 27 December 2026
+
+- NFC card prototype with test results, key replacement and a read-only card inventory.
+- End-to-end demo with a Linux Master and an Android app: capture, hand-in over Bluetooth, signed grants, roles and one-time invites.
+
+### October 2026
+
+- Game flow and life-token design.

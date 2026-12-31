@@ -1,0 +1,15 @@
+A better capture-the-flag game
+Copyright 2026 Remko Welling, PE1MEW
+
+The code of this project is licensed under the Apache License, Version 2.0;
+see the file LICENSE. The team animals, icons and app icon are licensed under
+CC BY-SA 4.0 (credit: Remko Welling, PE1MEW). Documentation and designs are
+licensed under CC BY-NC 4.0. See license.md.
+
+The GUI app carries the font Atkinson Hyperlegible Next (The Atkinson
+Hyperlegible Next Project Authors), licensed under the SIL Open Font License,
+Version 1.1; see prototype/gui/android/app/src/main/assets/atkinson_licence.txt.
+The Android projects carry the Gradle wrapper (gradlew, gradle-wrapper.jar),
+licensed under the Apache License, Version 2.0.
+The PDF files in documentation/ are manuals by Advanced Card Systems Ltd. They
+are not covered by the licences of this project.

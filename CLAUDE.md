@@ -123,4 +123,4 @@ python3 prototype/demo/mac_app.py       # Mac
 ## Commit Conventions
 
 One imperative sentence as the subject, without a prefix ("Give the GUI a calmer layout and one even tab bar"), then a short body in plain
-English on what changed and why. The prototype is developed on the `prototype` branch; `main` has only the design documents.
+English on what changed and why. A notable change also gets a line under `[Unreleased]` in `changelog.md`. The prototype is developed on the `prototype` branch; `main` has only the design documents.
