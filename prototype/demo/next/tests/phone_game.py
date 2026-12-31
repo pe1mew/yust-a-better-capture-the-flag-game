@@ -40,8 +40,8 @@ class Cable:
         self.adb = shutil.which("adb") or f"{os.environ.get('ANDROID_HOME', Path.home() / 'Library/Android/sdk')}/platform-tools/adb"
         self.last = b""
 
-    def _run(self, *words, data=None):
-        return subprocess.run([self.adb, *words], input=data, capture_output=True, timeout=10)
+    def _run(self, *words):
+        return subprocess.run([self.adb, *words], capture_output=True, timeout=10)
 
     def message(self):
         """A message that we didn't have yet, or nothing."""
@@ -56,9 +56,12 @@ class Cable:
 
     def answer(self, data):
         """The name changes last, so that the app never sees half an answer."""
-        done = self._run("exec-in", f"cat > {SHARED}join-answer.tmp && mv {SHARED}join-answer.tmp {SHARED}join-answer.bin", data=data)
-        if done.returncode:
-            raise OSError("the answer could not be sent to the phone")
+        with tempfile.NamedTemporaryFile() as file:
+            file.write(data)
+            file.flush()
+            for words in (("push", file.name, f"{SHARED}join-answer.tmp"), ("shell", f"mv {SHARED}join-answer.tmp {SHARED}join-answer.bin")):
+                if self._run(*words).returncode:
+                    raise OSError("the answer could not be sent to the phone")
 
 
 def join(master, folder, team):

@@ -12,8 +12,10 @@ with 20; none lost). Not yet on a real NTAG213 or 216 ([real_card.py](tests/real
 Android** ([android/](android)): the hunter's part, which scans the code, takes tokens and keeps them. The tests compare it with Python on
 simulated cards. On a Galaxy S9 it joined with the code and took a token from a real NTAG215 (0.14 s) and a real NTAG424 (0.45 s), after
 two taps that were too short. Not tried on a phone: a token that is only half taken, a new leader's code, and leaving a game. Also built
-there: the leader's part, which joins, shows the code for players, adds cards and loads tokens, compared with Python in the same way. On a
-phone, only its first screen was looked at. **Not built:** a Game Master who also leads a team, Bluetooth, handing in, a leader
+there: the leader's part, which joins, shows the code for players, adds cards and loads tokens, compared with Python in the same way. On the
+same S9 it joined, added a real NTAG215 (0.09 s), loaded it (0.33 and 0.46 s, once after the card had moved away too early) and showed the
+hunters' code; the Mac found the right mark on the token. The message to join went over USB. Not tried on a phone: scanning that code, the leader's part with
+an NTAG424, a card of another team, and leaving and joining again. **Not built:** a Game Master who also leads a team, Bluetooth, handing in, a leader
 who hunts, and the rest of the apps. The demo and its tests follow the current
 contract until this one is built; then it replaces the sections it names. Everything that isn't named stays as it is. Section 8 has the decisions of the project
 owner.

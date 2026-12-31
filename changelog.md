@@ -11,7 +11,8 @@ date.
 
 - `check_cards.py` checks a pile of cards on the reader, one after another, without writing to them.
 - The leader's part of the next version for Android, without Bluetooth: join as leader, show the code for hunters and receivers, add cards and
-  load tokens. The tests run its Java code in the same card tests as the Python version. Not yet tried with a real card.
+  load tokens. The tests run its Java code in the same card tests as the Python version. A Galaxy S9 joined, added a real NTAG215 and
+  loaded tokens onto it.
 - Version 4 of the GUI design: a new leader's code, handing in after the game, closing a team, lost cards, and Android's own screen when
   handing in. The GUI app has it all, still with everything outside it pretended, and was looked at on a Galaxy S9.
 - The app is called **nfCTF**, short for NFC-Capture The Flag. The GUI app has that name on the phone.
