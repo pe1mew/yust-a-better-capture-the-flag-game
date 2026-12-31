@@ -1,0 +1,120 @@
+---
+stack: Python 3.11+ (Master, card tests), Java without libraries (two Android apps, minSdk 26), Swift (Bluetooth helper on macOS)
+status: Prototype
+repo: github.com/pe1mew/yust-a-better-capture-the-flag-game
+framework: agent-ready-projects v1.57.0
+---
+
+# A better capture-the-flag game
+
+A capture-the-flag game for scouts, played outdoors and at night. Carriers bring tokens on NFC cards to their team's receiver; hunters
+take tokens off those cards with a phone. The Game Master counts at the end. Everything works without internet.
+
+There are two halves that are **not connected yet**: `prototype/demo` really works with cards and Bluetooth, but for two teams and with a
+computer as Master. `prototype/gui` shows how the app should look and behave, for up to seven teams, with everything outside it pretended.
+
+## Before You Start
+
+| When | Read |
+|------|------|
+| Picking up where the last session left off | `memory/MEMORY.md` — **the index itself, not the topic files it lists**; those stay on demand. Nothing loads this file on its own. |
+| Starting any session (framework drift) | Compare the `framework: agent-ready-projects vX.Y.Z` line in this file's header against https://github.com/ducroq/agent-ready-projects/blob/master/CHANGELOG.md (or local clone if present). If the project is behind the latest released version, briefly surface the drift to the user before starting work. `/update-drift`, or `templates/update-drift.md` <!-- placeholder --> pasted as a prompt, does this triage. Don't auto-update — adopting changes is the engineer's call. |
+| Changing anything that reads or writes a card, a token, a key or a receipt | `prototype/demo/CONTRACT.md` — numbered rules (T, C, F, K, L) for what must hold, also when a card is pulled away |
+| Changing joining, handing in, the QR code or Bluetooth | `prototype/demo/PROTOCOL.md` — byte formats, refusals and waiting times |
+| Changing a screen, text, tab or the behaviour of the GUI app | `prototype/gui/GUI-DESIGN.md` — numbered rules (G, B); new feedback goes into `prototype/gui/FEEDBACK.md` first |
+| Connecting the GUI app to the real card and Bluetooth code | `prototype/gui/GUI-DESIGN.md`, section 13 — what the contract and protocol must settle first |
+| Setting up, running or demonstrating the Master or the demo app | `prototype/demo/README.md` — setup on Linux and Mac, demo steps, keys, what is and isn't tested on real hardware |
+| Running a script on a real card, or judging what a card can do | `prototype/README.md` — which scripts write to the card, and the measured results |
+| Deciding on game rules, roles or scoring | `design/game1.md`, section 2 — decisions so far. Where it differs from `prototype/gui/GUI-DESIGN.md`, the GUI design is newer (seven teams, receiver instead of collector) |
+| Questioning why tokens, NTAG424 cards or signatures were chosen | `design/life-token-design.md` — the attacks it must stop, and the alternatives |
+| Stuck or debugging something weird | `memory/gotcha-log.md` — problem-fix archive; log a fix when found |
+| **Before committing** | Diff-driven review, lenses chosen by what changed — `/review-changes` where your tool has skills, otherwise paste `templates/review-changes.md` <!-- placeholder --> as a prompt. This row is what fires it: nothing else prompts either party mid-flow. It reads this repo's `.claude/review-profile.md`, and stops without it. |
+| A task is done, before clearing the context | `/savepoint`, or paste `templates/savepoint.md` <!-- placeholder -->. It reads this file's `## Savepoint` block and proposes one if absent. |
+| Ending a session | `memory/gotcha-log.md` — review, promote patterns, retire stale entries. Then `/curate`, or paste `templates/curate.md` <!-- placeholder -->. |
+| Periodic — monthly, after restructuring, and when cutting a release | `/audit-context` (structural health across the layers) and `/release` (bump classification, preconditions, changelog draft; stops before tagging), or paste `templates/audit-context.md` <!-- placeholder --> / `templates/release.md` <!-- placeholder --> |
+
+## Hard Constraints
+
+- **Lead with the point; no narrative.** Each entry is a fact or a rule in a line or two.
+- **Never delete, overwrite or commit `prototype/keys/`.** Without that key file, onboarded cards can't be changed or restored.
+- **Never commit card UIDs or card backups.** `prototype/backups/` and `prototype/inventory/` are ignored for that reason.
+- **Ask before writing to a real card**, and never repeat a refused login: the card counts failures (C10). Read key versions first.
+- **Save first, then change the card, then read back.** A token is stored as pending before the card is touched (C7, C8), so no broken
+  connection can lose it or count it twice.
+- **The Master counts each token once, and capture beats collect** (T5).
+- **A changed format gets a new version number**, together with `CONTRACT.md`, `PROTOCOL.md` and new worked examples in
+  `prototype/demo/tests/examples.json` (made by `make_examples.py`).
+- **Python and Java must agree.** The Master and the app each implement the card and message formats; change both, and let `test_demo.py`
+  check them against each other.
+- **No Android imports in the GUI's `engine/` or in the demo classes that `test_demo.py` compiles**: the tests build them with plain `javac`.
+- **Every GUI text is in both `values/strings.xml` and `values-nl/strings.xml`**, never fixed in the code (G9).
+- **The app needs no internet and never asks for a name** (G3, G4). Players are children.
+- **Never claim that something works on real hardware unless it ran there.** The READMEs list what is tested on cards and phones, what only
+  in simulation, and what not at all. Keep those lists true.
+- **Never claim tests pass without running them, and don't change a test to make it pass.** If a test is wrong, say so.
+
+## Architecture
+
+```
+design/                  game rules and security model (before the prototype)
+documentation/           manuals of the ACR1252U reader (PDF)
+prototype/
+  01_…07_*.py, ntag424.py   card tests on the reader; ntag424.py is also used by the demo
+  demo/
+    master_core.py          keys, cards, tokens, counting ─┐ shared by both Masters
+    messages.py             joining and handing in         ─┘
+    master_app.py + ble_link.py      window and Bluetooth on Linux (GTK, BlueZ)
+    mac_app.py + mac_ble.py          window and Bluetooth on a Mac (Tk, mac/Helper.swift)
+    android/                         the demo app: Capture (cards), Exchange (messages), MessageServer (Bluetooth)
+    tests/                           Master and app code against each other, on simulated cards and connections
+  gui/
+    android/…/engine/       behaviour without Android; Ports.java is the border with the outside world
+    android/…/sim/          the pretended outside world; the demo's real functions should replace it
+    artwork/                scripts that draw the animals, icons and app icon
+```
+
+The phone announces itself over Bluetooth LE and the Master connects to it. Messages are encrypted and signed by the apps, without pairing.
+
+## Key Paths
+
+| Path | What it is |
+|------|-----------|
+| `prototype/demo/master_core.py` | The Master's logic, without a window |
+| `prototype/demo/messages.py` | Encrypted messages: join, hand-in, refusals |
+| `prototype/demo/ntag21x.py` | Cheaper cards: NTAG213, 215, 216 |
+| `prototype/demo/android/app/src/main/java/nl/pe1mew/ctfdemo/Capture.java` | Taking a token off a card |
+| `prototype/demo/android/app/src/main/java/nl/pe1mew/ctfdemo/Exchange.java` | The phone's side of the messages |
+| `prototype/demo/tests/test_demo.py` | Main test: cards and messages, with every connection cut |
+| `prototype/demo/tests/test_mac.py` | The Mac's window and Bluetooth link |
+| `prototype/gui/android/app/src/main/java/nl/pe1mew/ctfgui/engine/Game.java` | All behaviour of the GUI app |
+| `prototype/gui/android/app/src/main/java/nl/pe1mew/ctfgui/engine/Ports.java` | Interfaces that the real functions must fill |
+| `prototype/gui/android/tests/EngineTest.java` | Tests of the GUI's rules, by G-number |
+
+## How to Work Here
+
+There is no CI, so run the tests yourself. They need no reader, card or phone. Use Python 3.11 or newer with `pyscard` and `cryptography`,
+and a JDK of 17 or newer; `$JDK` is its folder.
+
+```bash
+# Demo: the two parts can run at the same time
+python3 prototype/demo/tests/test_demo.py "$JDK" cards
+python3 prototype/demo/tests/test_demo.py "$JDK" bluetooth
+
+# Only on a Mac: window and Bluetooth link
+python3 prototype/demo/tests/test_mac.py "$JDK"
+
+# GUI behaviour
+(cd prototype/gui/android && javac -d /tmp/engine app/src/main/java/nl/pe1mew/ctfgui/engine/*.java tests/EngineTest.java && java -cp /tmp/engine EngineTest)
+
+# Build and install an app (JAVA_HOME and ANDROID_HOME set, phone connected)
+(cd prototype/demo/android && ./gradlew installDebug)    # or prototype/gui/android
+
+# Start the Master (reader connected)
+python3 prototype/demo/master_app.py    # Linux
+python3 prototype/demo/mac_app.py       # Mac
+```
+
+## Commit Conventions
+
+One imperative sentence as the subject, without a prefix ("Give the GUI a calmer layout and one even tab bar"), then a short body in plain
+English on what changed and why. The prototype is developed on the `prototype` branch; `main` has only the design documents.
