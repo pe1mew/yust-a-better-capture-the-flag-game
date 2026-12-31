@@ -26,7 +26,8 @@ Last audit: never
   (`codes.py`, `exchange.py`) and the rules for handing in and counting (`rules.py`) are built and tested in Python, and so is
   everything with cards (`cards.py`), also on a real NTAG424 and NTAG215 (`next/tests/real_card.py`). The hunter's part
   is also built for Android (`next/android/`), tested against Python, and on the S9 with a real NTAG424 and NTAG215
-  (no half taken token yet). The leader's part is in the same app (joining, codes, adding cards, loading), tested against Python, and on the S9 with a real NTAG215 and NTAG424; the
+  (no half taken token yet). The leader's part is in the same app (joining, codes, adding cards, loading), tested against Python, and on the S9 with a real NTAG215 and NTAG424.
+  An S23 scanned its codes and took its tokens as receiver, not yet as hunter of another team. The
   message to join goes over the USB cable to `phone_game.py leader`. Not built: Bluetooth, handing in, and the rest of the apps.
   Not tried: a real NTAG213 or 216. Its decisions
   D1 to D8 are made (section 8 of the contract). The hunters' code holds the token file key, for fast joining, and handing in goes to the

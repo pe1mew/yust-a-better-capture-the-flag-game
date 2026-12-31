@@ -11,12 +11,14 @@ it (43 and 158 breaks), and 60 seconds of loading and taking while the card was 
 with 20; none lost). Not yet on a real NTAG213 or 216 ([real_card.py](tests/real_card.py)). **Built for
 Android** ([android/](android)): the hunter's part, which scans the code, takes tokens and keeps them. The tests compare it with Python on
 simulated cards. On a Galaxy S9 it joined with the code and took a token from a real NTAG215 (0.14 s) and a real NTAG424 (0.45 s), after
-two taps that were too short. Not tried on a phone: a token that is only half taken, a new leader's code, and leaving a game. Also built
-there: the leader's part, which joins, shows the code for players, adds cards and loads tokens, compared with Python in the same way. On the
+two taps that were too short. Not tried on a phone: a token that is only half taken, a new leader's code, and leaving a game that has
+tokens. Also built there: the leader's part, which joins, shows the code for players, adds cards and loads tokens, compared with Python in the same way. On the
 same S9 it joined, added a real NTAG215 (0.09 s), loaded it (0.33 and 0.46 s, once after the card had moved away too early) and showed the
 hunters' code. It also added a real NTAG424 (0.29 s) and loaded it (0.42 s). The Mac found the right mark on a token of both kinds. The
-message to join went over USB. Not tried on a phone: scanning that code, a card of another team, and leaving and joining again. **Not built:** a Game Master who also leads a team, Bluetooth, handing in, a leader
-who hunts, and the rest of the apps. The demo and its tests follow the current
+message to join went over USB. A Galaxy S23 then scanned both codes from the S9's screen. As a hunter it was refused the cards of its own
+team; after changing to receiver it took two tokens that the S9 had loaded (0.27 and 0.15 s), with an NTAG215 and an NTAG424 in the game.
+Not tried on a phone: a hunter who takes a token that a leader's phone loaded for another team, a card of another team on the leader's
+phone, and leaving and joining again as leader. **Not built:** a Game Master who also leads a team, Bluetooth, handing in, a leader who hunts, and the rest of the apps. The demo and its tests follow the current
 contract until this one is built; then it replaces the sections it names. Everything that isn't named stays as it is. Section 8 has the decisions of the project
 owner.
 
