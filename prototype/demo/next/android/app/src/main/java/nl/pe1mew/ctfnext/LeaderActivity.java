@@ -1,6 +1,8 @@
 package nl.pe1mew.ctfnext;
 
+import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -22,8 +24,6 @@ import com.google.zxing.qrcode.encoder.Encoder;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.security.GeneralSecurityException;
 import java.text.DateFormat;
 import java.util.Collections;
@@ -32,18 +32,17 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
 /**
- * Tries the leader's part of the next version on a phone: join, show the code for players, add cards, load tokens, and receive what hunters
- * hand in, by itself, as long as this screen is open (D8).
- *
- * There is no Bluetooth to the Game Master yet. The message to join and its answer go through two files that phone_game.py reads and
- * writes over the USB cable. They are the real messages, encrypted and signed.
+ * Tries the leader's part of the next version on a phone: join, show the code for players, add cards, load tokens, receive what hunters
+ * hand in, by itself, as long as this screen is open (D8), and hand that in to the Game Master.
  */
 public class LeaderActivity extends CardActivity {
-    private static final long REFRESH_MS = 30_000, WAIT_MS = 60_000, CONFIRMED_MS = 60_000, CHECK_MS = 2_000;  // J4, and the 60 s of the protocol
+    private static final long REFRESH_MS = 30_000, CONFIRMED_MS = 60_000, CHECK_MS = 2_000;  // J4
     private static final String SCAN = "Scan the leader's code of the Game Master.", LEFT = "leader-left-";
-    private static final String QUESTION = "join-question.bin", ANSWER = "join-answer.bin";
+    private static final String TALKING = "Talking to the Game Master ...\n\nStay close.";
+    private static final String REPLACED = "Another phone leads this team now.";
 
     // Once for the whole app, as in CardActivity.
     /** Cards that refused our key. Trying again would count as another failed login on the card (C10). */
@@ -51,9 +50,18 @@ public class LeaderActivity extends CardActivity {
     private static volatile Leader leader;
     /** The leader said yes to loading before the start (G52). */
     private static volatile boolean early;
-    private static volatile boolean adding = true, joining;
+    private static volatile boolean adding = true;
+    /** This phone is talking to the Game Master. Hunters wait until that is done, so that no token comes in between unnoticed. */
+    private static volatile boolean visiting;
+    private static volatile Sender visitor;
+    /** What came of it, for a screen that Android made meanwhile. */
+    private static volatile String outcome = "";
+    private static volatile int outcomeColor;
 
     private File file;
+    private Chooser chooser;
+    /** What to do once the Game Master was found. */
+    private Visit planned;
     /** The card of another team that the leader said yes to (C14), and until when that counts. */
     private volatile String confirmed = "";
     private volatile long confirmedUntil;
@@ -63,6 +71,8 @@ public class LeaderActivity extends CardActivity {
     private Leader receiving;
     private ExecutorService worker;
     private boolean askedBluetooth;
+    /** This screen came while another one was talking to the Game Master. */
+    private boolean late;
     /** The last hand-in. On a line of its own: the leader may be holding a card. */
     private String handedIn = "";
     /** Between two looks of keepReceiving, Bluetooth can go off and on again, and what was started before then does nothing any more. */
@@ -77,18 +87,20 @@ public class LeaderActivity extends CardActivity {
 
     @Override
     void addButtons() {
-        LinearLayout first = row(), second = row();
+        LinearLayout first = row(), second = row(), third = row();
         button(first, "Scan code", this::scan);
         button(first, "Add cards", () -> mode(true));
         button(first, "Load tokens", () -> mode(false));
         button(second, "Code for hunters", () -> toggleCode(Codes.HUNTER));
         button(second, "Code for receivers", () -> toggleCode(Codes.RECEIVER));
         button(second, "Leave game", this::askToLeave);
+        button(third, "Hand in to Game Master", this::handIn);
+        button(third, "Hunted or hunters", this::changeKind);
     }
 
     @Override
     String idle() {
-        return leader == null ? SCAN : adding ? "Adding cards.\n\nHold an empty card against the back of the phone."
+        return leader == null ? SCAN : leader.replaced() ? REPLACED : adding ? "Adding cards.\n\nHold an empty card against the back of the phone."
                 : "Loading tokens.\n\nHold a card of your team against the back of the phone.";
     }
 
@@ -96,6 +108,7 @@ public class LeaderActivity extends CardActivity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         file = new File(getFilesDir(), "leader.txt");
+        chooser = new Chooser(this, this::visit, this::notChosen);
         forgetOld();
         show(GREY, SCAN);
         if (leader == null) {
@@ -103,6 +116,10 @@ public class LeaderActivity extends CardActivity {
         }
         if (leader != null) {
             show(GREY, idle());
+        }
+        late = visiting;
+        if (late) {
+            show(GREY, TALKING);
         }
         showGame();
     }
@@ -123,6 +140,7 @@ public class LeaderActivity extends CardActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        chooser.resumed();
         registerReceiver(bluetoothChanged, new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED));
         keepReceiving.run();
     }
@@ -136,6 +154,12 @@ public class LeaderActivity extends CardActivity {
         stopReceiving();
     }
 
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        chooser.stop();
+    }
+
     // --- receiving
 
     /** Starts when this phone leads a team, and again after Bluetooth was off. */
@@ -143,7 +167,12 @@ public class LeaderActivity extends CardActivity {
         @Override
         public void run() {
             Leader mine = leader;
-            boolean possible = mine != null && bluetoothIsOn();
+            if (late && !visiting) {
+                late = false;
+                show(outcomeColor, outcome);
+                showGame();
+            }
+            boolean possible = mine != null && !mine.replaced() && !visiting && bluetoothIsOn();
             if (receiver != null && (!possible || receiving != mine || receiver.stuck())) {
                 stopReceiving();
             }
@@ -160,6 +189,13 @@ public class LeaderActivity extends CardActivity {
 
     @Override
     void bluetoothAnswered(boolean allowed) {
+        Visit visit = planned;
+        planned = null;
+        if (visit != null && allowed) {
+            find(visit);
+        } else if (visit != null) {
+            show(ORANGE, "Without this permission, the app can't reach the Game Master. You can allow it in the settings of the phone.");
+        }
         showGame();  // keepReceiving goes on
     }
 
@@ -216,8 +252,9 @@ public class LeaderActivity extends CardActivity {
     }
 
     private String receivingState() {
-        return receiver != null ? receiver.problem() == null ? "Hunters can hand in now." : "Hunters can't hand in: " + receiver.problem() + "."
-                : bluetoothIsOn() ? "Hunters can't hand in: the app may not use Bluetooth. You can allow it in the settings of the phone."
+        return leader != null && leader.replaced() ? REPLACED : visiting ? "Hunters can hand in again when this is done." : receiver != null ? receiver.problem() == null ? "Hunters can hand in now." : "Hunters can't hand in: " + receiver.problem() + "."
+                : bluetoothAllowed(false, "android.permission.BLUETOOTH_ADVERTISE", "android.permission.BLUETOOTH_CONNECT") && bluetoothIsOn()
+                ? "Hunters can hand in in a moment." : bluetoothIsOn() ? "Hunters can't hand in: the app may not use Bluetooth. You can allow it in the settings of the phone."
                 : "Hunters can't hand in: Bluetooth is off.";
     }
 
@@ -235,7 +272,9 @@ public class LeaderActivity extends CardActivity {
                     + "\n" + time.format(new Date(now.joined.start * 1000)) + " to " + time.format(new Date(now.joined.end * 1000))
                     + "\nCards: " + now.cards() + "   Tokens made: " + now.issued() + (left < 0 ? "" : "   Left: " + left)
                     + (half == 0 ? "" : "\nNot finished: " + half + ". Tap the same card again if you have it.")
-                    + "\nFrom hunters: " + now.score() + "\n" + receivingState() + (handedIn.isEmpty() ? "" : "\n" + handedIn);
+                    + "\nYour team: " + (now.kind() == 0 ? "not chosen" : now.kind() == Leader.HUNTED ? "hunted" : "hunters")
+                    + (now.kind() == 0 || now.kindTold() ? "" : " (the Game Master doesn't know yet)")
+                    + "\nFrom hunters: " + now.score() + "   To hand in: " + now.toHandIn() + "\n" + receivingState() + (handedIn.isEmpty() ? "" : "\n" + handedIn);
         }
         game.setText(text);
     }
@@ -263,77 +302,220 @@ public class LeaderActivity extends CardActivity {
         stopCamera();
         if (file.exists()) {
             show(ORANGE, "You are in a game already. Leave that one first.");
-        } else if (!joining) {
-            joining = true;
-            show(GREY, "Asking the Game Master ...");
-            new Thread(() -> {
+        } else if (!busyWithMaster()) {
+            askKind(hunted -> find(Visit.join(code, hunted, file, getFilesDir())));
+        }
+    }
+
+    private void askKind(Consumer<Boolean> chosen) {
+        new AlertDialog.Builder(this).setMessage("Is your team hunted, or are you hunters?").setNeutralButton("Cancel", null)
+                .setNegativeButton("We are hunted", (dialog, which) -> chosen.accept(true))
+                .setPositiveButton("We are hunters", (dialog, which) -> chosen.accept(false)).show();
+    }
+
+    // --- to the Game Master
+
+    private boolean busyWithMaster() {
+        if (visiting) {
+            show(ORANGE, "Still talking to the Game Master. Wait until that is done.");
+        }
+        return visiting || chooser.looking();
+    }
+
+    /** Null, with a message on the screen, if this phone leads no team. */
+    private Leader leading() {
+        Leader mine = leader;
+        if (mine == null || mine.replaced()) {
+            show(GREY, mine == null ? SCAN : REPLACED);
+            return null;
+        }
+        return mine;
+    }
+
+    private void changeKind() {
+        hideCode();
+        stopCamera();
+        if (!busyWithMaster() && leading() != null) {
+            askKind(hunted -> {
+                Leader mine = leading();
+                if (mine == null || busyWithMaster()) {  // the question can have been open for a while
+                    return;
+                }
                 try {
-                    join(code);
-                } finally {
-                    joining = false;
-                    showGame();
+                    mine.setKind(hunted ? Leader.HUNTED : Leader.HUNTERS);
+                } catch (GameFile.StorageException e) {
+                    Log.e(TAG, "saving", e);
+                    show(RED, "The phone could not save this. Try again.");
+                    return;
                 }
-            }).start();
+                showGame();
+                find(Visit.of(mine, false));
+            });
         }
     }
 
-    private void join(Codes.Code code) {
-        try {
-            Message message = Message.join(code, new KeystoreIdentity());
-            Joined joined = Joined.read(ask(message));
-            if (joined == null) {
-                show(RED, "Another phone used this code. Ask the Game Master for a new one.");
-                return;
-            }
-            synchronized (busy) {
-                leader = Leader.join(file, joined, code.masterKey, getFilesDir());
-                early = false;
-                otherGame.clear();
-            }
-            Log.i(TAG, "joined as leader");
-            show(GREEN, "You lead team " + TEAMS[joined.team] + ".\n\n" + idle());
-        } catch (Message.Refusal e) {
-            Log.i(TAG, "refused: " + e.reason);
-            show(RED, "The Game Master refused the message (" + e.reason + ").");
-        } catch (GameFile.StorageException e) {
-            Log.e(TAG, "saving", e);
-            show(RED, "The phone could not save the game, or can't read how many tokens it made before. Scan the code again. If that "
-                    + "doesn't help, the Game Master must replace the leader.");
-            open();  // if only the very last step failed, the game is there after all
-        } catch (IOException e) {
-            Log.i(TAG, "no answer: " + e.getMessage());
-            show(ORANGE, "No answer from the Game Master. Scan the code again. If there is none any more, the Game Master must "
-                    + "replace the leader.");
-        } catch (GeneralSecurityException | Codes.CodeException | RuntimeException e) {
-            Log.e(TAG, "joining", e);
-            show(RED, "Something went wrong while joining. Scan the code again.");
+    private void handIn() {
+        hideCode();
+        stopCamera();
+        if (visiting) {
+            ask("Stop? What the Game Master didn't confirm stays on this phone.", () -> {
+                Sender talking = visitor;
+                if (talking != null && visiting) {
+                    talking.stop();
+                }
+            });
+            return;
+        }
+        Leader mine = leading();
+        if (mine == null || busyWithMaster()) {
+            return;
+        }
+        if (mine.kind() == Leader.HUNTED && mine.score() == 0 && !mine.kindTold()) {
+            find(Visit.of(mine, false));
+        } else if (mine.kind() == Leader.HUNTED && mine.score() == 0) {
+            show(GREY, "Your team is hunted, so the receivers hand in to the Game Master. You have no tokens of hunters.");
+        } else {
+            find(Visit.of(mine, true));
         }
     }
 
-    /** Stands in for Bluetooth: puts the message in a file, and waits until the answer to it is there. */
-    private byte[] ask(Message message) throws IOException, Message.Refusal {
-        File folder = getExternalFilesDir(null);
-        if (folder == null) {
-            throw new IOException("no shared storage");
+    private void find(Visit visit) {
+        if (busyWithMaster()) {
+            return;
         }
-        File question = new File(folder, QUESTION), answer = new File(folder, ANSWER), temporary = new File(folder, QUESTION + ".tmp");
-        Files.deleteIfExists(answer.toPath());
-        Files.write(temporary.toPath(), message.bytes);
-        Files.move(temporary.toPath(), question.toPath(), StandardCopyOption.REPLACE_EXISTING);
-        try {
-            for (long until = SystemClock.elapsedRealtime() + WAIT_MS; SystemClock.elapsedRealtime() < until; SystemClock.sleep(200)) {
-                if (answer.exists()) {
-                    try {
-                        return message.openAnswer(Files.readAllBytes(answer.toPath()));
-                    } catch (GeneralSecurityException e) {
-                        Log.i(TAG, "not the answer to this message");  // go on until the time is over
+        if (!bluetoothIsOn()) {
+            show(ORANGE, "Bluetooth is off. Turn it on, and try again.");
+            return;
+        }
+        planned = visit;
+        if (bluetoothAllowed(true, "android.permission.BLUETOOTH_ADVERTISE", "android.permission.BLUETOOTH_CONNECT")) {
+            show(GREY, "Go to the Game Master.\n\nYour phone asks if it may connect. Press OK.");  // G79
+            if (visit.handsIn()) {
+                chooser.ask(visit.gameId(), 0, Announcement.MASTER_RECEIVES);
+            } else {
+                chooser.ask(visit.gameId(), 0, Announcement.MASTER_JOIN, Announcement.MASTER_RECEIVES);
+            }
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == Chooser.REQUEST) {
+            chooser.answered(result, data);
+        }
+    }
+
+    private void notChosen(Chooser.Failure why) {
+        Log.i(TAG, "nobody chosen: " + why);
+        Visit visit = planned;
+        planned = null;
+        switch (why) {
+            case CANCELLED: show(GREY, "Nothing was sent to the Game Master."); break;
+            case NOT_FOUND: show(ORANGE, "The Game Master is not found. " + (visit != null && visit.handsIn() ? "Ask to choose Receive tokens there."
+                    : "It must have Bluetooth on.") + " Go closer and try again.\n\nIf that doesn't help, switch on location: some phones need that "
+                    + "for Bluetooth."); break;
+            default: show(RED, "This phone can't choose another phone.");
+        }
+    }
+
+    private void visit(BluetoothDevice master) {
+        Visit visit = planned;
+        planned = null;
+        if (visiting) {
+            return;
+        }
+        if (visit == null) {  // Android closed this app while its own screen was open
+            chooser.forget();
+            show(ORANGE, "The app was closed meanwhile. Try again.");
+            return;
+        }
+        boolean joining = visit.leader() == null;
+        visiting = true;
+        stopReceiving();
+        hideCode();
+        show(GREY, TALKING);
+        Sender now = visitor = new Sender(() -> new BluetoothRadio(getApplicationContext(), master), CLOCK);
+        new Thread(() -> {
+            try {
+                long start = SystemClock.elapsedRealtime();
+                Sender.Result done = now.send(visit.by(new KeystoreIdentity()));
+                Log.i(TAG, "the Game Master took " + (SystemClock.elapsedRealtime() - start) + " ms: joining " + joining + ", " + done.total()
+                        + " tokens, finished " + done.finished + ", refusal " + done.refusal, done.problem);
+                visited(done, visit, joining);
+            } catch (InterruptedException e) {
+                tell(GREY, joining && visit.leader() != null ? "Stopped, but you lead the team now. Press Hunted or hunters to tell the Game Master "
+                        + "which you are." : "Stopped.");
+            } catch (GameFile.StorageException e) {
+                Log.e(TAG, "saving", e);
+                buzz(REFUSED);
+                tell(RED, joining && visit.leader() == null ? "The phone could not save the game, or can't read how many tokens it made before. "
+                        + "Scan the code again. If that doesn't help, the Game Master must replace the leader."
+                        : "The phone could not save what the Game Master answered. Try again.");
+            } catch (IOException | GeneralSecurityException | RuntimeException e) {
+                Log.e(TAG, "at the Game Master", e);
+                buzz(REFUSED);
+                tell(RED, "Something went wrong in the app. Try again.");
+            } finally {
+                if (joining) {
+                    joined(visit.leader());
+                }
+                visiting = false;
+                chooser.forget();
+                runOnUiThread(() -> {
+                    if (reading) {
+                        result.removeCallbacks(keepReceiving);
+                        keepReceiving.run();
                     }
-                }
+                    showGame();
+                });
             }
-            throw new IOException("nothing came in time");
-        } finally {
-            Files.deleteIfExists(question.toPath());
-            Files.deleteIfExists(answer.toPath());
+        }).start();
+    }
+
+    /** Also if the connection broke or was stopped after joining. */
+    private void joined(Leader mine) {
+        synchronized (busy) {
+            leader = mine;
+            early = false;
+            otherGame.clear();
+        }
+        if (mine == null && file.exists()) {
+            open();  // only the very last step of saving failed, so the game is there after all
+        }
+    }
+
+    /** The result of talking to the Game Master, also for a screen that comes later. */
+    private void tell(int color, String text) {
+        outcomeColor = color;
+        outcome = text;
+        show(color, text);
+    }
+
+    private void visited(Sender.Result done, Visit visit, boolean joining) {
+        Leader mine = visit.leader();
+        buzz(done.finished ? DONE : REFUSED);
+        if (mine != null && mine.replaced()) {
+            tell(RED, REPLACED);  // N1
+        } else if (visit.refused()) {
+            tell(RED, "Another phone used this code. Ask the Game Master for a new one.");
+        } else if (joining && mine != null) {
+            tell(GREEN, "You lead team " + TEAMS[mine.joined.team] + "." + (done.finished ? "" : "\n\nThe Game Master doesn't know yet whether you are "
+                    + "hunted. Press Hunted or hunters to tell it."));
+        } else if (done.finished) {
+            int again = done.statuses[HandIn.ALREADY_ACCEPTED], refused = done.statuses[HandIn.REFUSED];
+            tell(GREEN, !visit.handsIn() ? "The Game Master knows what kind of team you are." : done.total() == 0
+                    ? "The Game Master knows that you have no tokens." : done.total() + (done.total() == 1 ? " token" : " tokens") + " handed in."
+                    + (again == 0 ? "" : "\n" + again + " of them were handed in by another phone before.")
+                    + (refused == 0 ? "" : "\n" + refused + " of them are not valid."));
+        } else if (done.refusal == Message.RECEIVER_PROBLEM) {
+            tell(RED, "The Game Master could not save. Tell the Game Master.");
+        } else if (done.refusal != 0) {
+            tell(RED, "The Game Master refused the message (" + done.refusal + ").");
+        } else if (done.problem instanceof Parts.WrongPart && ((Parts.WrongPart) done.problem).unreadable) {
+            tell(RED, "The Game Master can't read this. Is it for another game?");
+        } else {
+            tell(ORANGE, "The connection broke. Go closer and try again.");
         }
     }
 
@@ -342,11 +524,7 @@ public class LeaderActivity extends CardActivity {
     private void toggleCode(int role) {
         boolean hide = shownRole == role;
         hideCode();
-        if (hide) {
-            return;
-        }
-        if (leader == null) {
-            show(GREY, SCAN);
+        if (hide || leading() == null || busyWithMaster()) {
             return;
         }
         stopCamera();
@@ -362,6 +540,10 @@ public class LeaderActivity extends CardActivity {
         public void run() {
             Leader now = leader;
             if (shownRole == 0 || now == null) {
+                return;
+            }
+            if (now.replaced()) {
+                hideCode();
                 return;
             }
             try {
@@ -415,7 +597,7 @@ public class LeaderActivity extends CardActivity {
     // --- leaving
 
     private void askToLeave() {
-        if (!file.exists()) {
+        if (!file.exists() || busyWithMaster()) {
             return;
         }
         Leader mine = leader;
@@ -423,13 +605,16 @@ public class LeaderActivity extends CardActivity {
             ask("Leave the saved game, which can't be read? To lead this team again, the Game Master must replace the leader.", this::leave);
             return;
         }
-        int half = mine.unfinished().size(), tokens = mine.score();
+        int half = mine.unfinished().size(), tokens = mine.toHandIn();
         ask("Stop leading team " + TEAMS[mine.joined.team] + "? This phone can't add cards or load tokens after that."
-                + (tokens == 0 ? "" : "\n\nThis phone has " + tokens + " tokens of hunters. It can't hand them in to the Game Master yet.")
+                + (tokens == 0 ? "" : "\n\nThis phone has " + tokens + " tokens that are not handed in to the Game Master yet, and can't do that later.")
                 + (half == 0 ? "" : "\n\n" + half + " of the cards you tapped are not finished. Tap those again first, or take them to the Game Master."), this::leave);
     }
 
     private void leave() {
+        if (busyWithMaster()) {  // the question can have been open for a while
+            return;
+        }
         hideCode();
         synchronized (busy) {
             stopReceiving();
@@ -473,6 +658,14 @@ public class LeaderActivity extends CardActivity {
             if (mine == null) {
                 show(GREY, SCAN);
                 return true;
+            }
+            if (mine.replaced()) {  // G47
+                show(GREY, REPLACED);
+                return true;
+            }
+            if (visiting) {  // one message on the screen at a time
+                show(ORANGE, "Still talking to the Game Master. Tap the card again after that.");
+                return false;
             }
             if (otherGame.contains(uid)) {
                 refused(Taker.Reason.OTHER_GAME, uid);

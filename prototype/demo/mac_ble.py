@@ -43,17 +43,17 @@ class BleError(Exception):
     pass
 
 
-def build():
-    """Build the helper, unless it is up to date: macOS asks for permission again after every build."""
-    wanted = hashlib.sha256(SOURCE.read_bytes() + json.dumps(INFO, sort_keys=True).encode()).hexdigest()
-    stamp = APP.parent / "source.sha256"
-    if APP.exists() and stamp.exists() and stamp.read_text() == wanted:
+def build(source=SOURCE, app=APP, info=INFO):
+    """Build a helper, unless it is up to date: macOS asks for permission again after every build."""
+    wanted = hashlib.sha256(source.read_bytes() + json.dumps(info, sort_keys=True).encode()).hexdigest()
+    stamp = app.parent / "source.sha256"
+    if app.exists() and stamp.exists() and stamp.read_text() == wanted:
         return
-    shutil.rmtree(APP, ignore_errors=True)
-    (APP / "Contents" / "MacOS").mkdir(parents=True)
-    (APP / "Contents" / "Info.plist").write_bytes(plistlib.dumps(INFO))
-    for command in (["swiftc", "-O", "-swift-version", "5", "-o", APP / "Contents" / "MacOS" / "helper", SOURCE],
-                    ["codesign", "--force", "--sign", "-", APP]):
+    shutil.rmtree(app, ignore_errors=True)
+    (app / "Contents" / "MacOS").mkdir(parents=True)
+    (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))
+    for command in (["swiftc", "-O", "-swift-version", "5", "-o", app / "Contents" / "MacOS" / "helper", source],
+                    ["codesign", "--force", "--sign", "-", app]):
         try:
             result = subprocess.run(command, capture_output=True, text=True)
         except FileNotFoundError:
@@ -63,9 +63,9 @@ def build():
     stamp.write_text(wanted)
 
 
-def launch(path):
-    build()
-    result = subprocess.run(["open", "-n", "-g", APP, "--args", path], capture_output=True, text=True)
+def launch(path, source=SOURCE, app=APP, info=INFO):
+    build(source, app, info)
+    result = subprocess.run(["open", "-n", "-g", app, "--args", path], capture_output=True, text=True)
     if result.returncode:
         raise BleError(f"the Bluetooth helper did not start: {result.stderr.strip()}")
 

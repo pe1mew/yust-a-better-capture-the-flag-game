@@ -9,9 +9,13 @@ date.
 
 ### 31 December 2026
 
+- The Game Master of the next version on a Mac (`prototype/demo/next/mac_master.py`): it prepares and restores cards, lets leaders join, receives
+  tokens over Bluetooth, and shows the result. A game stays when the window closes. The leader's app joins, tells whether the team is hunted, and hands in
+  over Bluetooth instead of a USB cable, and receivers can hand in too. Tested on a computer with a pretended connection
+  that breaks at many steps, and in a whole game with a Galaxy S9, a Galaxy S23 and four real cards. `phone_game.py` is only for one hunter now.
 - A Mac can announce itself and receive as the next protocol asks, tried with a Galaxy S9 (`prototype/demo/next/trial/README.md`).
 - Handing in over Bluetooth, from a hunter's Android phone to the leader's: a button for the hunter, and the leader's phone receives by itself.
-  `phone_game.py handin` is a game to try it with. Tested on a computer with a pretended connection that breaks at
+  Tested on a computer with a pretended connection that breaks at
   every step. A Galaxy S23 handed in four tokens to a Galaxy S9.
 - Handing in for the next version, in Android's Java code: hunters and receivers send their tokens, and a leader's phone receives, keeps and
   hands them in. The tests compare it with Python and break the connection off after every part. The saved games have a new format: leave a game of an earlier trial app

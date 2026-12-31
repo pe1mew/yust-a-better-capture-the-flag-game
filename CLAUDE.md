@@ -23,7 +23,7 @@ computer as Master. `prototype/gui` shows how the app should look and behave, fo
 | Changing joining, handing in, the QR code or Bluetooth | `prototype/demo/PROTOCOL.md` — byte formats, refusals and waiting times |
 | Changing a screen, text, tab or the behaviour of the GUI app | `prototype/gui/GUI-DESIGN.md` — numbered rules (G, B); new feedback goes into `prototype/gui/FEEDBACK.md` first |
 | Connecting the GUI app to the real card and Bluetooth code | `prototype/gui/GUI-DESIGN.md`, section 13 — what the contract and protocol must settle first |
-| Building anything for more than two teams, the join codes, or a phone as Game Master | `prototype/demo/next/CONTRACT.md` and `prototype/demo/next/PROTOCOL.md` — drafts of the next version; formats, hand-in rules and card handling are built in Python, the hunter's and leader's parts also for Android, Bluetooth and the rest of the apps are not; section 8 of the contract has the decisions |
+| Building anything for more than two teams, the join codes, or a phone as Game Master | `prototype/demo/next/CONTRACT.md` and `prototype/demo/next/PROTOCOL.md` — drafts of the next version; formats, hand-in rules and card handling are built in Python, the hunter's and leader's parts also for Android, with Bluetooth, and the Game Master for a Mac; the rest of the apps is not; section 8 of the contract has the decisions |
 | Setting up, running or demonstrating the Master or the demo app | `prototype/demo/README.md` — setup on Linux and Mac, demo steps, keys, what is and isn't tested on real hardware |
 | Installing an app on a phone, reading its log, or preparing a store release | `documentation/RUNBOOK-ANDROID.md` or `documentation/RUNBOOK-IOS.md` — commands per app, common problems, and what is still to decide for the stores |
 | Running a script on a real card, or judging what a card can do | `prototype/README.md` — which scripts write to the card, and the measured results |
@@ -93,8 +93,9 @@ The phone announces itself over Bluetooth LE and the Master connects to it. Mess
 | `prototype/demo/ios/CTFDemo/Core/` | The same card and message code for iPhone, also built on a Mac by the tests |
 | `prototype/demo/next/codes.py`, `exchange.py` | Formats of the next version: codes, passes, tokens, messages |
 | `prototype/demo/next/cards.py` | Cards of the next version: preparing, restoring, adding to a team, loading and taking tokens |
-| `prototype/demo/next/android/` | The app of the next version, for hunters (`Player`, `Taker`, `HandIn`, `HunterActivity`) and leaders (`Leader`, `TeamCards`, `LeaderActivity`). `Receiver` and `Sender` are Bluetooth without the radio. Only `*Activity`, `Bluetooth*`, `Chooser` and `KeystoreIdentity` use Android |
+| `prototype/demo/next/android/` | The app of the next version, for hunters (`Player`, `Taker`, `HandIn`, `HunterActivity`) and leaders (`Leader`, `TeamCards`, `Visit`, `LeaderActivity`). `Receiver` and `Sender` are Bluetooth without the radio; `Visit` is what a leader does at the Game Master. Only `*Activity`, `Bluetooth*`, `Chooser` and `KeystoreIdentity` use Android |
 | `prototype/demo/next/rules.py` | Rules of the next version: joining, handing in, counting, replacing a leader |
+| `prototype/demo/next/mac_master.py` | The Game Master of the next version on a Mac: window, codes for leaders, counting. `mac_link.py` and `mac/Helper.swift` are its Bluetooth, `receiver.py` its side of the protocol |
 | `prototype/demo/tests/test_demo.py` | Main test: cards and messages, with every connection cut |
 | `prototype/demo/tests/test_mac.py` | The Mac's window and Bluetooth link |
 | `prototype/gui/android/app/src/main/java/nl/pe1mew/ctfgui/engine/Game.java` | All behaviour of the GUI app |
@@ -122,10 +123,15 @@ python3 prototype/demo/next/tests/test_hunter.py "$JDK"
 # The leader's part of that app, in the same way and with the same parts, and one more: link (handing in over a pretended connection)
 python3 prototype/demo/next/tests/test_leader.py "$JDK"
 
-# A game on a Mac to try that app with: shows the join code, and prepares, loads and restores REAL cards. Ask first
-python3 prototype/demo/next/tests/phone_game.py           # the phone is a hunter
-python3 prototype/demo/next/tests/phone_game.py leader    # the phone leads the hunted team, and a second one can hunt; needs adb and the USB cable
-python3 prototype/demo/next/tests/phone_game.py handin    # the phone leads the hunters, and a second one hunts and hands in to it over Bluetooth
+# The Game Master on a Mac against that app, over a pretended connection. The parts (connection, visits, packets-23, packets-185, packets-517,
+# helper, window) can run at the same time; window needs a screen
+python3 prototype/demo/next/tests/test_master.py "$JDK"
+
+# The Game Master of the next version on a Mac: leaders join and hand in over Bluetooth. Prepares and restores REAL cards. Ask first
+python3 prototype/demo/next/mac_master.py
+
+# A game on a Mac for one phone, as a hunter. Prepares, loads and restores REAL cards. Ask first
+python3 prototype/demo/next/tests/phone_game.py
 
 # Check a pile of REAL cards on the reader, one after another; only reads
 python3 prototype/demo/next/tests/check_cards.py

@@ -18,7 +18,7 @@ import java.nio.ByteOrder;
 import java.util.function.Consumer;
 
 /**
- * Lets Android itself look for the phone that receives, and the player confirm it on a screen of Android (D7). So this app doesn't look for
+ * Lets Android itself look for the phone or computer that receives, and the player confirm it on a screen of Android (D7). So this app doesn't look for
  * devices, and needs no permission for that. The player confirms at each hand-in, because a phone changes its address.
  */
 @SuppressWarnings("deprecation")  // the newer way does not exist before Android 13, and this one still works there
@@ -51,7 +51,8 @@ final class Chooser {
         return looking;
     }
 
-    void ask(int kind, int team, String gameId) {
+    /** team: 0 for the Game Master. kinds: of Announcement; one of them is enough. */
+    void ask(String gameId, int team, int... kinds) {
         CompanionDeviceManager manager = activity.getSystemService(CompanionDeviceManager.class);
         if (manager == null || !activity.getPackageManager().hasSystemFeature(PackageManager.FEATURE_COMPANION_DEVICE_SETUP)) {
             failed.accept(Failure.NOT_POSSIBLE);
@@ -59,10 +60,13 @@ final class Chooser {
         }
         AssociationRequest.Builder request = new AssociationRequest.Builder().setSingleDevice(true);
         for (int before : BEFORE) {
-            byte[][] filter = Announcement.filter(kind, team, gameId, before);
-            // Named after the team, because otherwise Android shows only an address.
-            request.addDeviceFilter(new BluetoothLeDeviceFilter.Builder().setRawDataFilter(filter[0], filter[1])
-                    .setRenameFromBytes("CTF team ", "", Announcement.teamAt(before), 1, ByteOrder.BIG_ENDIAN).build());
+            for (int kind : kinds) {
+                byte[][] filter = Announcement.filter(kind, team, gameId, before);
+                BluetoothLeDeviceFilter.Builder one = new BluetoothLeDeviceFilter.Builder().setRawDataFilter(filter[0], filter[1]);
+                // Named after the team or the game, because otherwise Android shows only an address. A name has at most 10 characters of ours.
+                request.addDeviceFilter((team == 0 ? one.setRenameFromBytes("CTF game ", "", Announcement.gameAt(before), 4, ByteOrder.LITTLE_ENDIAN)
+                        : one.setRenameFromBytes("CTF team ", "", Announcement.teamAt(before), 1, ByteOrder.BIG_ENDIAN)).build());
+            }
         }
         looking = true;
         shown = false;

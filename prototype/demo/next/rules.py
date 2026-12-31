@@ -93,6 +93,15 @@ class Store:
         finally:
             os.close(folder)
 
+    def give_way(self, new, kept):
+        """Another game, that is complete in the file new, comes in place of this one, in one step. This one is kept in the file kept, and
+        can't save any more."""
+        with self._lock, self._alone():
+            if self._on_disk() != self._text:
+                raise OSError("the game is open somewhere else too; close it there and open it here again")
+            os.link(self.path, kept)
+            os.replace(new, self.path)
+
     def create(self, state):
         with self._lock:
             if self.state is not None or self.path.exists():

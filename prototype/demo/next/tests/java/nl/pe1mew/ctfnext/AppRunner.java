@@ -177,7 +177,8 @@ public class AppRunner {
                 return "ok " + Announcement.uuid(Integer.parseInt(p[1]), Integer.parseInt(p[2]), p[3], Integer.parseInt(p[4]));
             case "filter": {  // kind team game before
                 byte[][] filter = Announcement.filter(Integer.parseInt(p[1]), Integer.parseInt(p[2]), p[3], Integer.parseInt(p[4]));
-                return "ok " + Ntag424.hex(filter[0]) + " " + Ntag424.hex(filter[1]) + " " + Announcement.teamAt(Integer.parseInt(p[4]));
+                return "ok " + Ntag424.hex(filter[0]) + " " + Ntag424.hex(filter[1]) + " " + Announcement.teamAt(Integer.parseInt(p[4])) + " "
+                        + Announcement.gameAt(Integer.parseInt(p[4]));
             }
             case "sender":  // file now packet: someone connects
                 connections.add(new Receiver(leaders.get(p[1])::receive, work::add).new Connection(Long.parseLong(p[2])));
@@ -211,6 +212,29 @@ public class AppRunner {
                 return "ok " + sent.statuses[1] + " " + sent.statuses[2] + " " + sent.statuses[3] + " " + sent.finished + " " + sent.refusal
                         + " " + (sent.problem == null ? "none" : sent.problem.getClass().getSimpleName()) + " " + link.connections + " "
                         + link.closed + " " + link.steps + " " + link.clock.now;
+            }
+
+            // to the Game Master, with test_master.py as the radio
+            case "visitjoin": {  // file code now phone-key phone-public hunted folder
+                Visit visit = Visit.join(code(p[2], p[3]), p[6].equals("yes"), new File(p[1]), new File(p[7]));
+                try {
+                    return visited(visit.by(phone(p[4], p[5])), in) + " " + visit.refused() + " " + visit.gameId();
+                } finally {
+                    if (visit.leader() != null) {
+                        leaders.put(p[1], visit.leader());
+                    }
+                }
+            }
+            case "visit":  // file phone-key phone-public tokens
+                return visited(Visit.of(leaders.get(p[1]), p[4].equals("yes")).by(phone(p[2], p[3])), in);
+            case "handover":  // player-file phone-key phone-public
+                return visited(players.get(p[1]).handIn(phone(p[2], p[3])), in);
+            case "setkind":  // file kind
+                leaders.get(p[1]).setKind(Integer.parseInt(p[2]));
+                return "ok";
+            case "leaderstate": {  // file
+                Leader leader = leaders.get(p[1]);
+                return "ok " + leader.kind() + " " + leader.kindTold() + " " + leader.replaced() + " " + leader.toHandIn() + " " + leader.score();
             }
 
             // for a leader
@@ -254,6 +278,57 @@ public class AppRunner {
             default:
                 return "error unknown command";
         }
+    }
+
+    private static String visited(Sender.Work work, BufferedReader in) throws Exception {
+        Link.Clock clock = new Link.Clock();
+        Sender[] sender = new Sender[1];
+        sender[0] = new Sender(() -> radio(in, clock, () -> sender[0].stop()), clock);
+        Sender.Result sent = sender[0].send(work);
+        return "ok " + sent.statuses[1] + " " + sent.statuses[2] + " " + sent.statuses[3] + " " + sent.finished + " " + sent.refusal + " "
+                + (sent.problem == null ? "none" : sent.problem.getClass().getSimpleName()) + " " + clock.now;
+    }
+
+    private static Sender.Radio radio(BufferedReader in, Link.Clock clock, Runnable stop) {
+        return new Sender.Radio() {
+            private String step(String what) throws IOException {
+                clock.now += 20;
+                System.out.println("radio " + what);
+                String reply = in.readLine();
+                if (reply.equals("cut")) {
+                    throw new IOException("cut");
+                }
+                if (reply.startsWith("stop ")) {  // the player presses Stop just after this step
+                    stop.run();
+                    return reply.substring(5);
+                }
+                return reply;
+            }
+
+            @Override
+            public int connect() throws IOException {
+                return Integer.parseInt(step("connect"));
+            }
+
+            @Override
+            public void write(byte[] part) throws IOException {
+                step("message " + Ntag424.hex(part));
+            }
+
+            @Override
+            public void select(byte[] part) throws IOException {
+                step("select " + Ntag424.hex(part));
+            }
+
+            @Override
+            public byte[] read() throws IOException {
+                return Ntag424.hex(step("read"));
+            }
+
+            @Override
+            public void close() {
+            }
+        };
     }
 
     private static String statuses(int[] statuses) {

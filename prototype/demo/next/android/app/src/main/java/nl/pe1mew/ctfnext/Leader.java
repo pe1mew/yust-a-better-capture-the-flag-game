@@ -37,9 +37,18 @@ public final class Leader {
         }
     }
 
+    /** What kind of team this is; 0 if the leader didn't say. */
+    static final int HUNTED = 1, HUNTERS = 2;
+
     private static final class State {
         String joined, masterKey, messageKey, messagePublic;
-        int issued;
+        int issued, kind;
+        /** The Game Master knows the kind. */
+        boolean kindTold;
+        /** N1: another phone leads this team now. */
+        boolean replaced;
+        /** How many of the tokens, from the first one, the Game Master has answered. */
+        int handedIn;
         /** Of the last message that this phone sent to the Game Master in this game. */
         long sequence;
         /** Token, and the public key of the phone that brought it first (H7). */
@@ -59,6 +68,10 @@ public final class Leader {
             copy.messagePublic = messagePublic;
             copy.issued = issued;
             copy.sequence = sequence;
+            copy.kind = kind;
+            copy.kindTold = kindTold;
+            copy.replaced = replaced;
+            copy.handedIn = handedIn;
             copy.tokens.putAll(tokens);
             copy.cards.addAll(cards);
             copy.adding.putAll(adding);
@@ -69,7 +82,7 @@ public final class Leader {
 
         String text() {
             StringBuilder text = new StringBuilder(FIRST + "\njoined " + joined + "\nmaster " + masterKey + "\nmessage " + messageKey + " "
-                    + messagePublic + "\n" + counted());
+                    + messagePublic + "\n" + (kind == 0 ? "" : "kind " + kind + (kindTold ? " 1\n" : " 0\n")) + (replaced ? "replaced\n" : "") + counted());
             for (String uid : cards) {
                 text.append("card ").append(uid).append('\n');
             }
@@ -86,7 +99,7 @@ public final class Leader {
 
         /** What must outlive the game on this phone. */
         String counted() {
-            StringBuilder text = new StringBuilder("issued " + issued + "\nsequence " + sequence + "\n");
+            StringBuilder text = new StringBuilder("issued " + issued + "\nsequence " + sequence + "\n" + (handedIn == 0 ? "" : "handedin " + handedIn + "\n"));
             for (Map.Entry<String, String> token : tokens.entrySet()) {
                 text.append("token ").append(token.getKey()).append(' ').append(token.getValue()).append('\n');
             }
@@ -110,6 +123,9 @@ public final class Leader {
                     case "message": messageKey = part[1]; messagePublic = part[2]; break;
                     case "issued": issued = Integer.parseInt(part[1]); counted = issued >= 0; break;
                     case "sequence": sequence = Long.parseLong(part[1]); numbered = sequence >= 0; break;
+                    case "kind": kind = Integer.parseInt(part[1]); kindTold = part[2].equals("1"); break;
+                    case "replaced": replaced = true; break;
+                    case "handedin": handedIn = Integer.parseInt(part[1]); break;
                     case "token": tokens.put(part[1], part[2]); break;
                     case "card": cards.add(part[1]); break;
                     case "adding":
@@ -120,6 +136,9 @@ public final class Leader {
                     case "receipt": receipts.put(part[1], Long.parseLong(part[2])); break;
                     default: throw new IllegalArgumentException("unknown line");
                 }
+            }
+            if (handedIn < 0 || handedIn > tokens.size() || kind < 0 || kind > HUNTERS) {
+                throw new IllegalArgumentException("a number is not possible");
             }
             if (!counted || !numbered) {  // guessing 0 would give out numbers twice (T1)
                 throw new IllegalArgumentException("the number of tokens or messages is missing");
@@ -368,6 +387,8 @@ public final class Leader {
             tokens.add(Ntag424.hex(token));
         }
         return new HandIn(new HandIn.From() {
+            private int answered;
+
             @Override
             public byte[] start(boolean more) {
                 return ByteBuffer.allocate(8).put((byte) Message.LEADER_HAND_IN).put((byte) (more ? 1 : 0)).putInt(nextSequence())
@@ -376,9 +397,51 @@ public final class Leader {
 
             @Override
             public boolean handedIn(List<byte[]> tokens) {
+                answered += tokens.size();
+                wereHandedIn(answered);
                 return true;
             }
         }, masterKey, phone, tokens);
+    }
+
+    /** All tokens are handed in in the order in which they came, so a number says which. */
+    private synchronized void wereHandedIn(int first) {
+        change(state -> state.handedIn = Math.max(state.handedIn, first));
+    }
+
+    /** Tokens of which the Game Master hasn't told what it did with them. */
+    public synchronized int toHandIn() {
+        return Math.max(0, state.tokens.size() - state.handedIn);
+    }
+
+    /** 0, HUNTED or HUNTERS. */
+    synchronized int kind() {
+        return state.kind;
+    }
+
+    synchronized boolean kindTold() {
+        return state.kindTold;
+    }
+
+    /** The Game Master must hear it, also if it is the same as before: tokens can have come in between (H6). */
+    synchronized void setKind(int kind) {
+        change(state -> {
+            state.kindTold = false;
+            state.kind = kind;
+        });
+    }
+
+    synchronized void kindWasTold(int kind) {
+        change(state -> state.kindTold = state.kind == kind);
+    }
+
+    /** N1. This phone may still show what it has, but no code, and it loads nothing more. */
+    synchronized boolean replaced() {
+        return state.replaced;
+    }
+
+    synchronized void setReplaced() {
+        change(state -> state.replaced = true);
     }
 
     /** D4: tells the Game Master what kind of team this is. The answer must be right according to isKindStored(). */

@@ -19,12 +19,19 @@ message to join went over USB. A Galaxy S23 then scanned both codes from the S9'
 team; after changing to receiver it took two tokens that the S9 had loaded (0.27 and 0.15 s), with an NTAG215 and an NTAG424 in the game.
 In a new game, with the S9 as leader of red and the S23 as hunter of blue, the S23 **captured** a token from each of those two cards (0.14
 and 0.31 s). The code of blue came from the Mac. Both phones had left their old game first, the S23 with two tokens. Not tried on a phone:
-a card of another team on the leader's phone, and joining again as the same leader. **Not built:** a Game Master who also leads a team,
-Bluetooth to and from the Game Master, a leader who hunts, and the rest of the apps. **Handing in** is built for both sides in Android's Java
+a card of another team on the leader's phone, and joining again as the same leader. **The Game Master on
+a Mac** ([mac_master.py](mac_master.py)) prepares and restores cards, lets leaders join, receives and counts, over Bluetooth. The tests run the app's code
+against it over a pretended connection that breaks at many different steps. On 31 December a whole game ran with it, on real cards: four cards
+were prepared on the reader, the S9 joined as leader of red and the S23 as leader of blue (2.2 and 4.5 s), and each phone also played for the other
+team. As receiver of red the S23 handed in 4 tokens to the Mac (1.3 s) and later 2 more (10.4 s: the first connection didn't finish, and the app
+connected again by itself). As hunter of blue the S9 captured 2 tokens and handed them in to the S23 (2.3 s), which handed them in to the Mac (1.3 s).
+The Mac counted 6 for red and 2 for blue, each token once. All four cards were restored afterwards. Not tried with the Mac and phones: several phones at the same time, replacing a leader, closing
+a team, a token that two phones hand in, more than 4 tokens at once, Bluetooth that goes off, and a greater distance. **Not built:** a Game Master who also
+leads a team, a phone as Game Master, a leader who hunts, and the rest of the apps. **Handing in** is built for both sides in Android's Java
 code and compared with Python. Between a hunter and the leader it goes over Bluetooth, with a button for the hunter and automatic receiving
 for the leader. The tests break a pretended connection off at every step. On 31 December the S23, as hunter, handed in
 3 tokens and later 1 more to the S9 as leader, in 1.5 and 1.2 s after choosing the leader, of which 1.3 and 1.0 s was connecting. Not tried on
-phones: a connection that breaks while handing in, Cancel on Android's screen, several hunters at once, the S9 as hunter, and a greater distance. The demo and its tests follow the current contract until this one is
+phones: a connection to a leader that breaks while handing in, Cancel on Android's screen, several hunters at once, and a greater distance. The demo and its tests follow the current contract until this one is
 built; then it replaces the sections it names. Everything that isn't named stays as it is. Section 8 has the decisions of the project
 owner.
 

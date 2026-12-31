@@ -27,7 +27,7 @@ from smartcard.Exceptions import SmartcardException  # noqa: E402
 APP = HERE.parent / "android/app/src/main/java/nl/pe1mew/ctfnext"
 DEMO_APP = HERE.parents[1] / "android/app/src/main/java/nl/pe1mew/ctfdemo"
 CORE = ("Announcement", "Codes", "GameCard", "GameFile", "HandIn", "Incoming", "Joined", "Keys", "Leader", "Message", "Ntag21xCard", "Ntag424", "Ntag424Card",
-        "Parts", "Player", "Receiver", "Sender", "Taker", "TapGuard", "TeamCards", "Token")
+        "Parts", "Player", "Receiver", "Sender", "Taker", "TapGuard", "TeamCards", "Token", "Visit")
 REASONS = {"NOT_GAME": cards.NOT_GAME, "OTHER_GAME": cards.OTHER_GAME, "UNKNOWN": cards.UNKNOWN, "IS_COPY": cards.IS_COPY,
            "NOT_VALID": cards.NOT_VALID, "OWN_TEAM": cards.OWN_TEAM, "OTHER_TEAM": cards.OTHER_TEAM, "TAKEN_BEFORE": cards.TAKEN_BEFORE,
            "EMPTY": cards.EMPTY, "NOT_STARTED": cards.NOT_STARTED, "OVER": cards.OVER, "HAS_TOKEN": cards.HAS_TOKEN,

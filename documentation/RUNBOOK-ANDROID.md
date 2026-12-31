@@ -122,11 +122,12 @@ What to do next:
 - **Demo:** it needs the Master and a card reader. Follow the [demo steps](../prototype/demo/README.md#demo-steps).
 - **GUI:** use the dashed **SIM** button for everything from outside. See the [GUI README](../prototype/gui/README.md).
 - **Trial:** it needs a second phone with the trial app, Android or [iPhone](RUNBOOK-IOS.md).
-- **Hunter:** it needs a leader's code and prepared cards. **Hand in to leader** works when that leader is a phone with CTF leader open, and Bluetooth
-  is on for both. **Ask the project owner before writing to a real card.**
-- **Leader:** it needs `phone_game.py leader` on a Mac with a card reader, and the USB cable: the message to join goes over
-  the cable, because there is no Bluetooth to the Game Master yet. After that the window shows the code for a hunter of the other team, for a second
-  phone. To try handing in, start `phone_game.py handin`: then the phone leads the hunters. **Ask the project owner before writing to a real card.**
+- **Hunter:** it needs a leader's code and prepared cards. **Hand in** goes over Bluetooth: a hunter to the phone
+  with CTF leader open, and a receiver to the Game Master. **Ask the project owner before writing to a real card.**
+- **Leader:** it needs `prototype/demo/next/mac_master.py` on a Mac with Bluetooth, and a card reader to prepare cards. Press **New game**, choose
+  a team, and scan the code on the Mac. Joining, telling whether the team is hunted, and **Hand in to Game Master** go over Bluetooth. Before
+  handing in, choose **Receive tokens** on the Mac. One phone can lead one team and hunt for another, in the two apps.
+  **Ask the project owner before writing to a real card.**
 
 ## Read the logs
 
@@ -179,15 +180,15 @@ Removing an app doesn't restore cards. The Master does that, with its own keys: 
 | "Card moved too early" | Contact was lost before anything was taken | Hold the card still until the phone vibrates |
 | "Tap this card again!" | The token is only half taken | Hold the **same** card against the phone |
 | "Your leader's phone is not found" while handing in | CTF leader isn't open on the leader's screen, Bluetooth is off, or it leads another team | The leader's screen must say "Hunters can hand in now". Nothing is lost; try again |
-| "No answer from the Game Master" in the leader's app | `phone_game.py leader` or `handin` isn't running, or the cable isn't connected | Start it, check `adb devices`, and scan the code again |
+| "The Game Master is not found" | While handing in: the Mac isn't on **Receive tokens**. Or its window isn't open, is on **Bluetooth off**, or says NOT READY | Choose the right one in the Mac's window, and try again. Nothing is lost |
 | "Wrong card" | Not an NTAG424 DNA or NTAG213, 215 or 216 | Use a game card |
 | Joining or handing in gets no answer | Bluetooth off, permission refused, too far away, or the Master isn't receiving | Check those four and try again; nothing is lost |
 | No question about a permission any more | It was refused before | Phone settings, the app, *Permissions* |
 | Trial on Android 11 or older asks for location | There, looking for Bluetooth devices needs it | Allow it for the trial. The app doesn't read a location |
 | The code is "too old, or a clock is wrong" in the hunter's app | The clocks differ by more than 2 minutes, or it is an old code | Set both clocks to automatic, and scan the code on the screen |
 
-Tested phones: the Galaxy S23 (Android 17) and S9 (Android 10) with the demo, and the S9 with the trial and the hunter's
-app. The READMEs say what was and wasn't tested on them, and for the hunter's app the
+Tested phones: the Galaxy S23 (Android 17) and S9 (Android 10) with the demo, the S9 with the trial app, and both
+with the apps for hunters and leaders. The READMEs say what was and wasn't tested on them, and for the last two the
 [draft contract](../prototype/demo/next/CONTRACT.md).
 
 # Part 2: the road to Google Play

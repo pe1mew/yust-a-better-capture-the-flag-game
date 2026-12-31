@@ -18,8 +18,8 @@ which smuggling tokens past the hunters is a fundamental part.
   design is accepted for now.
 
 The next version of the formats, for seven teams and a phone as Game Master, is [drafted](prototype/demo/next/CONTRACT.md). Its
-formats and its rules for handing in and counting are built in Python and tested. A first Android
-app for the hunter joins and takes tokens from real cards, but it can't hand in yet.
+formats and rules are built in Python and tested. There is an Android app for hunters and leaders, and a Game Master for a Mac.
+With those, a whole game ran on two phones and four real cards.
 
 The [changelog](changelog.md) lists what changed and when.
 

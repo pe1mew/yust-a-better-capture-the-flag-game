@@ -636,10 +636,11 @@ def test_announcement():
         return (before + bytes([17, 7]) + bytes.fromhex(one["uuid"].replace("-", ""))[::-1]).ljust(62, b"\0")
 
     def matches(line, data):
-        value, mask, team_at = line.split()
+        value, mask, team_at, game_at = line.split()
+        assert data[int(game_at):int(game_at) + 4][::-1].hex() in (data_game, "deadbeef")
         return all(a & m == b for a, b, m in zip(data, bytes.fromhex(value), bytes.fromhex(mask))) and int(team_at)
     base = next(one for one in examples if one["kind"] == 3 and one["score"] is not None)
-    good = True
+    data_game, good = base["uuid"][24:32], True
     for before in (b"", b"\2\1\x1a", b"\2\1\x1a\2\x0a\x0c"):
         line = answer(h.app.ask("filter", 3, base["team"], base["uuid"][24:32], len(before)))
         at = matches(line, heard(base, before))
@@ -649,6 +650,11 @@ def test_announcement():
                       + "5" + base["uuid"][22:], base["uuid"][:24] + "deadbeef" + base["uuid"][32:], "7c9e0011" + base["uuid"][8:]):
             good = good and not matches(line, heard({"uuid": wrong}, before))
     expect("Android's filter finds only this leader, whatever the score", bool(good))
+    # What a Mac really announced to a Galaxy S9, on 31 December 2026: kind 3, team 1, game 01020304, score 0.
+    real = bytes.fromhex("02011a020a0c110700000403020101033b4c1d5a10009e7c").ljust(62, b"\0")
+    data_game, other = "01020304", real.replace(b"\1\3\x3b", b"\0\2\x3b")
+    expect("it finds the announcement of a real Mac, also as Game Master", matches(answer(h.app.ask("filter", 3, 1, data_game, 6)), real)
+           and matches(answer(h.app.ask("filter", 2, 0, data_game, 6)), other) and not matches(answer(h.app.ask("filter", 1, 0, data_game, 6)), other))
 
 
 def test_connection(folder):

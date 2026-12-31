@@ -12,7 +12,7 @@ import java.util.List;
  * Ask for next(), send it, and give the answer to accept(), until next() is null. After a broken connection, just ask for next() again:
  * that is a new message with the same tokens. Nothing on this phone changes without a good answer (H5). For one thread.
  */
-public final class HandIn {
+public final class HandIn implements Sender.Work {
     /** What the receiver says of each token. */
     public static final int ACCEPTED = 1, ALREADY_ACCEPTED = 2, REFUSED = 3;
     static final int MAX_TOKENS = 500, TOKEN_RESULT = 6;
@@ -44,6 +44,7 @@ public final class HandIn {
     }
 
     /** Null if there is nothing left to send, see finished(). A StorageException means that nothing may be sent. */
+    @Override
     public Message next() throws GeneralSecurityException {
         message = null;
         if (stopped || done == batches.size()) {
@@ -67,6 +68,7 @@ public final class HandIn {
      * The answer to the last message. Returns a status for each of its tokens, after saving that they were handed in. A
      * GeneralSecurityException means that this isn't the answer, and a StorageException that it could not be saved: try again.
      */
+    @Override
     public int[] accept(byte[] answer) throws GeneralSecurityException, Message.Refusal {
         if (message == null) {
             throw new IllegalStateException("no message was sent");
@@ -83,6 +85,7 @@ public final class HandIn {
      * Every token that was there when this hand-in started was handed in. Later ones need a new hand-in. If this is false and next() is
      * null, the player has another leader now: start again.
      */
+    @Override
     public boolean finished() {
         return !stopped && done == batches.size();
     }

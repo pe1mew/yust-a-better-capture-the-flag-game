@@ -39,8 +39,13 @@ final class Announcement {
         return new byte[][]{value, mask};
     }
 
+    /** Where filter() has the game ID, backwards. */
+    static int gameAt(int before) {
+        return before + 2 + 2;
+    }
+
     /** Where filter() has the team. */
     static int teamAt(int before) {
-        return before + 2 + 2 + GAME_ID;
+        return gameAt(before) + GAME_ID;
     }
 }

@@ -49,6 +49,18 @@ abstract class CardActivity extends Activity implements NfcAdapter.ReaderCallbac
 
     private static final int CAMERA = 1, BLUETOOTH = 2;
 
+    static final Sender.Clock CLOCK = new Sender.Clock() {
+        @Override
+        public long ms() {
+            return SystemClock.elapsedRealtime();
+        }
+
+        @Override
+        public void sleep(long ms) throws InterruptedException {
+            Thread.sleep(ms);
+        }
+    };
+
     volatile boolean reading;
     private NfcAdapter nfc;
     private PendingIntent comeBack;
