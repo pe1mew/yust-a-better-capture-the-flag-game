@@ -25,10 +25,12 @@ from smartcard.Exceptions import SmartcardException  # noqa: E402
 
 APP = HERE.parent / "android/app/src/main/java/nl/pe1mew/ctfnext"
 DEMO_APP = HERE.parents[1] / "android/app/src/main/java/nl/pe1mew/ctfdemo"
-CORE = ("Codes", "Token", "Ntag424", "GameCard", "Ntag424Card", "Ntag21xCard", "Player", "Taker", "TapGuard")
+CORE = ("Codes", "GameCard", "GameFile", "Joined", "Keys", "Leader", "Message", "Ntag21xCard", "Ntag424", "Ntag424Card", "Player",
+        "Taker", "TapGuard", "TeamCards", "Token")
 REASONS = {"NOT_GAME": cards.NOT_GAME, "OTHER_GAME": cards.OTHER_GAME, "UNKNOWN": cards.UNKNOWN, "IS_COPY": cards.IS_COPY,
            "NOT_VALID": cards.NOT_VALID, "OWN_TEAM": cards.OWN_TEAM, "OTHER_TEAM": cards.OTHER_TEAM, "TAKEN_BEFORE": cards.TAKEN_BEFORE,
-           "EMPTY": cards.EMPTY, "NOT_STARTED": cards.NOT_STARTED, "OVER": cards.OVER}
+           "EMPTY": cards.EMPTY, "NOT_STARTED": cards.NOT_STARTED, "OVER": cards.OVER, "HAS_TOKEN": cards.HAS_TOKEN,
+           "NO_TEAM": cards.NO_TEAM, "LIMIT": cards.LIMIT}
 CODE_REASONS = {"NOT_A_CODE": c.NOT_A_CODE, "OTHER_VERSION": c.OTHER_VERSION, "DAMAGED": c.DAMAGED, "WRONG_TIME": c.WRONG_TIME}
 MEANINGS = {"SAME": c.SAME, "NEW_LEADER": c.NEW_LEADER, "OLD_LEADER": c.OLD_LEADER, "OTHER": c.OTHER}
 
@@ -37,10 +39,10 @@ class App:
     """The Java program."""
 
     def __init__(self, jdk, folder):
-        sources = [*(APP / f"{name}.java" for name in CORE), HERE / "java/nl/pe1mew/ctfnext/HunterRunner.java"]
+        sources = [*(APP / f"{name}.java" for name in CORE), HERE / "java/nl/pe1mew/ctfnext/AppRunner.java"]
         subprocess.run([f"{jdk}/bin/javac", "-Xlint:all,-serial", "-Werror", "--release", "17", "-d", folder, *map(str, sources)],
                        check=True)
-        self.process = subprocess.Popen([f"{jdk}/bin/java", "-cp", folder, "nl.pe1mew.ctfnext.HunterRunner"], text=True,
+        self.process = subprocess.Popen([f"{jdk}/bin/java", "-cp", folder, "nl.pe1mew.ctfnext.AppRunner"], text=True,
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.commands = 0  # to the card, in the last tap
 
@@ -172,11 +174,11 @@ PythonTaking = t.Taking
 
 
 def describe(code):
-    """As HunterRunner does."""
+    """As AppRunner does."""
     game = c.game_id(code.master_key) if code.kind == c.LEADER else code.game
     text = f"{code.kind} {game.hex()} {code.made} {code.team}"
     if code.kind == c.LEADER:
-        return text
+        return f"{text} {code.invite.hex()} {code.master_key.hex()}"
     keys = "".join(f" {team}:{key.hex()}" for team, key in sorted(code.team_keys.items()))
     return (f"{text} {code.entry.leader} {code.start} {code.end} {code.file_key.hex()} {code.hand_in_key.hex()} "
             f"{bytes(code.animals).hex()} [{code.link}]{keys}")

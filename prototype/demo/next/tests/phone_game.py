@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
-"""A game on a Mac to try the hunter's app with: shows the code of a hunters' leader, and prepares, loads and restores REAL cards.
+"""A game on a Mac to try the Android app of the next version with. It prepares, loads and restores REAL cards.
 
 The hunted team is red (1) and the hunters are blue (2). The game starts now and lasts two hours. It is gone when the window closes, but the
 card key and what was on the cards are kept in prototype/keys/next-test/, together with real_card.py: restore every card at the end.
 
-usage: phone_game.py [--check]   --check: only shows whether the window works, without a card
+Without "leader", the window shows the code of a hunters' leader, for the app CTF hunter. With "leader", it shows the code for the leader
+of red, for the app CTF leader: that phone adds the cards and loads them. The app has no Bluetooth yet, so its message and the answer
+go over the USB cable, with adb.
+
+usage: phone_game.py [leader] [--check]   --check: only shows whether the window works, without a card
 """
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -19,11 +25,40 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from real_card import KEYS, cards, need_free, snapshot, t  # noqa: E402
-from test_cards import LINK, c, core, rules, x  # noqa: E402
+from test_cards import LINK, c, core, ntag21x, rules, x  # noqa: E402
 from ntag424 import CardError  # noqa: E402
 from smartcard.Exceptions import SmartcardException  # noqa: E402
 
 HOURS = 2
+SHARED = "/sdcard/Android/data/nl.pe1mew.ctfnext/files/"  # where the app puts its message, and looks for the answer
+
+
+class Cable:
+    """The phone at the other end of the USB cable. Stands in for Bluetooth."""
+
+    def __init__(self):
+        self.adb = shutil.which("adb") or f"{os.environ.get('ANDROID_HOME', Path.home() / 'Library/Android/sdk')}/platform-tools/adb"
+        self.last = b""
+
+    def _run(self, *words, data=None):
+        return subprocess.run([self.adb, *words], input=data, capture_output=True, timeout=10)
+
+    def message(self):
+        """A message that we didn't have yet, or nothing."""
+        try:
+            read = self._run("exec-out", f"cat {SHARED}join-question.bin 2>/dev/null")
+        except (OSError, subprocess.TimeoutExpired):
+            return b""
+        if read.returncode or not read.stdout or read.stdout == self.last:
+            return b""
+        self.last = read.stdout
+        return read.stdout
+
+    def answer(self, data):
+        """The name changes last, so that the app never sees half an answer."""
+        done = self._run("exec-in", f"cat > {SHARED}join-answer.tmp && mv {SHARED}join-answer.tmp {SHARED}join-answer.bin", data=data)
+        if done.returncode:
+            raise OSError("the answer could not be sent to the phone")
 
 
 def join(master, folder, team):
@@ -34,31 +69,76 @@ def join(master, folder, team):
 
 
 class Window(tk.Tk):
-    def __init__(self, folder, stock):
+    def __init__(self, folder, stock, phone_leads=False):
         super().__init__()
-        self.title("CTF - game to try the hunter's app")
-        self.stock, now = stock, int(time.time())
+        self.title("CTF - game to try the app")
+        self.stock, self.phone_leads, now = stock, phone_leads, int(time.time())
         self.master_game = rules.GameMaster.create(folder / "master.json", (1, 2, 3, 4), now, now + HOURS * 3600, link=LINK,
                                                    card_master_key=stock.key)
-        self.red = cards.TeamCards(join(self.master_game, folder, 1))
+        self.red = None if phone_leads else cards.TeamCards(join(self.master_game, folder, 1))
         self.blue = join(self.master_game, folder, 2)
+        hunter = rules.Player.join(folder / "hunter.json", self.blue.player_code(c.HUNTER, now))
+        self.hunter = cards.Taker.for_player(hunter)
         subprocess.run(["swiftc", "-o", str(folder / "qr"), str(HERE / "qr.swift")], check=True)
         self.qr = subprocess.Popen([str(folder / "qr")], text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-        ttk.Label(self, text="Hunters of blue: scan this code with the app", font=("", 16)).pack(pady=(12, 0))
+        ttk.Label(self, text="Leader of red: scan this code with CTF leader" if phone_leads
+                  else "Hunters of blue: scan this code with CTF hunter", font=("", 16)).pack(pady=(12, 0))
         self.code = tk.Label(self, bg="white")
         self.code.pack(padx=12, pady=12)
         row = ttk.Frame(self)
         row.pack()
-        for name, action in (("Make card ready", self.ready), ("Load a token", self.load), ("Look", self.look),
-                             ("Restore card", self.restore)):
-            ttk.Button(row, text=name, command=lambda action=action: self.on_card(action)).pack(side="left", padx=4)
+        for name, action in (("Prepare card", self.prepare), ("Look", self.look), ("Take the token", self.take),
+                             ("Restore card", self.restore), ("Replace leader", None)) if phone_leads else (
+                ("Make card ready", self.ready), ("Load a token", self.load), ("Look", self.look), ("Restore card", self.restore)):
+            ttk.Button(row, text=name, command=lambda action=action: self.on_card(action) if action else self.replace_leader()).pack(side="left", padx=4)
         self.text = tk.StringVar(value="Put a card on the reader and choose what to do.")
         ttk.Label(self, textvariable=self.text, wraplength=560, padding=12).pack()
+        self.timer = None
         self.refresh()
+        if phone_leads:
+            self.cable = Cable()
+            self.listen()
+
+    def listen(self):
+        """Answers the phone, as the Game Master will do over Bluetooth."""
+        message = self.cable.message()
+        if message:
+            joiner = x.Joiner()
+            reply = self.master_game.receive(message, int(time.time()))
+            try:
+                self.cable.answer([joiner.add(part) for part in reply.parts][-1])
+                self.text.set("The phone leads red now. Prepare cards here, and add and load them with the phone.")
+            except (OSError, subprocess.TimeoutExpired, x.MessageError) as exc:
+                self.text.set(f"The phone could not join: {exc}")
+            print(self.text.get(), flush=True)
+        self.after(500, self.listen)
+
+    def replace_leader(self):
+        """G47. Also when the phone did not get the answer."""
+        self.master_game.replace_leader(1, int(time.time()))
+        self.text.set("Red needs a new leader. Leave the old game on the phone first, and scan the code.")
+        self.refresh()
+
+    def code_now(self):
+        """J4. None if nobody needs a code any more: red has a leader."""
+        now = int(time.time())
+        if not self.phone_leads:
+            return self.blue.player_code(c.HUNTER, now)
+        try:
+            return self.master_game.leader_code(1, now)
+        except rules.RuleError:
+            return None
 
     def refresh(self):
         """J4: a new code every 30 seconds."""
-        self.qr.stdin.write(c.code_text(self.blue.player_code(c.HUNTER, int(time.time()))) + "\n")
+        if self.timer:
+            self.after_cancel(self.timer)
+        self.timer = self.after(30_000, self.refresh)
+        code = self.code_now()
+        if code is None:
+            self.code.configure(image="")
+            return
+        self.qr.stdin.write(c.code_text(code) + "\n")
         self.qr.stdin.flush()
         rows = self.qr.stdout.readline().split()
         self.modules = len(rows)
@@ -70,7 +150,6 @@ class Window(tk.Tk):
                     image.put("black", to=(column + 4, y + 4))
         self.image = image.zoom(7)
         self.code.configure(image=self.image)
-        self.after(30_000, self.refresh)
 
     def on_card(self, action):
         self.text.set("Reading ...")
@@ -90,7 +169,7 @@ class Window(tk.Tk):
         self.text.set(f"{time.strftime('%H:%M:%S')}  {text}")
         print(self.text.get(), flush=True)
 
-    def ready(self, card):
+    def prepare(self, card):
         if card.uid.hex() not in self.stock.store.state["cards"]:
             path = KEYS / "next-test" / f"before-{card.uid.hex()}.json"
             before = json.dumps(snapshot(card))
@@ -98,6 +177,10 @@ class Window(tk.Tk):
                 path.rename(path.with_name(f"{path.stem}-until-{int(time.time())}.json"))  # never thrown away
             path.write_text(before)
         self.stock.prepare(card, LINK, self.master_game.team_keys())
+        return f"The card is ready for the game. {self.look(card)}"
+
+    def ready(self, card):
+        self.prepare(card)
         self.red.add(card, int(time.time()))
         return f"This card is a card of red now. {self.look(card)}"
 
@@ -107,7 +190,24 @@ class Window(tk.Tk):
 
     def look(self, card):
         seen = cards.look(card)
-        return "Not a game card." if seen is None else f"Team {seen.team}, {'carries a token' if seen.carries else 'empty'}."
+        if seen is None:
+            return "Not a game card."
+        record, _ = cards._open(card, ntag21x.is_tag(card), self.master_game.token_file_key())
+        return f"Team {seen.team}, public status {'carries a token' if seen.carries else 'empty'}. {self.describe(record, card.uid)}"
+
+    def describe(self, record, uid):
+        if not record:
+            return "On the card: nothing."
+        token = c.Token.read(record, self.master_game.team_keys())
+        if token is None or token.uid != uid:
+            return "On the card: SOMETHING THAT IS NOT A VALID TOKEN."
+        leaders = self.master_game.state["teams"][str(token.team)]["leaders"]
+        real = token.leader < len(leaders) and token.made_with(bytes.fromhex(leaders[token.leader]["join_key"]))
+        return f"On the card: token {token.counter} of leader {token.leader + 1}, {'with the right mark' if real else 'WITH A WRONG MARK'}."
+
+    def take(self, card):
+        """As a hunter of blue, so that the card can be loaded again."""
+        return f"Token {self.hunter.take(card, int(time.time())).token.counter} was taken. {self.look(card)}"
 
     def restore(self, card):
         try:
@@ -127,7 +227,8 @@ def main():
         own = KEYS / "next-test"
         own.mkdir(mode=0o700, parents=True, exist_ok=True)
         path = own / "cards.json"
-        window = Window(Path(folder), cards.CardStock(path) if path.exists() else cards.CardStock.create(path))
+        window = Window(Path(folder), cards.CardStock(path) if path.exists() else cards.CardStock.create(path),
+                        "leader" in sys.argv)
         if "--check" in sys.argv:
             window.update()
             print(f"the window works; the code has {window.modules} modules")

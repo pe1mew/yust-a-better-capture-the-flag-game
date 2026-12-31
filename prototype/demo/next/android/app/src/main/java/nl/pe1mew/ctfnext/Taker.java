@@ -11,7 +11,8 @@ import java.util.Arrays;
 public final class Taker {
     /** Nothing on the card has changed. The app has a message for each. */
     public enum Reason {
-        NOT_GAME, OTHER_GAME, UNKNOWN, IS_COPY, NOT_VALID, OWN_TEAM, OTHER_TEAM, TAKEN_BEFORE, EMPTY, NOT_STARTED, OVER
+        NOT_GAME, OTHER_GAME, UNKNOWN, IS_COPY, NOT_VALID, OWN_TEAM, OTHER_TEAM, TAKEN_BEFORE, EMPTY, NOT_STARTED, OVER,
+        HAS_TOKEN, NO_TEAM, LIMIT  // only for a leader, see TeamCards
     }
 
     public static final class Refused extends Exception {

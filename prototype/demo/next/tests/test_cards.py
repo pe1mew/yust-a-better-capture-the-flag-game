@@ -790,6 +790,70 @@ def test_other_action(folder, kind):
         expect("NTAG424: C9: a public status that is out of date is corrected", repaired and empty_status(chip, 1))
 
 
+def test_leader_between(folder, kind):
+    """Between two taps of the leader, someone else did something with the card."""
+    receipt = b"\x52" + bytes(range(89))
+    runs = dict.fromkeys(("receipt", "other token", "receipt replaced", "again", "other team", "restored"), 0)
+    for after, cut in cuts(kind):
+        if cut > 80:
+            continue
+        wrong = lambda what: expect(f"{kind}: {what}, cut at command {cut} ({after})", False)  # noqa: E731
+        game, chip = Game(folder), new_chip(kind)
+        game.prepare(chip)
+        game.team.add(tap(chip), NOW)
+        if cut_at(chip, cut, after, lambda: game.team.load(tap(chip), START)) and game.leader.state["loading"]:
+            runs["receipt"] += 1
+            put(chip, receipt)
+            token = game.team.load(tap(chip), START)
+            if receipt.hex() not in game.leader.state["receipts"] or record(chip) != token or c.Token.read(
+                    token, game.master.team_keys()).counter != 2:
+                wrong("R2: a receipt on a card that was being loaded is lost")
+            take(chip, game.master.token_file_key())
+            if cut_at(chip, cut, after, lambda: game.team.load(tap(chip), START)) and game.leader.state["loading"]:
+                runs["other token"] += 1
+                put(chip, token)  # not the one that was being written
+                if refused(game.team.load, tap(chip), START) != cards.HAS_TOKEN or record(chip) != token:
+                    wrong("another token is taken for the one that was being loaded")
+
+        game, chip = Game(folder), new_chip(kind)
+        game.prepare(chip)
+        game.team.add(tap(chip), NOW)
+        put(chip, receipt)
+        if cut_at(chip, cut, after, lambda: game.team.load(tap(chip), START)):
+            runs["receipt replaced"] += 1
+            if record(chip) not in (b"", receipt) and not c.Token.read(record(chip), game.master.team_keys()):
+                wrong("replacing a receipt leaves half a token that looks whole")
+
+        game, chip = Game(folder), new_chip(kind)
+        game.prepare(chip)
+        game.team.add(tap(chip), NOW)
+        before = contents(chip)
+        if cut_at(chip, cut, after, lambda: game.team.add(tap(chip), NOW)):
+            runs["again"] += 1
+            if contents(chip) != before:
+                wrong("F7: adding a card of the own team again writes to it")
+
+        game, chip = Game(folder), new_chip(kind)
+        other = cards.TeamCards(game.join(2)[0])
+        game.prepare(chip)
+        if cut_at(chip, cut, after, lambda: game.team.add(tap(chip), NOW)) and cards.look(tap(chip)) == cards.Look(0, False):
+            runs["other team"] += 1
+            other.add(tap(chip), NOW)
+            if refused(game.team.add, tap(chip), NOW + 60) != cards.OTHER_TEAM or not empty_status(chip, 2):
+                wrong("C14: a card that another team added meanwhile moves without a question")
+
+        game, chip = Game(folder), new_chip(kind)
+        game.prepare(chip)
+        if cut_at(chip, cut, after, lambda: game.team.add(tap(chip), NOW)):
+            runs["restored"] += 1
+            game.restore(chip)
+            original = contents(chip)
+            if refused(game.team.add, tap(chip), NOW + 60) != cards.NOT_GAME or contents(chip) != original:
+                wrong("F7: a restored card becomes a game card again within 2 minutes")
+    expect(f"{kind}: the leader's phone sees what happened to a card since a broken connection", min(runs.values()) > 0,
+           ", ".join(f"{name} {count}" for name, count in runs.items()))
+
+
 def test_used_since(folder, kind):
     """The owner uses a card for something else, after its preparing broke off before anything changed."""
     for action in ("prepare", "restore"):
@@ -983,7 +1047,7 @@ def test_refused_cards(folder):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temporary:
         for kind_of_card in sys.argv[1:] or KINDS:
-            for test in (test_preparing, test_loading, test_teams, test_cut, test_restore_unfinished, test_other_action,
+            for test in (test_preparing, test_loading, test_teams, test_cut, test_restore_unfinished, test_other_action, test_leader_between,
                          test_used_since, test_mixed, test_taking, test_limit, test_taking_cut,
                          test_taking_other_action, test_nothing_lost):
                 test(temporary, kind_of_card)

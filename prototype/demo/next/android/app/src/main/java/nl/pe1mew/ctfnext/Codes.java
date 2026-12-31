@@ -4,15 +4,8 @@ import java.io.ByteArrayOutputStream;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.security.AlgorithmParameters;
 import java.security.GeneralSecurityException;
-import java.security.KeyFactory;
 import java.security.MessageDigest;
-import java.security.PublicKey;
-import java.security.spec.ECGenParameterSpec;
-import java.security.spec.ECParameterSpec;
-import java.security.spec.ECPoint;
-import java.security.spec.ECPublicKeySpec;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
@@ -20,12 +13,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
-/** Reads join codes. Same formats as codes.py; see PROTOCOL.md, section 1. Changes nothing. */
+/** Reads join codes, and makes those that a leader shows. Same formats as codes.py; see PROTOCOL.md, section 1. Changes nothing. */
 public final class Codes {
     public static final int LEADER = 1, HUNTER = 2, RECEIVER = 3;  // kinds of code
     public static final int MAX_TEAMS = 7;
     private static final int VERSION = 6, MIN_TEAMS = 2, ANIMALS = 12, CLOCK_DIFFERENCE = 120, LINK_ROOM = 36;
-    private static final int LEADER_SIZE = 59, PLAYER_SIZE = 85, SMALL_POINT = 33;
+    private static final int LEADER_SIZE = 59, PLAYER_SIZE = 85;
+    static final int SMALL_POINT = 33, FILE_KEY = 16;
     private static final String BASE45 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
 
     /** Why a code is refused. The app has another message for each. */
@@ -48,6 +42,8 @@ public final class Codes {
         public final int kind, team;
         public final long made;
         final byte[] bytes, game;
+        // Only for a leader:
+        byte[] invite, masterKey;
         // Only for a player:
         public int leader, teams;
         public long start, end;
@@ -114,8 +110,9 @@ public final class Codes {
         ByteBuffer fields = ByteBuffer.wrap(data, 1, data.length - 1);
         byte[] game = take(fields, 4);
         Code code = new Code(data, LEADER, game, unsigned(fields), fields.get() & 0xFF);
-        take(fields, 16);  // the invite
-        need(Arrays.equals(gameId(fullPoint(take(fields, SMALL_POINT))), game), "the game does not belong to the key");
+        code.invite = take(fields, 16);
+        code.masterKey = fullPoint(take(fields, SMALL_POINT));
+        need(Arrays.equals(gameId(code.masterKey), game), "the game does not belong to the key");
         need(code.team >= 1 && code.team <= MAX_TEAMS, "the team is not valid");
         return code;
     }
@@ -129,11 +126,10 @@ public final class Codes {
         code.start = unsigned(fields);
         code.end = unsigned(fields);
         take(fields, 16);  // the secret of the pass; only for handing in
-        code.fileKey = take(fields, 16);
+        code.fileKey = take(fields, FILE_KEY);
         byte[] handInKey = take(fields, SMALL_POINT);
         code.teams = fields.get() & 0xFF;
-        need(code.teams >= MIN_TEAMS && code.teams <= MAX_TEAMS && code.team >= 1 && code.team <= code.teams,
-                "the team or the number of teams is not valid");
+        checkTeams(code.team, code.teams);
         int keys = code.kind == RECEIVER ? 1 : code.teams - 1;
         need(fields.remaining() > code.teams + keys * SMALL_POINT, "the code is not complete");
         code.animals = take(fields, code.teams);
@@ -145,11 +141,8 @@ public final class Codes {
         }
         code.link = link(take(fields, fields.remaining()));
         code.handInKey = fullPoint(handInKey);
-        Set<Byte> different = new HashSet<>();
-        for (byte animal : code.animals) {
-            need(animal >= 1 && animal <= ANIMALS && different.add(animal), "the animals are not valid");
-        }
-        need(code.start < code.end, "the game ends before it starts");
+        checkAnimals(code.animals);
+        checkPeriod(code.start, code.end);
         need(code.kind != RECEIVER || Arrays.equals(gameId(code.handInKey), game), "the game does not belong to the key");
         return code;
     }
@@ -165,23 +158,59 @@ public final class Codes {
                 ? Meaning.SAME : Meaning.NEW_LEADER;
     }
 
-    private static void need(boolean right, String message) throws CodeException {
+    // --- the code that a leader shows
+
+    /** role: HUNTER or RECEIVER. made: now, in seconds. handInKey: the public key of whoever gets this player's tokens. */
+    static String forPlayers(Joined joined, byte[] masterKey, int role, long made, byte[] handInKey) throws GeneralSecurityException {
+        byte[] pass = ByteBuffer.allocate(7).put((byte) role).put((byte) joined.team).put((byte) joined.leader).putInt((int) made).array();
+        byte[] secret = Arrays.copyOf(Keys.hmac(joined.joinKey, Message.ascii("ctf-pass-1"), pass), 16);
+        ByteArrayOutputStream keys = new ByteArrayOutputStream();
+        for (Map.Entry<Integer, byte[]> key : joined.teamKeys.entrySet()) {
+            if ((key.getKey() == joined.team) == (role == RECEIVER)) {
+                keys.write(Keys.small(key.getValue()), 0, SMALL_POINT);
+            }
+        }
+        ByteBuffer fields = ByteBuffer.allocate(PLAYER_SIZE);
+        fields.put((byte) role).put(gameId(masterKey)).put(pass, 3, 4).put((byte) joined.team).put((byte) joined.leader)
+                .putInt((int) joined.start).putInt((int) joined.end).put(secret).put(joined.fileKey).put(Keys.small(handInKey))
+                .put((byte) joined.animals.length);
+        return "CTF" + VERSION + ":" + toBase45(Ntag424.join(fields.array(), joined.animals, keys.toByteArray(), joined.link));
+    }
+
+    // --- parts that codes and the answer to a leader share
+
+    static void checkTeams(int team, int teams) throws CodeException {
+        need(teams >= MIN_TEAMS && teams <= MAX_TEAMS && team >= 1 && team <= teams, "the team or the number of teams is not valid");
+    }
+
+    static void checkAnimals(byte[] animals) throws CodeException {
+        Set<Byte> different = new HashSet<>();
+        for (byte animal : animals) {
+            need(animal >= 1 && animal <= ANIMALS && different.add(animal), "the animals are not valid");
+        }
+    }
+
+    static void checkPeriod(long start, long end) throws CodeException {
+        need(start < end, "the game ends before it starts");
+    }
+
+    static void need(boolean right, String message) throws CodeException {
         if (!right) {
             throw new CodeException(Reason.DAMAGED, message);
         }
     }
 
-    private static byte[] take(ByteBuffer from, int size) {
+    static byte[] take(ByteBuffer from, int size) {
         byte[] part = new byte[size];
         from.get(part);
         return part;
     }
 
-    private static long unsigned(ByteBuffer from) {
+    static long unsigned(ByteBuffer from) {
         return from.getInt() & 0xFFFFFFFFL;
     }
 
-    private static byte[] gameId(byte[] masterKey) {
+    static byte[] gameId(byte[] masterKey) {
         try {
             return Arrays.copyOf(MessageDigest.getInstance("SHA-256").digest(masterKey), 4);
         } catch (GeneralSecurityException e) {
@@ -190,7 +219,7 @@ public final class Codes {
     }
 
     /** The web address on the cards, with the rules of found.py: printable, short, and with the right first part. */
-    private static String link(byte[] data) throws CodeException {
+    static String link(byte[] data) throws CodeException {
         need(data.length == 1 + (data[0] & 0xFF), "the web address has the wrong length");
         if (data.length == 1) {
             return "";
@@ -205,6 +234,19 @@ public final class Codes {
         String host = ((www ? "www." : "") + rest).split("/", 2)[0].replaceAll("^\\.+|\\.+$", "");
         need(host.contains("."), "the web address is not valid");
         return (www ? "https://www." : "https://") + rest;
+    }
+
+    private static String toBase45(byte[] data) {
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < data.length; i += 2) {
+            boolean two = i + 1 < data.length;
+            int number = two ? (data[i] & 0xFF) << 8 | data[i + 1] & 0xFF : data[i] & 0xFF;
+            for (int digits = two ? 3 : 2; digits > 0; digits--) {
+                text.append(BASE45.charAt(number % 45));
+                number /= 45;
+            }
+        }
+        return text.toString();
     }
 
     private static byte[] fromBase45(String text) throws CodeException {
@@ -245,18 +287,7 @@ public final class Codes {
         byte[] full = new byte[65];
         full[0] = 4;
         System.arraycopy(small, 1, full, 1, 32);
-        byte[] end = y.toByteArray();  // can have a zero in front, or be shorter
-        int length = Math.min(32, end.length);
-        System.arraycopy(end, end.length - length, full, 65 - length, length);
+        System.arraycopy(Keys.fixed(y.toByteArray()), 0, full, 33, 32);
         return full;
-    }
-
-    static PublicKey publicKey(byte[] point) throws GeneralSecurityException {
-        AlgorithmParameters parameters = AlgorithmParameters.getInstance("EC");
-        parameters.init(new ECGenParameterSpec("secp256r1"));
-        ECPoint w = new ECPoint(new BigInteger(1, Arrays.copyOfRange(point, 1, 33)),
-                new BigInteger(1, Arrays.copyOfRange(point, 33, 65)));
-        return KeyFactory.getInstance("EC").generatePublic(
-                new ECPublicKeySpec(w, parameters.getParameterSpec(ECParameterSpec.class)));
     }
 }

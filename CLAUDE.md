@@ -23,7 +23,7 @@ computer as Master. `prototype/gui` shows how the app should look and behave, fo
 | Changing joining, handing in, the QR code or Bluetooth | `prototype/demo/PROTOCOL.md` — byte formats, refusals and waiting times |
 | Changing a screen, text, tab or the behaviour of the GUI app | `prototype/gui/GUI-DESIGN.md` — numbered rules (G, B); new feedback goes into `prototype/gui/FEEDBACK.md` first |
 | Connecting the GUI app to the real card and Bluetooth code | `prototype/gui/GUI-DESIGN.md`, section 13 — what the contract and protocol must settle first |
-| Building anything for more than two teams, the join codes, or a phone as Game Master | `prototype/demo/next/CONTRACT.md` and `prototype/demo/next/PROTOCOL.md` — drafts of the next version; formats, hand-in rules and card handling are built in Python, the hunter's part also for Android, Bluetooth and the rest of the apps are not; section 8 of the contract has the decisions |
+| Building anything for more than two teams, the join codes, or a phone as Game Master | `prototype/demo/next/CONTRACT.md` and `prototype/demo/next/PROTOCOL.md` — drafts of the next version; formats, hand-in rules and card handling are built in Python, the hunter's and leader's parts also for Android, Bluetooth and the rest of the apps are not; section 8 of the contract has the decisions |
 | Setting up, running or demonstrating the Master or the demo app | `prototype/demo/README.md` — setup on Linux and Mac, demo steps, keys, what is and isn't tested on real hardware |
 | Installing an app on a phone, reading its log, or preparing a store release | `documentation/RUNBOOK-ANDROID.md` or `documentation/RUNBOOK-IOS.md` — commands per app, common problems, and what is still to decide for the stores |
 | Running a script on a real card, or judging what a card can do | `prototype/README.md` — which scripts write to the card, and the measured results |
@@ -49,7 +49,7 @@ computer as Master. `prototype/gui` shows how the app should look and behave, fo
 - **Python, Java and Swift must agree.** The Master and both demo apps each implement the card and message formats; change all three, and
   let `test_demo.py` check each app against the Master.
 - **No Android imports in the GUI's `engine/` or in the demo classes that `test_demo.py` compiles, nor in those
-  of `next/android/` that `test_hunter.py` compiles, and nothing iPhone-only in
+  of `next/android/` that `test_hunter.py` and `test_leader.py` compile, and nothing iPhone-only in
   `ios/CTFDemo/Core/`**: the tests build them on a computer.
 - **Every GUI text is in both `values/strings.xml` and `values-nl/strings.xml`**, never fixed in the code (G9).
 - **The app needs no internet and never asks for a name** (G3, G4). Players are children.
@@ -93,7 +93,7 @@ The phone announces itself over Bluetooth LE and the Master connects to it. Mess
 | `prototype/demo/ios/CTFDemo/Core/` | The same card and message code for iPhone, also built on a Mac by the tests |
 | `prototype/demo/next/codes.py`, `exchange.py` | Formats of the next version: codes, passes, tokens, messages |
 | `prototype/demo/next/cards.py` | Cards of the next version: preparing, restoring, adding to a team, loading and taking tokens |
-| `prototype/demo/next/android/` | The hunter's app of the next version: `Codes`, `Token`, `Taker` and `Player` without Android, `HunterActivity` the screen |
+| `prototype/demo/next/android/` | The app of the next version, for hunters (`Player`, `Taker`, `HunterActivity`) and leaders (`Leader`, `TeamCards`, `LeaderActivity`). Only `*Activity` and `KeystoreIdentity` use Android |
 | `prototype/demo/next/rules.py` | Rules of the next version: joining, handing in, counting, replacing a leader |
 | `prototype/demo/tests/test_demo.py` | Main test: cards and messages, with every connection cut |
 | `prototype/demo/tests/test_mac.py` | The Mac's window and Bluetooth link |
@@ -119,8 +119,15 @@ python3 prototype/demo/next/tests/test_cards.py    # or one kind at a time, such
 # The hunter's app against the Python version; the parts (formats, NTAG424, NTAG213 ...) can run at the same time
 python3 prototype/demo/next/tests/test_hunter.py "$JDK"
 
+# The leader's part of that app, in the same way and with the same parts
+python3 prototype/demo/next/tests/test_leader.py "$JDK"
+
 # A game on a Mac to try that app with: shows the join code, and prepares, loads and restores REAL cards. Ask first
-python3 prototype/demo/next/tests/phone_game.py
+python3 prototype/demo/next/tests/phone_game.py           # the phone is a hunter
+python3 prototype/demo/next/tests/phone_game.py leader    # the phone leads the hunted team; needs adb and the USB cable
+
+# Check a pile of REAL cards on the reader, one after another; only reads
+python3 prototype/demo/next/tests/check_cards.py
 
 # On a REAL card on the reader: writes to it and restores it. Ask first. Add --simulate NTAG424 to try the script itself
 python3 prototype/demo/next/tests/real_card.py look    # only reads; then chain, cut, pull or restore

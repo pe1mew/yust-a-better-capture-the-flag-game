@@ -11,8 +11,10 @@ it (43 and 158 breaks), and 60 seconds of loading and taking while the card was 
 with 20; none lost). Not yet on a real NTAG213 or 216 ([real_card.py](tests/real_card.py)). **Built for
 Android** ([android/](android)): the hunter's part, which scans the code, takes tokens and keeps them. The tests compare it with Python on
 simulated cards. On a Galaxy S9 it joined with the code and took a token from a real NTAG215 (0.14 s) and a real NTAG424 (0.45 s), after
-two taps that were too short. Not tried on a phone: a token that is only half taken, a new leader's code, and leaving a game.
-**Not built:** a Game Master who also leads a team, Bluetooth, and the rest of the apps. The demo and its tests follow the current
+two taps that were too short. Not tried on a phone: a token that is only half taken, a new leader's code, and leaving a game. Also built
+there: the leader's part, which joins, shows the code for players, adds cards and loads tokens, compared with Python in the same way. On a
+phone, only its first screen was looked at. **Not built:** a Game Master who also leads a team, Bluetooth, handing in, a leader
+who hunts, and the rest of the apps. The demo and its tests follow the current
 contract until this one is built; then it replaces the sections it names. Everything that isn't named stays as it is. Section 8 has the decisions of the project
 owner.
 
@@ -256,5 +258,7 @@ When the Game Master replaces a leader (G47):
   In the same way a hunter can claim a token that another hunters' team took (the first to hand in gets the point), or one that the Game
   Master cleared. It also works on purpose: tap, pull away early, and tap the card again later. And a forged receipt can erase a half taken
   token, because a phone can't check the signature of a flag.
+- If a new leader's phone doesn't get the **answer to its request to join**, it can ask again only while it still can scan the code, and the Game
+  Master doesn't show that code any more. The Game Master then has to replace the leader (N1).
 - What a **leader took while hunting** is only on that phone. If it breaks, or if the leader is replaced before handing in, those tokens
   don't count.

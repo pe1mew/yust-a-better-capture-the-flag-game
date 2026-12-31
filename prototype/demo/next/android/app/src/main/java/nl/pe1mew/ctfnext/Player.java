@@ -1,13 +1,7 @@
 package nl.pe1mew.ctfnext;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.nio.channels.FileChannel;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -15,20 +9,10 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * What the phone of a hunter or receiver keeps: the code that it scanned, and the tokens that it took. In one file, that is
- * replaced in one step: a change counts only once it is on the disk and was read back. If saving fails, nothing has changed.
- *
- * Only the very last step is different: if the folder can't be written to the disk, there is an error but the change stands.
+ * What the phone of a hunter or receiver keeps, in a GameFile: the code that it scanned, and the tokens that it took.
  */
 public final class Player {
     private static final String FIRST = "ctf-player 1", LAST = "end";
-
-    /** The phone could not save. Not an IOException: those mean that the card must be tapped again. */
-    public static final class StorageException extends RuntimeException {
-        StorageException(String message, Throwable cause) {
-            super(message, cause);
-        }
-    }
 
     /** This code can't be used here now. */
     public static final class NotAllowed extends Exception {
@@ -89,7 +73,7 @@ public final class Player {
         void apply(State state);
     }
 
-    private final File file;
+    private final GameFile file;
     private State state;
     private Codes.Code code;
 
@@ -98,26 +82,24 @@ public final class Player {
         if (code.kind != Codes.HUNTER && code.kind != Codes.RECEIVER) {
             throw new NotAllowed(Codes.Meaning.OTHER);
         }
-        if (file.exists()) {
-            throw new StorageException("there is already a game in this file", null);
-        }
         State state = new State();
         state.code = Ntag424.hex(code.bytes);
-        Player player = new Player(file, null);
+        Player player = new Player(new GameFile(file), null);
         player.save(state);
         return player;
     }
 
     /** Go on after the app was closed. A file that can't be read is never replaced: there may be tokens in it. */
-    public static Player open(File file) {
+    public static Player open(File path) {
+        GameFile file = new GameFile(path);
         try {
-            return new Player(file, State.read(onDisk(file)));
+            return new Player(file, State.read(file.read()));
         } catch (IOException | RuntimeException e) {
-            throw new StorageException("the saved game can't be read", e);
+            throw new GameFile.StorageException("the saved game can't be read", e);
         }
     }
 
-    private Player(File file, State state) {
+    private Player(GameFile file, State state) {
         this.file = file;
         this.state = state;
         if (state != null) {
@@ -164,15 +146,23 @@ public final class Player {
                 text.append(line).append('\n');
             }
         }
+        file.leave(kept, text + LAST + "\n");
+    }
+
+    /** The same for a saved game that open() can't read: every line with a token stays, and the rest goes. */
+    public static void leaveDamaged(File path, File kept) {
+        GameFile file = new GameFile(path);
+        StringBuilder text = new StringBuilder("ctf-left 1\n");
         try {
-            write(kept, text + LAST + "\n");
-            syncFolder();
-            Files.deleteIfExists(temporary().toPath());
-            Files.delete(file.toPath());
-            syncFolder();
+            for (String line : file.read().split("\n")) {
+                if (line.matches("token [0-9a-f]+ [01]|taking [0-9a-f]+ [0-9a-f]+")) {
+                    text.append(line).append('\n');
+                }
+            }
         } catch (IOException e) {
-            throw new StorageException("the phone could not leave the game", e);
+            throw new GameFile.StorageException("the saved game can't be read at all", e);
         }
+        file.leave(kept, text + LAST + "\n");
     }
 
     public synchronized int count() {
@@ -247,44 +237,11 @@ public final class Player {
         }
     }
 
-    private static String onDisk(File file) throws IOException {
-        return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
-    }
-
     private void save(State draft) {
-        try {
-            if (state != null && !onDisk(file).equals(state.text())) {
-                throw new IOException("something else changed the file");
-            }
-            Codes.Code changed = parsed(draft);
-            write(temporary(), draft.text());
-            Files.move(temporary().toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        Codes.Code changed = parsed(draft);
+        file.replace(state == null ? null : state.text(), draft.text(), () -> {
             state = draft;
             code = changed;
-            syncFolder();
-        } catch (IOException e) {
-            throw new StorageException("the phone could not save", e);
-        }
-    }
-
-    private File temporary() {
-        return new File(file.getPath() + ".tmp");
-    }
-
-    private static void write(File to, String text) throws IOException {
-        try (FileOutputStream out = new FileOutputStream(to)) {
-            out.write(text.getBytes(StandardCharsets.UTF_8));
-            out.getFD().sync();
-        }
-        if (!onDisk(to).equals(text)) {
-            throw new IOException("the file could not be read back");
-        }
-    }
-
-    /** Otherwise a power cut could still bring the old file back. */
-    private void syncFolder() throws IOException {
-        try (FileChannel folder = FileChannel.open(file.getAbsoluteFile().getParentFile().toPath(), StandardOpenOption.READ)) {
-            folder.force(true);
-        }
+        });
     }
 }

@@ -2,7 +2,8 @@
 
 The formats that go with the [next contract](CONTRACT.md). **Draft, 31 December 2026.** The formats are built in
 Python and tested: [codes.py](codes.py) for sections 1 and 2, and [exchange.py](exchange.py) for the rest, with worked examples in
-[tests/examples.json](tests/examples.json). The hunter's app in [android/](android) uses sections 1 and 2; the demo follows the current [PROTOCOL.md](../PROTOCOL.md).
+[tests/examples.json](tests/examples.json). The app in [android/](android) uses sections 1 and 2, and of 3 and 4 the message with
+which a leader joins, but not yet over Bluetooth; the demo follows the current [PROTOCOL.md](../PROTOCOL.md).
 
 What stays: section 2 of the current protocol (cards and taking a token), with the changes in sections 2 and 3 of the next contract. What
 changes: step 2 of taking a token (C18 of the contract), a token has version 3 (section 2), page 15 of a tag starts with `43 46 03`, and `tests/examples.json` has a

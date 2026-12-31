@@ -7,7 +7,7 @@ import java.util.Arrays;
 /** The normal game card: the token is behind key 3, and the public status is separate. */
 public final class Ntag424Card implements GameCard {
     private static final int ONBOARDED = 0x42, REFUSED_KEY = 0x91AE;
-    private static final int STATUS_FILE = 2, STATUS_OFFSET = 253, STATUS_FORMAT = 1, EMPTY = 1;
+    private static final int STATUS_FILE = 2, STATUS_OFFSET = 253, STATUS_FORMAT = 1, EMPTY = 1, CARRIES = 2;
     private static final int TOKEN_FILE = 3, FILE_SIZE = 128;
     private final Ntag424 card;
     private byte[] status = new byte[3];
@@ -60,9 +60,44 @@ public final class Ntag424Card implements GameCard {
 
     @Override
     public void empty() throws IOException, GeneralSecurityException, Ntag424.CardException {
-        card.write(TOKEN_FILE, new byte[FILE_SIZE]);
-        if (!Arrays.equals(card.read(TOKEN_FILE, FILE_SIZE), new byte[FILE_SIZE])) {
-            throw new IOException("the card is not empty yet");
+        write(new byte[0]);
+    }
+
+    @Override
+    public void write(byte[] token) throws IOException, GeneralSecurityException, Ntag424.CardException {
+        byte[] contents = Arrays.copyOf(Ntag424.join(new byte[]{(byte) token.length}, token), FILE_SIZE);
+        card.write(TOKEN_FILE, contents);
+        if (!Arrays.equals(card.read(TOKEN_FILE, FILE_SIZE), contents)) {
+            throw new IOException("the card did not store what was written");
+        }
+    }
+
+    @Override
+    public int team() {
+        return status.length == 3 && status[0] == STATUS_FORMAT ? status[1] & 0xFF : -1;
+    }
+
+    @Override
+    public byte[] message() {
+        return new byte[0];
+    }
+
+    @Override
+    public boolean lostItsMark() {
+        return false;
+    }
+
+    @Override
+    public void show(int team, boolean carries) throws IOException, GeneralSecurityException, Ntag424.CardException {
+        byte[] wanted = {STATUS_FORMAT, (byte) team, (byte) (carries ? CARRIES : EMPTY)};
+        if (Arrays.equals(status, wanted)) {
+            return;
+        }
+        card.write(STATUS_FILE, STATUS_OFFSET, wanted);
+        card.select();  // ends the login: anyone must be able to read it
+        status = card.readPublic(STATUS_FILE, STATUS_OFFSET, 3);
+        if (!Arrays.equals(status, wanted)) {
+            throw new IOException("the public status is not right yet");
         }
     }
 
