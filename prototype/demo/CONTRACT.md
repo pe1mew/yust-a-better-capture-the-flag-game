@@ -287,5 +287,7 @@ open during a game.
 
 ### To test before it is final
 
-- That an iPhone shows the message on both kinds of card. Android does: tested with an NTAG215 and an NTAG424 DNA, both onboarded.
 - That the app still reads game cards as fast as before.
+
+Already tested, on onboarded cards: Android shows the link from an NTAG215 and an NTAG424 DNA, and an iPhone XR from an NTAG21x tag and an
+NTAG424 DNA (31 December 2026).

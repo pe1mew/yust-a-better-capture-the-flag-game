@@ -74,7 +74,7 @@ that layout, one real NTAG215 went through everything: onboarded, loaded, taken 
 it was. The NTAG213 and 216 are tested in simulation only.
 
 The lost and found link works on real cards: with the app closed, the Android phone opened the page from an NTAG215 and from an NTAG424
-DNA, both onboarded.
+DNA, both onboarded. An iPhone XR shows the link from both kinds of card too.
 
 A finding for every Android app that reads cards: after the demo app had been open, the phone beeped at a card but no longer opened the
 page. While it is open, the app asks Android to send all cards to it (`enableForegroundDispatch`). When it closes, Android can refuse to
@@ -92,7 +92,7 @@ The phone checked a card, joined as a hunter with the QR, took a token from an N
 the card was pulled away on purpose, and handed in both at once. Each was counted once. Joining as a collector was not tried on it, nor a
 Linux Master.
 
-Not tested at all: the lost and found link on an iPhone, NTAG213 and 216, other shapes than cards, phones other than the Galaxy S23, the Galaxy S9 and the iPhone XR, a copy on a tag with a changeable UID, the longest waiting times, a large hand-in, and two
+Not tested at all: NTAG213 and 216, other shapes than cards, phones other than the Galaxy S23, the Galaxy S9 and the iPhone XR, a copy on a tag with a changeable UID, the longest waiting times, a large hand-in, and two
 phones handing in at once.
 
 ## Demo steps

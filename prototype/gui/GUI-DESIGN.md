@@ -460,7 +460,7 @@ and has no more changes.
 ## 13. What this changes in the game
 
 To settle in the [contract](../demo/CONTRACT.md) and protocol before real functions are filled in. It doesn't affect the
-behavioural app.
+behavioural app. There is a [draft](../demo/next/CONTRACT.md) that settles these points. Its decisions are made; it is not built yet.
 
 - **One code for all hunters** holds the token file key, which the contract now says is never in a QR code. A photo of the code can
   be misused with a modified app, for as long as that game lasts.

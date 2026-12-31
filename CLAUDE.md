@@ -23,6 +23,7 @@ computer as Master. `prototype/gui` shows how the app should look and behave, fo
 | Changing joining, handing in, the QR code or Bluetooth | `prototype/demo/PROTOCOL.md` — byte formats, refusals and waiting times |
 | Changing a screen, text, tab or the behaviour of the GUI app | `prototype/gui/GUI-DESIGN.md` — numbered rules (G, B); new feedback goes into `prototype/gui/FEEDBACK.md` first |
 | Connecting the GUI app to the real card and Bluetooth code | `prototype/gui/GUI-DESIGN.md`, section 13 — what the contract and protocol must settle first |
+| Building anything for more than two teams, the join codes, or a phone as Game Master | `prototype/demo/next/CONTRACT.md` and `prototype/demo/next/PROTOCOL.md` — drafts of the next version, not built; section 8 of the contract has the decisions |
 | Setting up, running or demonstrating the Master or the demo app | `prototype/demo/README.md` — setup on Linux and Mac, demo steps, keys, what is and isn't tested on real hardware |
 | Running a script on a real card, or judging what a card can do | `prototype/README.md` — which scripts write to the card, and the measured results |
 | Deciding on game rules, roles or scoring | `design/game1.md`, section 2 — decisions so far. Where it differs from `prototype/gui/GUI-DESIGN.md`, the GUI design is newer (seven teams, receiver instead of collector) |

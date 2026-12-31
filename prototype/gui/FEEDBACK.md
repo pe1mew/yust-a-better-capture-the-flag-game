@@ -7,6 +7,16 @@ in one go.
 
 Hunting mode (G55 to G59), copied cards (G60 and G61), and lost and found (G62 and G63). Decided on 30 December 2026.
 
+## To work in: from the next contract
+
+*31 December 2026. These follow from the decisions in the [draft contract](../demo/next/CONTRACT.md), and are not in the design or the app yet.*
+
+- After **Replace leader** (G47), the hunters scan the new leader's code. They keep their tokens, and hand in everything again. Receivers don't
+  have to scan again. Both phones and Help must say so.
+- In **Teams**, a team can be "unknown" besides hunted or hunters, until the leader's phone has been near the Game Master.
+- A code that is refused because of its time can also mean that a phone's clock is wrong. The message should say that too.
+- Still to design: a copy of the Game Master's keys, for when that phone breaks.
+
 ## Artwork
 
 *29 December 2026. After the behaviour is accepted.*
@@ -25,8 +35,9 @@ The name is still to do.
 ## To test
 
 - Hunting mode in the dark: the brightness, whether the vibrations can be told apart through clothing, and what it costs in battery.
-- The lost and found link on an iPhone. The iPhone app comes after the design is accepted.
 - A real NTAG213; a few will be bought. The NTAG216 stays untested.
+
+The lost and found link works on an iPhone XR, from both kinds of card. The iPhone version of this app comes after the design is accepted.
 
 Already seen on a Galaxy S23: the new screens of version 3 in Dutch with the light theme, and most of them in English with the dark theme.
 Not viewed: a card of another game, and hunting mode for the receiver and the leader. The vibrations, including the warning of the power
