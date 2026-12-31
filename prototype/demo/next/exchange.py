@@ -29,6 +29,7 @@ HUNTED, HUNTERS = 1, 2
 MAX_TOKENS = 500
 
 PASS_SIZE = codes.PASS_FIELDS.size
+SEQUENCE_SIZE = 4
 RESULT = struct.Struct(">BIB")  # team, number, status
 # kind, status, team, leader number, limit, start, end, token file key, join key, team private key, N
 JOINED_FIELDS = struct.Struct(">BBBBHII16s32s32sB")
@@ -181,6 +182,9 @@ class Incoming:
 
 
 # --- contents -----------------------------------------------------------------------------------
+#
+# sequence: counts up for every message that a phone makes, also when it tries again. The phone stores it before sending. It keeps an
+# old message, sent again by someone else, from changing what a team has handed in or what kind of team it is.
 
 @dataclass(frozen=True)
 class JoinRequest:
@@ -195,36 +199,39 @@ class JoinRequest:
 @dataclass(frozen=True)
 class TeamKind:
     """A leader tells the Game Master whether the team is hunted or hunts."""
+    sequence: int
     team: int
     leader: int
     kind: int
 
     def to_bytes(self):
-        return bytes([TEAM_KIND, self.team, self.leader, self.kind])
+        return bytes([TEAM_KIND]) + self.sequence.to_bytes(4) + bytes([self.team, self.leader, self.kind])
 
 
 @dataclass(frozen=True)
 class HandIn:
     """A hunter to the leader, or a receiver to the Game Master."""
     more: bool
+    sequence: int
     entry: Pass
     phone: bytes
     tokens: tuple
 
     def to_bytes(self):
-        return bytes([HAND_IN, self.more]) + self.entry.to_bytes() + self.phone + _pack_tokens(self.tokens)
+        return bytes([HAND_IN, self.more]) + self.sequence.to_bytes(4) + self.entry.to_bytes() + self.phone + _pack_tokens(self.tokens)
 
 
 @dataclass(frozen=True)
 class LeaderHandIn:
     """A leader to the Game Master. It holds no phone key: the Game Master knows the one of each leader."""
     more: bool
+    sequence: int
     team: int
     leader: int
     tokens: tuple
 
     def to_bytes(self):
-        return bytes([LEADER_HAND_IN, self.more, self.team, self.leader]) + _pack_tokens(self.tokens)
+        return bytes([LEADER_HAND_IN, self.more]) + self.sequence.to_bytes(4) + bytes([self.team, self.leader]) + _pack_tokens(self.tokens)
 
 
 def _pack_tokens(tokens):
@@ -251,14 +258,15 @@ def read_content(content):
     kind, size = content[0] if content else None, len(content)
     if kind == JOIN and size == 1 + INVITE_SIZE + POINT_SIZE:
         return JoinRequest(content[1:1 + INVITE_SIZE], content[1 + INVITE_SIZE:])
-    if kind == TEAM_KIND and size == 4 and content[3] in (HUNTED, HUNTERS):
-        return TeamKind(*content[1:])
-    header = 2 + PASS_SIZE + POINT_SIZE
+    if kind == TEAM_KIND and size == 1 + SEQUENCE_SIZE + 3 and content[-1] in (HUNTED, HUNTERS):
+        return TeamKind(int.from_bytes(content[1:5]), *content[5:])
+    start = 2 + SEQUENCE_SIZE
+    sequence, header = int.from_bytes(content[2:start]), start + PASS_SIZE + POINT_SIZE
     if kind == HAND_IN and size > header:
-        return HandIn(_read_more(content[1]), Pass.read(content[2:2 + PASS_SIZE]), content[2 + PASS_SIZE:header],
+        return HandIn(_read_more(content[1]), sequence, Pass.read(content[start:start + PASS_SIZE]), content[start + PASS_SIZE:header],
                       _read_tokens(content[header:]))
-    if kind == LEADER_HAND_IN and size > 4:
-        return LeaderHandIn(_read_more(content[1]), content[2], content[3], _read_tokens(content[4:]))
+    if kind == LEADER_HAND_IN and size > start + 2:
+        return LeaderHandIn(_read_more(content[1]), sequence, content[start], content[start + 1], _read_tokens(content[start + 2:]))
     raise MessageError("unknown kind of message or wrong length; is the app up to date?")
 
 

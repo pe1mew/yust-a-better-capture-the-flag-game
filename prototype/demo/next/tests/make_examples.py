@@ -53,8 +53,13 @@ def joined():
     return x.Joined(TEAM, LEADER, 300, START, END, FILE_KEY, JOIN_KEY, secret(f"team {TEAM}"), ANIMALS, tuple(TEAM_KEYS.values()), LINK)
 
 
+def leader_key(team, leader):
+    """The join key of that leader."""
+    return JOIN_KEY if (team, leader) == (TEAM, LEADER) else secret(f"join key {team} {leader}")
+
+
 def token(team, leader=0, counter=7):
-    return c.make_token(key(f"team {team}"), team, leader, counter, NOW, UID)
+    return c.make_token(key(f"team {team}"), leader_key(team, leader), team, leader, counter, NOW, UID)
 
 
 def exchange(name, receiver, phone, content, answer):
@@ -70,17 +75,47 @@ def exchange(name, receiver, phone, content, answer):
             "message_private_key": secret(name).hex(), "message_public_key": message_public.hex(),
             "message_aes_key": first.hex(), "answer_aes_key": second.hex(),
             "content": content.hex(), "message": message.hex(), "message_parts": len(x.parts(message)),
-            "answer_plain": answer.hex(), "answer": seal(answer), "refusal": seal(bytes([x.REFUSAL, x.NOT_ALLOWED]))}
+            "answer_plain": answer.hex(), "answer": seal(answer),
+            "refusal_plain": bytes([x.REFUSAL, x.NOT_ALLOWED]).hex(), "refusal": seal(bytes([x.REFUSAL, x.NOT_ALLOWED]))}
 
 
 def example_code(code):
     return {"text": c.code_text(code), "bytes": code.to_bytes().hex()}
 
 
+def refused_codes():
+    """Codes that an app must refuse, with why. "now" is the time of the examples."""
+    hunter, leader = player_code(c.HUNTER).to_bytes(), leader_code().to_bytes()
+    text = lambda data: "CTF6:" + c.to_base45(data)  # noqa: E731
+    with_address = lambda start, rest: text(  # noqa: E731
+        player_code(c.HUNTER, 7, "").to_bytes()[:-1] + bytes([len(rest) + 1, start]) + rest)
+    late = c.PlayerCode(**{**vars(player_code(c.HUNTER)), "entry": c.Pass.make(JOIN_KEY, c.HUNTER, TEAM, LEADER, NOW - 121)})
+    return [{"text": bad, "why": why} for bad, why in (
+        (c.code_text(late), c.WRONG_TIME), ("CTF7:" + c.to_base45(hunter), c.OTHER_VERSION), (text(b"\4" + hunter[1:]), c.OTHER_VERSION),
+        ("https://example.org/ctf", c.NOT_A_CODE), (text(hunter + b"\0"), c.DAMAGED), (text(hunter[:-1]), c.DAMAGED),
+        (text(hunter[:51] + b"\2" + b"\xff" * 32 + hunter[84:]), c.DAMAGED), (text(leader[:1] + bytes(4) + leader[5:]), c.DAMAGED),
+        (text(hunter[:86] + hunter[85:86] + hunter[87:]), c.DAMAGED), (text(leader[:9] + b"\10" + leader[10:]), c.DAMAGED),
+        *((with_address(start, rest), c.DAMAGED) for start, rest in (
+            (4, b"scouts/x"), (4, b"example."), (2, b"/x"), (4, b"WWW.example.org"), (3, b"example.org"))))]
+
+
+def refused_tokens():
+    good = token(1)
+    old = b"\2" + good[1:25]
+    zero = c.TOKEN_FIELDS.pack(c.TOKEN_VERSION, 1, 0, NOW, UID, bytes(8))
+    return [{"token": bad.hex(), "why": why} for bad, why in (
+        (good[:-1] + bytes([good[-1] ^ 1]), "signature not valid"), (zero + c.sign(key("team 1"), zero), "counter 0"),
+        (old + c.sign(key("team 1"), old), "version of the current contract"))]
+
+
+def in_parts(data, size):
+    return {"most_at_once": size, "data": data.hex(), "parts": [part.hex() for part in x.parts(data, size)]}
+
+
 def main():
-    captured, own = (token(1), token(3, 2, c.MAX_COUNTER)), (token(TEAM, LEADER),)
+    captured, own = (token(1), token(3, 200, c.MAX_COUNTER)), (token(TEAM, LEADER),)
     hunter, receiver = player_code(c.HUNTER), player_code(c.RECEIVER)
-    answer = lambda kind, tokens: x.results_answer(kind, tokens, [x.ACCEPTED, x.ALREADY_ACCEPTED][:len(tokens)])  # noqa: E731
+    answer = lambda kind, tokens: x.results_answer(kind, tokens, [x.ACCEPTED, x.REFUSED][:len(tokens)])  # noqa: E731
     examples = {
         "note": "Throwaway keys, for testing implementations only. Signatures are random, so a new app makes different but "
                 "equally valid ones.",
@@ -90,25 +125,37 @@ def main():
         "team_private_key": secret(f"team {TEAM}").hex(),
         "leader_code": example_code(leader_code()), "hunter_code": example_code(hunter), "receiver_code": example_code(receiver),
         "receiver_code_without_link": example_code(player_code(c.RECEIVER, 2, "")),
+        "hunter_code_4_teams_www_address": example_code(player_code(c.HUNTER, 4, "https://www.example.org")),
+        "hunter_code_longest_address": example_code(player_code(c.HUNTER, 7, "https://example.org/".ljust(44, "x"))),
+        "refused_codes": refused_codes(),
         "hunter_pass": hunter.entry.to_bytes().hex(), "receiver_pass": receiver.entry.to_bytes().hex(),
-        "tokens": [{"team": t, "leader_number": n, "counter": i, "issued": NOW, "card_uid": UID.hex(), "token": data.hex()}
-                   for (t, n, i), data in zip(((1, 0, 7), (3, 2, c.MAX_COUNTER), (TEAM, LEADER, 7)), captured + own)],
+        "tokens": [{"team": t, "leader_number": n, "counter": i, "issued": NOW, "card_uid": UID.hex(),
+                    "join_key": leader_key(t, n).hex(), "mark": data[17:25].hex(), "token": data.hex()}
+                   for (t, n, i), data in zip(((1, 0, 7), (3, 200, c.MAX_COUNTER), (TEAM, LEADER, 7)), captured + own)],
+        "refused_tokens": refused_tokens(),
         "announcements": [{"kind": a.kind, "team": a.team, "score": a.score, "uuid": a.uuid()} for a in (
             x.Announcement(x.MASTER_JOIN, 0, hunter.game), x.Announcement(x.MASTER_RECEIVES, 0, hunter.game),
-            x.Announcement(x.LEADER_RECEIVES, TEAM, hunter.game, 12), x.Announcement(x.RECEIVER_SCORE, TEAM, hunter.game),
+            x.Announcement(x.LEADER_RECEIVES, TEAM, hunter.game, 12), x.Announcement(x.LEADER_RECEIVES, 7, hunter.game),
+            x.Announcement(x.RECEIVER_SCORE, TEAM, hunter.game, x.NOT_TOLD - 1), x.Announcement(x.RECEIVER_SCORE, TEAM, hunter.game),
             x.Announcement(x.LEADER_SHOWS_CODE, TEAM, hunter.game))],
         "join": exchange("join message", "game master", "leader phone", x.JoinRequest(INVITE, public("leader phone")).to_bytes(),
                          joined().to_bytes()),
-        "team_kind": exchange("kind message", "game master", "leader phone", x.TeamKind(TEAM, LEADER, x.HUNTERS).to_bytes(),
+        "join_refused": exchange("late join message", "game master", "leader phone",
+                                 x.JoinRequest(bytes(16), public("leader phone")).to_bytes(),
+                                 x.NOT_JOINED),
+        "team_kind": exchange("kind message", "game master", "leader phone", x.TeamKind(1, TEAM, LEADER, x.HUNTERS).to_bytes(),
                               x.KIND_STORED),
         "hunter_hand_in": exchange("hunter message", "leader message", "hunter phone",
-                                   x.HandIn(False, hunter.entry, public("hunter phone"), captured).to_bytes(),
+                                   x.HandIn(False, 5, hunter.entry, public("hunter phone"), captured).to_bytes(),
                                    answer(x.HAND_IN, captured)),
         "receiver_hand_in": exchange("receiver message", "game master", "receiver phone",
-                                     x.HandIn(False, receiver.entry, public("receiver phone"), own).to_bytes(),
+                                     x.HandIn(False, 300, receiver.entry, public("receiver phone"), own).to_bytes(),
                                      answer(x.HAND_IN, own)),
         "leader_hand_in": exchange("leader's hand-in", "game master", "leader phone",
-                                   x.LeaderHandIn(True, TEAM, LEADER, captured).to_bytes(), answer(x.LEADER_HAND_IN, captured)),
+                                   x.LeaderHandIn(True, 2, TEAM, LEADER, captured).to_bytes(), answer(x.LEADER_HAND_IN, captured)),
+        "empty_hand_in": exchange("empty hand-in", "game master", "leader phone", x.LeaderHandIn(False, 3, TEAM, LEADER, ()).to_bytes(),
+                                  answer(x.LEADER_HAND_IN, ())),
+        "in_parts": [in_parts(secret("parts") * 40, 500), in_parts(secret("parts") * 3, 20)],
         "unreadable": x.UNREADABLE.hex(),
     }
     (HERE / "examples.json").write_text(json.dumps(examples, indent=2) + "\n")

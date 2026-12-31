@@ -460,10 +460,11 @@ and has no more changes.
 ## 13. What this changes in the game
 
 To settle in the [contract](../demo/CONTRACT.md) and protocol before real functions are filled in. It doesn't affect the
-behavioural app. There is a [draft](../demo/next/CONTRACT.md) that settles these points. Its decisions are made; it is not built yet.
+behavioural app. There is a [draft](../demo/next/CONTRACT.md) that settles these points. Its decisions are made, and its formats and rules are
+built in Python; the cards and apps are not.
 
 - **One code for all hunters** holds the token file key, which the contract now says is never in a QR code. A photo of the code can
-  be misused with a modified app, for as long as that game lasts.
+  be misused with a modified app, for as long as the keys of those cards are used.
 - **The codes for joining also hold the web address** (G64), at most 48 characters. The app accepts only an `https` address, by the same
   rules as for the Game Master.
 - **Hunters have no signed grant of their own**, because nothing goes back to the leader. The hunters' code must hold something that

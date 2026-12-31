@@ -70,6 +70,7 @@ prototype/
     android/                         the demo app: Capture (cards), Exchange (messages), MessageServer (Bluetooth)
     ios/                             the same app for iPhone: CTFDemo/Core (cards, messages) and CTFDemo/Phone (NFC, Bluetooth, screen)
     tests/                           Master and app code against each other, on simulated cards and connections
+    next/                            the next version: drafts, formats and rules in Python with tests, and trial apps
   gui/
     android/…/engine/       behaviour without Android; Ports.java is the border with the outside world
     android/…/sim/          the pretended outside world; the demo's real functions should replace it

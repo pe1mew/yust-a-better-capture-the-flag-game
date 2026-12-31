@@ -32,7 +32,7 @@ For one phone. Shown by the Game Master.
 
 The invite stays the same while the code is refreshed, until a phone uses it or the leader is replaced.
 
-The app checks that the game ID belongs to the key, and then joins over Bluetooth (section 4).
+The app checks that the team is 1 to 7 and that the game ID belongs to the key, and then joins over Bluetooth (section 4).
 
 ### Hunters' and receivers' code
 
@@ -54,10 +54,15 @@ For any number of phones. Shown by the leader. *N* is the number of teams.
 | 85 to 84 + *N* | The animal of each team, from team 1 |
 | then 33 each | Public team keys. Hunter: of all other teams, in order. Receiver: of the own team only |
 | then 1 | Length of the rest, 0 for no web address |
-| the rest | The web address: a byte for the first part (`04` = `https://`, `02` = `https://www.`), then at most 36 characters |
+| the rest | The web address, see below |
 
 In a receiver's code, the app checks that the game ID belongs to the Game Master's key, as in the leader's code. A hunter's phone can't check
-it. It also refuses a team above *N*, an unknown animal, and an end that isn't after the start.
+it. It also refuses a team above *N*, an unknown animal, two teams with the same animal, and an end that isn't after the start.
+
+**Web address:** a byte for the first part (`04` = `https://`, `02` = `https://www.`), then at most 36 characters, each a byte from 33 to 126.
+Only `https`. The name of the site, up to the first `/` and with `www.` included, must have a dot that isn't at its start or end. An address
+that starts with `https://www.`, in upper or lower case, is always written with `02`. The
+reader refuses what a writer may not write; otherwise a leader could store an address that no code can hold.
 
 Animals: 1 fox, 2 owl, 3 frog, 4 tiger, 5 bear, 6 wolf, 7 bee, 8 rabbit, 9 eagle, 10 hedgehog, 11 squirrel, 12 turtle.
 
@@ -87,6 +92,17 @@ replaced, the Game Master also checks that the time is at most 2 minutes after t
 
 The join key is 32 random bytes. The Game Master makes one for each leader.
 
+### Mark of a token
+
+A token is 89 bytes: version 3 (1) || team (1) || leader number (1) || counter (3) || time made (4) || card UID (7) || *mark* (8) || signature
+by the team key over the first 25 bytes (64).
+
+The counter is at least 1.
+
+*mark* = first 8 bytes of HMAC-SHA256(join key, `"ctf-token-3"` || bytes 0 to 16 of the token)
+
+Only the Game Master can check it, with the join key of that team and leader number, and compares in constant time.
+
 ## 3. Bluetooth LE
 
 **The one who receives announces itself, and the one who has something to send connects.** That is the other way round from the demo, where the
@@ -103,7 +119,7 @@ An iPhone can only announce service UUIDs, so the information is in the UUID its
 | `KK` | Kind, see below |
 | `TT` | Team, or 0 for the Game Master |
 | `GGGGGGGG` | Game ID |
-| `VVVV` | Number of tokens received, for kinds 3 and 4, at most `FFFE`. `FFFF` = not told, and for all other kinds |
+| `VVVV` | Number of tokens received, for kinds 3 and 4, at most `FFFE`. Tokens with the same number count once. `FFFF` = not told, and for all other kinds |
 
 | Kind | Who | When | Can be connected to |
 |---|---|---|:-:|
@@ -113,7 +129,8 @@ An iPhone can only announce service UUIDs, so the information is in the UUID its
 | 4 | Receiver | Only the score for a scoreboard (G53) | no |
 | 5 | Leader | Showing the code for players | no |
 
-- Look for UUIDs that start with `7c9e0010-5a1d-4c3b`, and ignore a kind that you don't know.
+- Look for UUIDs that start with `7c9e0010-5a1d-4c3b`, in upper or lower case: an iPhone gives capitals. Ignore a kind that you don't know, and
+  a team that doesn't fit: 0 for kinds 1 and 2, and 1 to 7 for the others.
 - Announcements are not signed: anyone can imitate one. They only help to find the right phone; the encryption protects the contents.
 - They show who is near. Another team could notice a receiver or leader in the dark this way, so the score can be switched off (G53). A
   receiver then announces nothing.
@@ -130,14 +147,15 @@ After connecting, the service always has the same UUID:
 | `7c9e0013-…` | Select a part of the answer: part number, 2 bytes | Write with response |
 | `7c9e0014-…` | The selected part of the answer. Empty: not ready yet | Read |
 
-- Every part, of a message or an answer, is: part number (2) || number of parts (2) || data. A part is at most 500 bytes, and no longer than
-  the connection can write at once.
+- Every part, of a message or an answer, is: part number (2) || number of parts (2) || data (at least 1 byte). A part is at most 500 bytes with this header,
+  and no longer than the connection can write at once.
 - The sender writes the whole message, selects part 0 of the answer, and reads. While the value is empty, it waits 0.2 s and reads again.
 - Part 0 of a message starts from the beginning and forgets any earlier message of that phone. An iPhone isn't told when a connection
   starts.
-- Parts come in order, all with the same number of parts. After a wrong part, only part 0 is accepted.
+- Parts come in order, all with the same number of parts. After a wrong part, or a message that is too large, the write fails, and only part 0
+  is accepted. There is no answer. Selecting a part that doesn't exist fails too.
 - The receiver keeps every connection apart, so that several phones can hand in at once. It refuses a message of
-  more than 64 kB; the largest hand-in is about 45 kB.
+  more than 64 kB (65,536 bytes); the largest hand-in is about 45 kB.
 - Reads can come in pieces with a growing offset.
 
 ### Encryption
@@ -160,9 +178,9 @@ receiver stores the result before it makes the answer available, and the sender 
 
 | Reason | Meaning |
 |---|---|
-| 1 | Not understood: unknown kind or wrong length |
+| 1 | Not understood: unknown kind, wrong length, more than 500 tokens, or another value than 0 and 1 for *more*, or 1 and 2 for the kind of team. Also a kind that this phone doesn't receive |
 | 2 | Not signed by the phone it claims to be from |
-| 3 | The pass is not valid here, or this is not the current leader |
+| 3 | The pass is not valid here, also when its role doesn't fit (a leader takes hunters, the Game Master receivers), or this is not the current leader |
 | 5 | The receiver has a problem, such as a full disk |
 
 A receiver that can't read a message answers with one part, not encrypted: `FF FF 00 00 04`. Anyone could send that, so the sender shows it
@@ -182,6 +200,23 @@ and keeps looking until its time is over.
 
 These are proposals, not measured. A broken connection is never harmful: the sender changes nothing without an answer, and a repeated message
 gets the same result.
+
+### Checking an answer
+
+The sender checks the whole answer before it changes anything. If a check fails, it changes nothing and tries again, as after a broken
+connection.
+
+- A hand-in: the same kind, exactly the tokens that were sent, in the same order, and only the statuses of section 5.
+- Joining: the same length as its fields say, team 1 to *N*, the rules for animals, times and the web address of section 1, only valid public
+  keys, and a private key that belongs to the public key of the own team.
+- Hunted or hunters: exactly `07 01`.
+
+### Sequence number
+
+Every message of kinds 5, 6 and 7 has a **sequence number** of 4 bytes. It counts up for every message that a phone makes, and is stored before
+it is used. It starts at 1 with a new phone key or in a new game, and **goes on counting when the phone leaves a game and joins the same one
+again**: otherwise the Game Master takes its messages for old ones. A phone that tries again makes a new message with a new number. It makes a message, with its
+number, only after the answer to the one before, also when something else is sent in between. The Game Master uses it for H10; a leader ignores it.
 
 ## 4. A leader joins
 
@@ -215,7 +250,7 @@ code.
 
 ### Hunted or hunters
 
-- *content* = `07` || team (1) || leader number (1) || 1 = hunted, 2 = hunters
+- *content* = `07` || sequence number (4) || team (1) || leader number (1) || 1 = hunted, 2 = hunters
 - *plain answer* = `07` || 1
 
 Signed with the leader's phone key, which the Game Master knows. The leader's phone sends it after the choice and after every change, as long
@@ -225,11 +260,11 @@ as it finds the Game Master's announcement. If that fails, nothing is wrong: the
 
 **With a pass**, from a hunter to the leader (announcement 3), or from a receiver to the Game Master (announcement 2):
 
-- *content* = `05` || more (1) || pass (23) || public phone key (65) || number of tokens (2) || tokens (89 each)
+- *content* = `05` || more (1) || sequence number (4) || pass (23) || public phone key (65) || number of tokens (2) || tokens (89 each)
 
 **By a leader** to the Game Master (announcement 2):
 
-- *content* = `06` || more (1) || team (1) || leader number (1) || number of tokens (2) || tokens (89 each)
+- *content* = `06` || more (1) || sequence number (4) || team (1) || leader number (1) || number of tokens (2) || tokens (89 each)
 
 *more* is 1 if another message follows, and 0 for the last one. A message has at most 500 tokens, and may have none.
 
@@ -242,13 +277,14 @@ as it finds the Game Master's announcement. If that fails, nothing is wrong: the
 | 3 | Refused: not valid, or not one that this role may hand in |
 
 The answer lists exactly the tokens that were sent, in the same order. The phone then marks them as handed in, whatever their status, but
-keeps them until the player leaves the game (T8).
+keeps them (T8).
 
 - The receiver checks the signature of the message: with the phone key in the message for kind 5, and with the stored phone key of the
   current leader for kind 6.
 - A pass belongs to no phone in particular, so everyone who scanned the code can use it. The phone key only makes sure that repeating gives
   the same status.
-- A leader first merges the own captured tokens (G39) with those of the hunters, and hands in each number once.
+- A leader first merges the own captured tokens (G39) with those of the hunters, and hands in each once. Two tokens with
+  the same number but other bytes both go (T13).
 
 ## 6. To test before it is final
 
@@ -259,5 +295,7 @@ Already tried with the [trial apps](trial/README.md), on a Galaxy S9 and an iPho
 the other, and a message as large as 500 tokens, in both directions; and scanning the largest code, in both directions,
 in the light and in the dark.
 
-An app in another language must read every worked example in [tests/examples.json](tests/examples.json), and make the same codes and passes.
+An app in another language must read every worked example in [tests/examples.json](tests/examples.json), refuse the codes and tokens that are
+listed there as refused, and make the same codes, passes, marks and parts.
+There, `why` is `not a code`, `other version` (also for an unknown kind), `damaged`, or `wrong time`, which is checked last.
 `tests/make_examples.py` makes that file, and `tests/test_next.py` tests the Python code.

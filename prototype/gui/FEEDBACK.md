@@ -13,6 +13,12 @@ Hunting mode (G55 to G59), copied cards (G60 and G61), and lost and found (G62 a
 
 - After **Replace leader** (G47), the hunters scan the new leader's code. They keep their tokens, and hand in everything again. Receivers don't
   have to scan again. Both phones and Help must say so.
+- **A place to scan a new leader's code.** Someone in a game has no Join tab, and leaving the game first deletes the tokens. The code of a
+  leader with a lower number gives a warning, "this seems to be your old leader", and goes on only after a confirmation.
+- **Keep the tokens after leaving by itself** (section 9 of the design, 5 minutes after the end): until the next game or for a day. Leaders are
+  still walking to the Game Master then, and one of their phones can break. Handing in again must be possible from there.
+- The Game Master's screen shows how many phones of a team have started and not finished, and can **close a team** by hand.
+- The result names teams without tokens whose kind is unknown.
 - In **Teams**, a team can be "unknown" besides hunted or hunters, until the leader's phone has been near the Game Master.
 - A code that is refused because of its time can also mean that a phone's clock is wrong. The message should say that too.
 - Still to design: a copy of the Game Master's keys, for when that phone breaks.

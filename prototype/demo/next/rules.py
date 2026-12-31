@@ -4,6 +4,7 @@ Two sides receive messages: the Game Master, and the leader of a hunters' team. 
 No Bluetooth, screens or cards. The time is always given by the caller, in Unix seconds.
 """
 import copy
+import fcntl
 import json
 import os
 import threading
@@ -35,12 +36,22 @@ def load_key(text):
 
 
 class Store:
-    """The state, in one file. A change is saved and read back before it counts; if that fails, nothing has changed."""
+    """The state, in one file. A change is saved and read back before it counts; if that fails, nothing has changed.
+
+    Only the very last step is different: if the folder can't be written to the disk, there is an error but the change stands. Repeating is
+    safe. After create() or Leader.join() that means: open the file.
+
+    A game is open once. If something else changed the file, saving is refused, so that no change of the other is lost.
+    """
 
     def __init__(self, path):
         self.path = Path(path)
-        self.state = json.loads(self.path.read_text()) if self.path.exists() else None
+        self._text = self._on_disk()
+        self.state = None if self._text is None else json.loads(self._text)
         self._lock = threading.RLock()  # several phones can hand in at once
+
+    def _on_disk(self):
+        return self.path.read_text() if self.path.exists() else None
 
     @contextmanager
     def change(self):
@@ -50,16 +61,37 @@ class Store:
             if draft != self.state:
                 self.save(draft)
 
+    @contextmanager
+    def _alone(self):
+        """No other program or Store replaces the file meanwhile."""
+        handle = os.open(self.path.with_suffix(".lock"), os.O_WRONLY | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(handle)
+
     def save(self, state):
-        temporary = self.path.with_suffix(".tmp")
+        with self._alone():
+            self._replace(state)
+
+    def _replace(self, state):
+        if self._on_disk() != self._text:
+            raise OSError("the game is open somewhere else too; close it there and open it here again")
+        text, temporary = json.dumps(state), self.path.with_suffix(".tmp")
         with open(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as handle:
-            json.dump(state, handle)
+            handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
         if json.loads(temporary.read_text()) != state:
             raise OSError("the file could not be read back")
         temporary.replace(self.path)
-        self.state = state
+        self.state, self._text = state, text
+        folder = os.open(self.path.parent, os.O_RDONLY)  # otherwise a power cut could still bring the old file back
+        try:
+            os.fsync(folder)
+        finally:
+            os.close(folder)
 
     def create(self, state):
         with self._lock:
@@ -142,6 +174,7 @@ class Result:
     captured: int
     hunted: list  # of Place, the best team first
     hunters: list
+    unplaced: list  # teams without tokens whose kind is unknown
     missing: list  # teams that have not handed in everything
 
 
@@ -159,7 +192,8 @@ class GameMaster(_Receiver):
             raise RuleError(str(exc)) from None
         if not 0 <= limit <= MAX_LIMIT:
             raise RuleError("the limit is not possible")
-        teams = {str(team): {"key": new_key(), "kind": None, "leaders": [cls._new_leader()], "receivers": {}}
+        teams = {str(team): {"key": new_key(), "kind": None, "leaders": [cls._new_leader()], "receivers": {}, "ever": [],
+                             "told_after_captured": False, "closed": False}
                  for team in range(1, len(animals) + 1)}
         Store(path).create({"card_master_key": os.urandom(16).hex(), "message_key": new_key(), "animals": list(animals), "start": start,
                             "end": end, "limit": limit, "link": link, "teams": teams, "tokens": {}})
@@ -167,9 +201,9 @@ class GameMaster(_Receiver):
 
     @staticmethod
     def _new_leader():
-        """The place in the list is the leader number. replaced: when, or None."""
+        """The place in the list is the leader number. replaced: when, or None. done: None = nothing handed in, False = not everything."""
         return {"invite": os.urandom(x.INVITE_SIZE).hex(), "join_key": os.urandom(c.JOIN_KEY_SIZE).hex(), "phone": None, "replaced": None,
-                "done": False}
+                "done": None, "sequence": -1}
 
     def token_file_key(self):
         """Made from the card master key in the same way as in the demo."""
@@ -196,7 +230,8 @@ class GameMaster(_Receiver):
     def replace_leader(self, team, now):
         """N1, N2. If nobody has joined yet, only the invite is new: that leader number was never given out."""
         with self.store.change() as state:
-            leaders = self._team(team, state)["leaders"]
+            entry = self._team(team, state)
+            leaders, entry["closed"] = entry["leaders"], False
             if leaders[-1]["phone"] is None:
                 leaders[-1] = self._new_leader()
             elif len(leaders) > LAST_LEADER:
@@ -232,9 +267,24 @@ class GameMaster(_Receiver):
         _need_signature(message, bytes.fromhex(entry["leaders"][-1]["phone"]))
         return entry
 
+    @staticmethod
+    def _is_new(phone, request):
+        """False for an old message that someone sends again. Its tokens are still counted, which changes nothing."""
+        new = request.sequence > phone["sequence"]
+        phone["sequence"] = max(phone["sequence"], request.sequence)
+        return new
+
+    def _progress(self, entry, phone, request):
+        """Whether this phone has now handed in everything."""
+        if self._is_new(phone, request):
+            phone["done"] = not request.more
+            entry["closed"] = entry["closed"] and not request.more
+
     def _team_kind(self, message, request, now):
         with self.store.change() as state:
-            self._current_leader(state, message, request)["kind"] = request.kind
+            entry = self._current_leader(state, message, request)
+            if self._is_new(entry["leaders"][-1], request):
+                entry["kind"], entry["told_after_captured"] = request.kind, "captured" in entry["ever"]
         return x.KIND_STORED
 
     # --- counting
@@ -256,7 +306,8 @@ class GameMaster(_Receiver):
             self._need_pass(state, request.entry)
             team = request.entry.team
             statuses = self._count(state, request.tokens, {team}, "delivered", team, request.phone.hex())
-            state["teams"][str(team)]["receivers"][request.phone.hex()] = not request.more
+            entry = state["teams"][str(team)]
+            self._progress(entry, entry["receivers"].setdefault(request.phone.hex(), {"done": None, "sequence": -1}), request)
         return statuses
 
     def _leader_hands_in(self, message, request, now):
@@ -265,7 +316,7 @@ class GameMaster(_Receiver):
             leader = entry["leaders"][-1]
             others = {int(team) for team in state["teams"]} - {request.team}
             statuses = self._count(state, request.tokens, others, "captured", request.team, leader["phone"])
-            leader["done"] = not request.more
+            self._progress(entry, leader, request)
         return statuses
 
     def _count(self, state, tokens, teams, how, by, phone):
@@ -274,10 +325,14 @@ class GameMaster(_Receiver):
         statuses = []
         for data in tokens:
             token = c.Token.read(data, keys)
-            if token is None or not self._leader_made(state, token):
+            known = token and state["tokens"].get(_serial(token), {}).get("token") == data.hex()  # accepted before: so it stays (H5)
+            if token is None or not known and not self._leader_made(state, token):
                 statuses.append(x.REFUSED)
                 continue
             seen = state["tokens"].setdefault(_serial(token), {"token": data.hex()})
+            ever = state["teams"][str(by)]["ever"]
+            if how not in ever:
+                ever.append(how)
             if how not in seen and not (how == "delivered" and "captured" in seen):
                 seen[how] = {"by": by, "phone": phone}
             statuses.append(x.ACCEPTED if seen.get(how, {}).get("phone") == phone else x.ALREADY_ACCEPTED)
@@ -291,13 +346,37 @@ class GameMaster(_Receiver):
         leaders = state["teams"][str(token.team)]["leaders"]
         if token.leader >= len(leaders) or leaders[token.leader]["phone"] is None:
             return False
+        if not token.made_with(bytes.fromhex(leaders[token.leader]["join_key"])):
+            return False
         replaced = leaders[token.leader]["replaced"]
         return replaced is None or token.issued <= replaced + c.CLOCK_DIFFERENCE
 
     def handed_in(self, team):
-        """H6. The current leader has sent everything, or every receiver that was here has."""
+        """H6. When in doubt it is False: the Game Master can close the team by hand."""
         entry = self._team(team)
-        return entry["leaders"][-1]["done"] or bool(entry["receivers"]) and all(entry["receivers"].values())
+        if entry["closed"]:
+            return True
+        leader, receivers = entry["leaders"][-1]["done"], [phone["done"] for phone in entry["receivers"].values()]
+        if leader is False or False in receivers:
+            return False  # a phone has started and not finished
+        # Captured tokens say more than an older message that the team was hunted. The other way round, the leader must still come.
+        hunted = "delivered" in entry["ever"] or entry["kind"] == x.HUNTED and (
+            "captured" not in entry["ever"] or entry["told_after_captured"])
+        hunts = entry["kind"] == x.HUNTERS or "captured" in entry["ever"] or leader is True and not hunted
+        return (hunts or hunted) and (not hunts or leader is True) and (not hunted or True in receivers)
+
+    def unfinished(self, team):
+        """How many phones have started handing in for the team, and not finished."""
+        entry = self._team(team)
+        return [phone["done"] for phone in [entry["leaders"][-1], *entry["receivers"].values()]].count(False)
+
+    def close(self, team):
+        """H9. The Game Master decides that nothing more comes from this team, for example because a phone broke."""
+        with self.store.change() as state:
+            entry = self._team(team, state)
+            entry["closed"] = True
+            for phone in [entry["leaders"][-1], *entry["receivers"].values()]:
+                phone["done"] = phone["done"] if phone["done"] is None else True
 
     def result(self):
         teams = [int(team) for team in self.state["teams"]]
@@ -306,12 +385,13 @@ class GameMaster(_Receiver):
             how = "captured" if "captured" in seen else "delivered"
             scores[how][seen[how]["by"]] += 1
         delivered, captured = scores["delivered"], scores["captured"]
-        # What a team handed in says more than what its leader's phone told, which can be missing or old.
-        kind = {team: self._team(team)["kind"] for team in teams}
-        hunted = {team: delivered[team] for team in teams if delivered[team] or kind[team] == x.HUNTED and not captured[team]}
-        hunters = {team: captured[team] for team in teams if captured[team] or kind[team] == x.HUNTERS and not delivered[team]}
+        # H8. What a team handed in says more than what its leader's phone told, which can be missing or old. That includes tokens that
+        # count for another team in the end.
+        sides = {team: self._team(team)["ever"] or {x.HUNTED: ["delivered"], x.HUNTERS: ["captured"], None: []}[self._team(team)["kind"]]
+                 for team in teams}
+        hunted, hunters = ({team: scores[how][team] for team in teams if how in sides[team]} for how in ("delivered", "captured"))
         return Result(sum(delivered.values()), sum(captured.values()), self._ranking(hunted), self._ranking(hunters),
-                      [team for team in teams if not self.handed_in(team)])
+                      [team for team in teams if not sides[team]], [team for team in teams if not self.handed_in(team)])
 
     @staticmethod
     def _ranking(scores):
@@ -328,9 +408,12 @@ class Leader(_Receiver):
     """Shows the code for players. In a hunters' team, also collects the tokens of the hunters."""
 
     @classmethod
-    def join(cls, path, joined, master_key):
-        """Store the Game Master's answer, with a new key for what the hunters hand in, in one step."""
-        Store(path).create({"joined": joined.to_bytes().hex(), "master_key": master_key.hex(), "message_key": new_key(), "tokens": {}})
+    def join(cls, path, joined, master_key, sequence=0):
+        """Store the Game Master's answer, with a new key for what the hunters hand in, in one step.
+
+        sequence: the last number that this phone key has used, if it was in this game before."""
+        Store(path).create({"joined": joined.to_bytes().hex(), "master_key": master_key.hex(), "message_key": new_key(),
+                            "sequence": sequence, "tokens": {}})
         return cls(path)
 
     def __init__(self, path):
@@ -356,27 +439,43 @@ class Leader(_Receiver):
         return self.add(request.tokens, request.phone)
 
     def add(self, tokens, phone):
-        """Tokens of a hunter, or the leader's own (G39). Returns a status for each."""
+        """Tokens of a hunter, or the leader's own (G39). Returns a status for each.
+
+        A leader can't check the mark of a token (T11). So a false token must not take the place of the real one with the same number:
+        here two tokens are the same only if all their bytes are.
+        """
         keys = {team: key for team, key in enumerate(self.joined.team_keys, 1) if team != self.joined.team}
         statuses = []
         with self.store.change() as state:
             for data in tokens:
                 token = c.Token.read(data, keys)
-                if token is None:
+                if token is None or self.joined.limit and token.counter > self.joined.limit:  # T12
                     statuses.append(x.REFUSED)
                     continue
-                first = state["tokens"].setdefault(_serial(token), {"token": data.hex(), "phone": phone.hex()})
+                first = state["tokens"].setdefault(data.hex(), {"serial": _serial(token), "phone": phone.hex()})
                 statuses.append(x.ACCEPTED if first["phone"] == phone.hex() else x.ALREADY_ACCEPTED)
         return statuses
 
     def score(self):
-        return len(self.state["tokens"])
+        return len({entry["serial"] for entry in self.state["tokens"].values()})
+
+    def _next_sequence(self):
+        """Stored before it is used."""
+        with self.store.change() as state:
+            state["sequence"] += 1
+        return self.state["sequence"]
+
+    def team_kind(self, kind):
+        """D4. The message that tells the Game Master what kind of team this is."""
+        return x.TeamKind(self._next_sequence(), self.joined.team, self.joined.leader, kind)
 
     def hand_in(self):
-        """Everything for the Game Master, in messages of at most 500 tokens. Safe to repeat (H5). Without tokens it is one empty message."""
-        tokens = [bytes.fromhex(entry["token"]) for entry in self.state["tokens"].values()]
+        """Everything for the Game Master, in messages of at most 500 tokens. To try again, make them again (H5).
+
+        Without tokens it is one empty message. Each is made, with its number, after the answer to the one before."""
+        tokens = [bytes.fromhex(token) for token in self.state["tokens"]]
         batches = [tuple(tokens[i:i + x.MAX_TOKENS]) for i in range(0, len(tokens), x.MAX_TOKENS)] or [()]
-        return [x.LeaderHandIn(number < len(batches), self.joined.team, self.joined.leader, batch)
-                for number, batch in enumerate(batches, 1)]
+        for number, batch in enumerate(batches, 1):
+            yield x.LeaderHandIn(number < len(batches), self._next_sequence(), self.joined.team, self.joined.leader, batch)
 
     handlers = {x.HandIn: _hunter_hands_in}

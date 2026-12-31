@@ -6,8 +6,8 @@ Read by `review-changes` Step 1. This is this repo's half of that skill; the ski
 
 | Tier | File patterns | Depth |
 |------|-------------|-------|
-| **HIGH** | `prototype/demo/CONTRACT.md`, `prototype/demo/PROTOCOL.md`, `prototype/demo/*.py`, `prototype/demo/next/*.py`, `prototype/demo/next/*.md`, `prototype/ntag424.py`, `prototype/06_replace_keys.py`, `prototype/demo/android/app/src/main/**`, `prototype/demo/ios/**`, `prototype/demo/tests/examples.json`, `prototype/demo/tests/make_examples.py`, `**/.gitignore`, `.claude/review-profile.md` | Full battery (3-4 lenses) |
-| **MEDIUM** | `CLAUDE.md`, `design/**`, `prototype/*.py`, `prototype/**/README.md`, `prototype/demo/mac/**`, `prototype/demo/tests/**`, `prototype/gui/GUI-DESIGN.md`, `prototype/gui/android/**` | Two lenses (adversarial + doc-accuracy) |
+| **HIGH** | `prototype/demo/CONTRACT.md`, `prototype/demo/PROTOCOL.md`, `prototype/demo/*.py`, `prototype/demo/next/*.py`, `prototype/demo/next/*.md`, `prototype/demo/next/tests/examples.json`, `prototype/demo/next/tests/make_examples.py`, `prototype/ntag424.py`, `prototype/06_replace_keys.py`, `prototype/demo/android/app/src/main/**`, `prototype/demo/ios/**`, `prototype/demo/tests/examples.json`, `prototype/demo/tests/make_examples.py`, `**/.gitignore`, `.claude/review-profile.md` | Full battery (3-4 lenses) |
+| **MEDIUM** | `CLAUDE.md`, `design/**`, `prototype/*.py`, `prototype/**/README.md`, `prototype/demo/mac/**`, `prototype/demo/tests/**`, `prototype/demo/next/tests/**`, `prototype/demo/next/trial/**`, `README.md`, `changelog.md`, `prototype/gui/GUI-DESIGN.md`, `prototype/gui/android/**` | Two lenses (adversarial + doc-accuracy) |
 | **LOW** | `memory/**`, `documentation/**`, `prototype/gui/artwork/**`, `prototype/gui/FEEDBACK.md`, `prototype/gui/GUI-NOTES.md` | One lens (adversarial) |
 
 `**` crosses directory levels. The most specific matching pattern wins; otherwise the highest tier.
@@ -21,6 +21,10 @@ HIGH is what can lock a real card for good, lose or double-count a token, leak a
 - `prototype/demo/master_core.py`: no number is issued twice, each token counts once, and an interrupted onboarding or restore can be
   repeated until it succeeds. Nothing on a card depends on unsaved data.
 - `prototype/demo/messages.py`: nothing is accepted without a valid grant and signature, and results are saved before the phone hears them.
+- `prototype/demo/next/codes.py`, `exchange.py`: match `next/PROTOCOL.md` and its `examples.json`; a player's code holds no key that can make a
+  token, lead a team or prepare a card.
+- `prototype/demo/next/rules.py`: each token counts once, a result is saved before it is answered, a team never shows as handed in while a
+  phone that must come hasn't finished (unless the Game Master closed it), and a replaced leader can't block the tokens of the new one.
 - `prototype/demo/ntag21x.py`: writes only pages 4 to 39, and never the marker of a tag with a token except to empty it.
 - `prototype/06_replace_keys.py`: a card can always be restored after an interruption; it holds `KeyCard`, which the Master uses.
 - `prototype/demo/android/app/src/main/java/nl/pe1mew/ctfdemo/Capture.java`: the token is saved as pending before the card is emptied.
@@ -49,9 +53,9 @@ python3 prototype/demo/tests/test_demo.py swift bluetooth    # only on a Mac
 
 ## Project lenses
 
-- `two-implementations` — fires on: `prototype/demo/*.py`, `prototype/demo/android/app/src/main/**`, `prototype/demo/ios/**`, `prototype/demo/PROTOCOL.md`
+- `two-implementations` — fires on: `prototype/demo/*.py`, `prototype/demo/next/*.py`, `prototype/demo/next/PROTOCOL.md`, `prototype/demo/android/app/src/main/**`, `prototype/demo/ios/**`, `prototype/demo/PROTOCOL.md`
   *The card and message formats exist three times: in Python, Java and Swift. For each changed format, length, constant, status or waiting time, find
-  the other implementations and the row in PROTOCOL.md or CONTRACT.md. Report MISMATCH with both places, or MATCH with what you compared.*
+  the other implementations and the row in PROTOCOL.md or CONTRACT.md. Report MISMATCH with both places, or MATCH with what you compared. The next version exists only in Python so far: compare it with next/PROTOCOL.md and next/CONTRACT.md.*
 - `both-languages` — fires on: `prototype/gui/android/app/src/main/**`
   *Every text is in values/strings.xml and values-nl/strings.xml with the same placeholders, and none is fixed in the code. Report the
   names that are missing or differ.*

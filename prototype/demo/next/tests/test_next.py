@@ -126,10 +126,13 @@ def test_refused_codes():
              "a team key that is no point": data[:92] + off_curve + data[125:],
              "team 0": with_byte(data, 9, 0), "a team that doesn't take part": with_byte(data, 9, 8),
              "one team": with_byte(data, 84, 1), "eight teams": with_byte(data, 84, 8),
+             "two teams with the same animal": with_byte(data, 86, data[85]),
              "animal 0": with_byte(data, 85, 0), "animal 13": with_byte(data, 85, 13),
              "an end before the start": data[:15] + e.START.to_bytes(4) + data[19:],
              "an unknown first part of the address": with_byte(data, 291, 3),
              "a line break in the address": with_byte(data, 300, 10),
+             "an address without a dot": data[:290] + b"\x0a\4scouts/xy",
+             "www. that is not written the short way": data[:290] + b"\x10\4www.example.org",
              "an address that is too long": data[:290] + b"\x26\4" + b"x" * 37,
              "a receiver's code with another game's key": with_byte(receiver.to_bytes(), 1, receiver.to_bytes()[1] ^ 1),
              "a leader's code with another game's key": with_byte(leader.to_bytes(), 1, leader.to_bytes()[1] ^ 1),
@@ -144,6 +147,20 @@ def test_refused_codes():
         reason(c.read_code, text_of(bytes(bad)), NOW)
         reason(c.read_code, "CTF6:" + "".join(random.choices(c.BASE45, k=random.randrange(60))), NOW)
     expect("codes: 6000 damaged ones never crash the reader", True)
+
+
+def test_other_code():
+    old, receiver = e.player_code(c.HUNTER), e.player_code(c.RECEIVER)
+    changed = lambda code=old, leader=e.LEADER, team=e.TEAM, **more: dataclasses.replace(  # noqa: E731
+        code, entry=c.Pass.make(e.JOIN_KEY, code.kind, team, leader, NOW + 30), **more)
+    new_key = e.public("new leader")
+    expect("J8: the same code, refreshed, changes nothing", c.compare(old, changed()) == c.SAME)
+    expect("J8: a higher leader number is a new leader, also for a receiver", c.compare(old, changed(leader=2, hand_in_key=new_key))
+           == c.NEW_LEADER == c.compare(receiver, changed(receiver, leader=2))
+           and c.compare(old, changed(hand_in_key=new_key)) == c.NEW_LEADER)
+    expect("J8: a lower leader number gives a warning", c.compare(old, changed(leader=0, hand_in_key=new_key)) == c.OLD_LEADER)
+    expect("J8: another game, team or role is something else, whatever the leader number", all(c.compare(old, code) == c.OTHER for code in (
+        changed(game=bytes(4)), changed(team=3), changed(leader=0, team=3), receiver)))
 
 
 def test_passes():
@@ -163,11 +180,14 @@ def test_tokens():
     r, s = number(data[25:57]), number(data[57:])
     e.key("team 3").public_key().verify(utils.encode_dss_signature(r, s), data[:25], ec.ECDSA(hashes.SHA256()))  # raises if wrong
     expect("token: 89 bytes, with the leader number in byte 2 and the counter in bytes 3 to 5", len(data) == 89
-           and data[:6] == bytes([2, 3, 2, 0, 0, 5]) and number(data[6:10]) == NOW and data[10:17] == e.UID and data[17:25] == bytes(8))
-    expect("token: reads back", c.Token.read(data, e.TEAM_KEYS) == c.Token(3, 2, 5, NOW, e.UID))
+           and data[:6] == bytes([3, 3, 2, 0, 0, 5]) and number(data[6:10]) == NOW and data[10:17] == e.UID
+           and data[17:25] == hmac.new(e.leader_key(3, 2), b"ctf-token-3" + data[:17], hashlib.sha256).digest()[:8])
+    expect("token: reads back", c.Token.read(data, e.TEAM_KEYS) == c.Token(3, 2, 5, NOW, e.UID, data[17:25]))
+    expect("T10: the mark shows which leader made it", c.Token.read(data, e.TEAM_KEYS).made_with(e.leader_key(3, 2))
+           and not c.Token.read(data, e.TEAM_KEYS).made_with(e.leader_key(3, 1)))
     expect("T1: two leaders of a team never make the same number", c.token_number(0, c.MAX_COUNTER) < c.token_number(1, 1))
     others = {team: key for team, key in e.TEAM_KEYS.items() if team != 3}
-    zero = c.TOKEN_FIELDS.pack(2, 3, 2 << 24, NOW, e.UID, 0, 0)
+    zero = c.TOKEN_FIELDS.pack(3, 3, 2 << 24, NOW, e.UID, bytes(8))
     expect("token: refused if changed, of a team that isn't allowed, signed by another team, or with counter 0",
            not any(c.Token.read(with_byte(data, i, data[i] ^ 1), e.TEAM_KEYS) for i in range(89))
            and c.Token.read(data, others) is None and c.Token.read(data, {3: e.TEAM_KEYS[4]}) is None
@@ -270,33 +290,33 @@ def test_encryption():
 def contents():
     entry, phone = e.player_code(c.HUNTER).entry, e.public("hunter phone")
     tokens = (e.token(1), e.token(3))
-    return [x.JoinRequest(e.INVITE, phone), x.TeamKind(2, 1, x.HUNTED), x.HandIn(False, entry, phone, tokens),
-            x.HandIn(True, entry, phone, ()), x.LeaderHandIn(True, 2, 1, tokens), x.LeaderHandIn(False, 2, 1, ())]
+    return [x.JoinRequest(e.INVITE, phone), x.TeamKind(258, 2, 1, x.HUNTED), x.HandIn(False, 1, entry, phone, tokens),
+            x.HandIn(True, 2, entry, phone, ()), x.LeaderHandIn(True, 258, 2, 1, tokens), x.LeaderHandIn(False, 0xFFFFFFFF, 2, 1, ())]
 
 
 def test_contents():
     join, kind, hand_in, _, leader, _ = every = contents()
     phone, tokens = hand_in.phone, hand_in.tokens
     expect("contents: every field is where PROTOCOL.md says", join.to_bytes() == b"\4" + e.INVITE + phone
-           and kind.to_bytes() == b"\7\2\1\1"
-           and hand_in.to_bytes() == b"\5\0" + hand_in.entry.to_bytes() + phone + b"\0\2" + tokens[0] + tokens[1]
-           and leader.to_bytes() == b"\6\1\2\1\0\2" + tokens[0] + tokens[1])
+           and kind.to_bytes() == b"\7\0\0\1\2\2\1\1"
+           and hand_in.to_bytes() == b"\5\0\0\0\0\1" + hand_in.entry.to_bytes() + phone + b"\0\2" + tokens[0] + tokens[1]
+           and leader.to_bytes() == b"\6\1\0\0\1\2\2\1\0\2" + tokens[0] + tokens[1])
     expect("contents: read back the same, also without tokens", all(x.read_content(item.to_bytes()) == item for item in every))
     expect("contents: refused at every other length", all(reason(x.read_content, bad) == x.NOT_UNDERSTOOD for item in every
            for data in [item.to_bytes()] for bad in [data[:size] for size in range(len(data))] + [data + b"\0"]))
     expect("contents: refused if of another kind, or with a wrong value", all(reason(x.read_content, bad) == x.NOT_UNDERSTOOD for bad in (
-        b"\2" + hand_in.to_bytes()[1:], b"\3" + join.to_bytes()[1:], b"\7\2\1\0", b"\7\2\1\3", b"\6\2\2\1\0\0",
+        b"\2" + hand_in.to_bytes()[1:], b"\3" + join.to_bytes()[1:], b"\7\0\0\0\1\2\1\0", b"\7\0\0\0\1\2\1\3", b"\6\2\0\0\0\1\2\1\0\0",
         with_byte(hand_in.to_bytes(), 1, 2))))
 
-    largest = x.HandIn(False, hand_in.entry, phone, (tokens[0],) * 500)
+    largest = x.HandIn(False, 1, hand_in.entry, phone, (tokens[0],) * 500)
     sent = x.Outgoing(e.public("leader message"), e.key("hunter phone"), largest.to_bytes())
-    expect("contents: 500 tokens fit in one message, as large as PROTOCOL.md says", len(sent.message) == 44737
+    expect("contents: 500 tokens fit in one message, as large as PROTOCOL.md says", len(sent.message) == 44741
            and x.read_content(x.Incoming(e.key("leader message"), sent.message).content) == largest)
     try:
-        x.LeaderHandIn(False, 2, 1, (tokens[0],) * 501).to_bytes()
+        x.LeaderHandIn(False, 1, 2, 1, (tokens[0],) * 501).to_bytes()
         too_many = False
     except ValueError:
-        too_many = reason(x.read_content, b"\6\0\2\1" + (501).to_bytes(2) + tokens[0] * 501) == x.NOT_UNDERSTOOD
+        too_many = reason(x.read_content, b"\6\0\0\0\0\1\2\1" + (501).to_bytes(2) + tokens[0] * 501) == x.NOT_UNDERSTOOD
     expect("contents: 501 tokens are refused by both sides", too_many)
 
 
@@ -313,7 +333,7 @@ def test_answers():
     expect("answer to a leader: refused if the team key is of another team, or not a key", all(
         reason(x.read_joined, data[:62] + bad + data[94:]) == x.NOT_UNDERSTOOD for bad in (e.secret("team 3"), bytes(32), b"\xff" * 32)))
 
-    token = c.make_token(joined.private_key(), joined.team, joined.leader, 1, NOW, e.UID)
+    token = c.make_token(joined.private_key(), joined.join_key, joined.team, joined.leader, 1, NOW, e.UID)
     receiver = c.read_code(c.code_text(e.player_code(c.RECEIVER)), NOW)
     hunter = c.read_code(c.code_text(e.player_code(c.HUNTER)), NOW)
     expect("a token that the leader makes is good for the own receiver, and not for the own hunter",
@@ -338,9 +358,13 @@ def test_examples():
     """The worked examples must be what the code makes and reads."""
     ex = json.loads((HERE / "examples.json").read_text())
     made = {"leader_code": e.leader_code(), "hunter_code": e.player_code(c.HUNTER), "receiver_code": e.player_code(c.RECEIVER),
-            "receiver_code_without_link": e.player_code(c.RECEIVER, 2, "")}
+            "receiver_code_without_link": e.player_code(c.RECEIVER, 2, ""),
+            "hunter_code_4_teams_www_address": e.player_code(c.HUNTER, 4, "https://www.example.org"),
+            "hunter_code_longest_address": e.player_code(c.HUNTER, 7, "https://example.org/".ljust(44, "x"))}
     expect("examples: the codes", all(ex[name] == e.example_code(code) and c.read_code(ex[name]["text"], ex["now"]) == code
                                       for name, code in made.items()))
+    expect("examples: the codes that must be refused, each for its reason", len(ex["refused_codes"]) == 15 and all(
+        reason(c.read_code, bad["text"], ex["now"]) == bad["why"] for bad in ex["refused_codes"]))
     expect("examples: the passes", all(c.Pass.read(bytes.fromhex(ex[name])).valid(bytes.fromhex(ex["join_key"]))
                                        for name in ("hunter_pass", "receiver_pass")))
     expect("examples: the announcements", all(
@@ -348,8 +372,16 @@ def test_examples():
                                                                "game": bytes.fromhex(ex["game_id"])} for a in ex["announcements"]))
     keys = {int(team): bytes.fromhex(point) for team, point in ex["team_public_keys"].items()}
     expect("examples: the tokens", all(c.Token.read(bytes.fromhex(t["token"]), keys) == c.Token(
-        t["team"], t["leader_number"], t["counter"], t["issued"], bytes.fromhex(t["card_uid"])) for t in ex["tokens"]))
-    for name in ("join", "team_kind", "hunter_hand_in", "receiver_hand_in", "leader_hand_in"):
+        t["team"], t["leader_number"], t["counter"], t["issued"], bytes.fromhex(t["card_uid"]), bytes.fromhex(t["mark"]))
+        and c.Token.read(bytes.fromhex(t["token"]), keys).made_with(bytes.fromhex(t["join_key"])) for t in ex["tokens"]))
+    expect("examples: the tokens that must be refused", len(ex["refused_tokens"]) == 3 and not any(
+        c.Token.read(bytes.fromhex(t["token"]), keys) for t in ex["refused_tokens"]))
+    for example in ex["in_parts"]:
+        data, joiner = bytes.fromhex(example["data"]), x.Joiner()
+        expect(f"examples: {len(example['parts'])} parts of at most {example['most_at_once']} bytes", example["parts"] == [
+            part.hex() for part in x.parts(data, example["most_at_once"])]
+            and [joiner.add(bytes.fromhex(part)) for part in example["parts"]][-1] == data)
+    for name in ("join", "join_refused", "team_kind", "hunter_hand_in", "receiver_hand_in", "leader_hand_in", "empty_hand_in"):
         one = {key: bytes.fromhex(value) for key, value in ex[name].items() if isinstance(value, str)}
         private = lambda key: ec.derive_private_key(number(one[key]), ec.SECP256R1())  # noqa: E731
         incoming = x.Incoming(private("receiver_private_key"), one["message"])
@@ -361,16 +393,19 @@ def test_examples():
         ok = ok and len(x.parts(one["message"])) == ex[name]["message_parts"]
         if name == "join":
             ok = ok and x.read_joined(plain) == e.joined()
+        elif name == "join_refused":
+            ok = ok and x.read_joined(plain) is None
         elif name == "team_kind":
             ok = ok and plain == x.KIND_STORED
         else:
-            ok = ok and len(x.read_results(plain, incoming.content[0], content.tokens)) == len(content.tokens) > 0
+            ok = ok and len(x.read_results(plain, incoming.content[0], content.tokens)) == len(content.tokens)
         expect(f"examples: the message and answer of {name}", ok)
     expect("examples: the answer when a message can't be read", bytes.fromhex(ex["unreadable"]) == x.UNREADABLE)
 
 
 if __name__ == "__main__":
-    for test in (test_base45, test_codes, test_refused_codes, test_passes, test_tokens, test_parts, test_announcements, test_encryption,
+    for test in (test_base45, test_codes, test_refused_codes, test_other_code, test_passes,
+                 test_tokens, test_parts, test_announcements, test_encryption,
                  test_contents, test_answers, test_examples):
         test()
     print(f"ALL PASSED ({passed})")

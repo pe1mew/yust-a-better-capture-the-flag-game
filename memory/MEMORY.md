@@ -24,7 +24,7 @@ Last audit: never
 - **Next version of the contract and protocol:** draft of 31 December in `prototype/demo/next/`. The formats
   (`codes.py`, `exchange.py`) and the rules for handing in and counting (`rules.py`) are built and tested in Python. Not built: cards
   without a team, issuing tokens, Bluetooth, and the apps. Its decisions
-  D1 to D5 are made (section 8 of the contract). The hunters' code holds the token file key, for fast joining, and handing in goes to the
+  D1 to D6 are made (section 8 of the contract). The hunters' code holds the token file key, for fast joining, and handing in goes to the
   leader. Not solved: a Game Master's phone that breaks.
 
 ## Known gaps between the GUI app and the demo
