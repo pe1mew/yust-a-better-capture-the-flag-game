@@ -162,6 +162,11 @@ public final class Leader {
      * again from 0 would give out numbers twice (T1).
      */
     public static Leader join(File file, Joined joined, byte[] masterKey, File folder) throws GeneralSecurityException {
+        return join(file, joined, masterKey, folder, 0);
+    }
+
+    /** kind: what the leader said that the team is. Saved together with the rest, so that it can't get lost. */
+    static Leader join(File file, Joined joined, byte[] masterKey, File folder, int kind) throws GeneralSecurityException {
         State state = new State();
         File kept = new File(folder, keptName(joined, masterKey));
         if (kept.exists()) {
@@ -172,6 +177,7 @@ public final class Leader {
             }
         }
         KeyPair pair = Keys.newPair();
+        state.kind = kind;
         state.joined = Ntag424.hex(joined.bytes);
         state.masterKey = Ntag424.hex(masterKey);
         state.messageKey = Ntag424.hex(Keys.bytes(pair.getPrivate()));
@@ -429,6 +435,20 @@ public final class Leader {
             state.kindTold = false;
             state.kind = kind;
         });
+    }
+
+    /** D4: the kind is fixed from the start of the game, but a leader who joins later can still choose it once. */
+    synchronized boolean kindIsFixed(long now) {
+        return state.kind != 0 && now >= joined.start;
+    }
+
+    /** The choice of the leader. False if it is too late for another kind; the same one can always be told again (H6). */
+    synchronized boolean chooseKind(int kind, long now) {
+        if (kindIsFixed(now) && kind != state.kind) {
+            return false;
+        }
+        setKind(kind);
+        return true;
     }
 
     synchronized void kindWasTold(int kind) {

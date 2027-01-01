@@ -334,7 +334,12 @@ public class LeaderActivity extends CardActivity {
         if (file.exists()) {
             show(ORANGE, "You are in a game already. Leave that one first.");
         } else if (!busyWithMaster()) {
-            askKind(hunted -> find(Visit.join(code, hunted, file, getFilesDir())));
+            Consumer<Boolean> join = hunted -> find(Visit.join(code, hunted, file, getFilesDir()));
+            if (code.teamKind == 0) {
+                askKind(join);
+            } else {
+                confirmKind(code.teamKind == Leader.HUNTED, join);
+            }
         }
     }
 
@@ -342,6 +347,13 @@ public class LeaderActivity extends CardActivity {
         new AlertDialog.Builder(this).setMessage("Is your team hunted, or are you hunters?").setNeutralButton("Cancel", null)
                 .setNegativeButton("We are hunted", (dialog, which) -> chosen.accept(true))
                 .setPositiveButton("We are hunters", (dialog, which) -> chosen.accept(false)).show();
+    }
+
+    /** D4: the Game Master chose, or an earlier leader, and this leader can change it. What the leader says here is told to the Game Master. */
+    private void confirmKind(boolean hunted, Consumer<Boolean> chosen) {
+        new AlertDialog.Builder(this).setMessage("Your team is set to " + (hunted ? "hunted" : "hunters") + ". Is that right?")
+                .setNeutralButton("Cancel", null).setPositiveButton("Yes", (dialog, which) -> chosen.accept(hunted))
+                .setNegativeButton(hunted ? "No, we are hunters" : "No, we are hunted", (dialog, which) -> chosen.accept(!hunted)).show();
     }
 
     // --- to the Game Master
@@ -366,23 +378,39 @@ public class LeaderActivity extends CardActivity {
     private void changeKind() {
         hideCode();
         stopCamera();
-        if (!busyWithMaster() && leading() != null) {
-            askKind(hunted -> {
-                Leader mine = leading();
-                if (mine == null || busyWithMaster()) {  // the question can have been open for a while
-                    return;
-                }
-                try {
-                    mine.setKind(hunted ? Leader.HUNTED : Leader.HUNTERS);
-                } catch (GameFile.StorageException e) {
-                    Log.e(TAG, "saving", e);
-                    show(RED, "The phone could not save this. Try again.");
-                    return;
-                }
-                showGame();
-                find(Visit.of(mine, false));
-            });
+        Leader now = busyWithMaster() ? null : leading();
+        if (now == null) {
+            return;
         }
+        if (now.kindIsFixed(now())) {
+            int kind = now.kind();
+            ask(fixed(kind) + "\n\nTell the Game Master again?", () -> choose(kind));
+        } else {
+            askKind(hunted -> choose(hunted ? Leader.HUNTED : Leader.HUNTERS));
+        }
+    }
+
+    private static String fixed(int kind) {
+        return "Your team is " + (kind == Leader.HUNTED ? "hunted" : "hunters") + ". That can't change after the start of the game.";
+    }
+
+    private void choose(int kind) {
+        Leader mine = leading();
+        if (mine == null || busyWithMaster()) {  // the question can have been open for a while
+            return;
+        }
+        try {
+            if (!mine.chooseKind(kind, now())) {
+                show(ORANGE, fixed(mine.kind()));
+                return;
+            }
+        } catch (GameFile.StorageException e) {
+            Log.e(TAG, "saving", e);
+            show(RED, "The phone could not save this. Try again.");
+            return;
+        }
+        showGame();
+        find(Visit.of(mine, false));
     }
 
     private void handIn() {

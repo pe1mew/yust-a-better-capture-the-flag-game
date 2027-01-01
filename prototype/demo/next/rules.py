@@ -203,8 +203,9 @@ class GameMaster(_Receiver):
     """Makes the keys, lets leaders join, and counts."""
 
     @classmethod
-    def create(cls, path, animals, start, end, limit=0, link="", *, card_master_key):
+    def create(cls, path, animals, start, end, limit=0, link="", *, card_master_key, kinds=()):
         """A new game. animals: one for each team, from team 1. limit: tokens per leader, 0 = none.
+        kinds: for each team x.HUNTED, x.HUNTERS, or None if its leader decides; empty is None for all (D4).
 
         card_master_key: that of the cards (CardStock.key in cards.py). All other keys are new for every game."""
         try:
@@ -215,9 +216,12 @@ class GameMaster(_Receiver):
             raise RuleError(str(exc)) from None
         if not 0 <= limit <= MAX_LIMIT:
             raise RuleError("the limit is not possible")
-        teams = {str(team): {"key": new_key(), "kind": None, "leaders": [cls._new_leader()], "receivers": {}, "ever": [],
+        kinds = list(kinds) or [None] * len(animals)
+        if len(kinds) != len(animals) or not set(kinds) <= {None, x.HUNTED, x.HUNTERS}:
+            raise RuleError("the kinds of team are not possible")
+        teams = {str(team): {"key": new_key(), "kind": kind, "set": kind, "told": False, "leaders": [cls._new_leader()], "receivers": {}, "ever": [],
                              "told_after_captured": False, "closed": False}
-                 for team in range(1, len(animals) + 1)}
+                 for team, kind in enumerate(kinds, 1)}
         Store(path).create({"card_master_key": card_master_key.hex(), "message_key": new_key(),
                             "animals": list(animals), "start": start, "end": end, "limit": limit, "link": link,
                             "teams": teams, "tokens": {}})
@@ -246,10 +250,27 @@ class GameMaster(_Receiver):
 
     def leader_code(self, team, now):
         """For the leader who has not joined yet. The invite stays the same while the time in the code is refreshed."""
-        leader = self._team(team)["leaders"][-1]
+        entry = self._team(team)
+        leader = entry["leaders"][-1]
         if leader["phone"]:
             raise RuleError("this team has a leader; replace that one first")
-        return c.LeaderCode(now, team, bytes.fromhex(leader["invite"]), x.public_bytes(self.message_key()))
+        return c.LeaderCode(now, team, bytes.fromhex(leader["invite"]), x.public_bytes(self.message_key()), entry["kind"] or 0)
+
+    def set_kind(self, team):
+        """What the Game Master chose for this team, if its leader told something else; otherwise None."""
+        entry = self._team(team)
+        chosen = entry.get("set")  # a game of before 1 January 2027 doesn't have it
+        return chosen if chosen and chosen != entry["kind"] else None
+
+    @staticmethod
+    def _told(entry):
+        """Whether a leader's phone told the kind, and not only the Game Master chose it. Games of before 1 January 2027 have no choice."""
+        return entry.get("told", "set" not in entry)
+
+    def not_confirmed(self, team):
+        """There is a leader, but only the Game Master's choice is known."""
+        entry = self._team(team)
+        return bool(entry["kind"] and entry["leaders"][-1]["phone"] and not self._told(entry))
 
     def replace_leader(self, team, now):
         """N1, N2. If nobody has joined yet, only the invite is new: that leader number was never given out."""
@@ -308,7 +329,7 @@ class GameMaster(_Receiver):
         with self.store.change() as state:
             entry = self._current_leader(state, message, request)
             if self._is_new(entry["leaders"][-1], request):
-                entry["kind"], entry["told_after_captured"] = request.kind, "captured" in entry["ever"]
+                entry["kind"], entry["told"], entry["told_after_captured"] = request.kind, True, "captured" in entry["ever"]
         return x.KIND_STORED
 
     # --- counting
@@ -384,7 +405,8 @@ class GameMaster(_Receiver):
         if leader is False or False in receivers:
             return False  # a phone has started and not finished
         # Captured tokens say more than an older message that the team was hunted. The other way round, the leader must still come.
-        hunted = "delivered" in entry["ever"] or entry["kind"] == x.HUNTED and (
+        # Only the Game Master's choice of hunted is not enough: the leader can have chosen otherwise, and still have tokens.
+        hunted = "delivered" in entry["ever"] or entry["kind"] == x.HUNTED and self._told(entry) and (
             "captured" not in entry["ever"] or entry["told_after_captured"])
         hunts = entry["kind"] == x.HUNTERS or "captured" in entry["ever"] or leader is True and not hunted
         return (hunts or hunted) and (not hunts or leader is True) and (not hunted or True in receivers)
@@ -409,7 +431,7 @@ class GameMaster(_Receiver):
             how = "captured" if "captured" in seen else "delivered"
             scores[how][seen[how]["by"]] += 1
         delivered, captured = scores["delivered"], scores["captured"]
-        # H8. What a team handed in says more than what its leader's phone told, which can be missing or old. That includes tokens that
+        # H8. What a team handed in says more than what its leader's phone told, or the Game Master chose; that can be missing or old. That includes tokens that
         # count for another team in the end.
         sides = {team: self._team(team)["ever"] or {x.HUNTED: ["delivered"], x.HUNTERS: ["captured"], None: []}[self._team(team)["kind"]]
                  for team in teams}

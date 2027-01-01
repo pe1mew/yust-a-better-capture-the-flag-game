@@ -47,7 +47,7 @@ def player_code(role, count=7, link=LINK):
 
 
 def leader_code():
-    return c.LeaderCode(NOW, TEAM, INVITE, public("game master"))
+    return c.LeaderCode(NOW, TEAM, INVITE, public("game master"), x.HUNTERS)
 
 
 def joined():
@@ -87,15 +87,15 @@ def example_code(code):
 def refused_codes():
     """Codes that an app must refuse, with why. "now" is the time of the examples."""
     hunter, leader = player_code(c.HUNTER).to_bytes(), leader_code().to_bytes()
-    text = lambda data: "CTF6:" + c.to_base45(data)  # noqa: E731
+    text = lambda data: "CTF7:" + c.to_base45(data)  # noqa: E731
     with_address = lambda start, rest: text(  # noqa: E731
         player_code(c.HUNTER, 7, "").to_bytes()[:-1] + bytes([len(rest) + 1, start]) + rest)
     late = c.PlayerCode(**{**vars(player_code(c.HUNTER)), "entry": c.Pass.make(JOIN_KEY, c.HUNTER, TEAM, LEADER, NOW - 121)})
     return [{"text": bad, "why": why} for bad, why in (
-        (c.code_text(late), c.WRONG_TIME), ("CTF7:" + c.to_base45(hunter), c.OTHER_VERSION), (text(b"\4" + hunter[1:]), c.OTHER_VERSION),
+        (c.code_text(late), c.WRONG_TIME), ("CTF8:" + c.to_base45(hunter), c.OTHER_VERSION), (text(b"\4" + hunter[1:]), c.OTHER_VERSION),
         ("https://example.org/ctf", c.NOT_A_CODE), (text(hunter + b"\0"), c.DAMAGED), (text(hunter[:-1]), c.DAMAGED),
         (text(hunter[:51] + b"\2" + b"\xff" * 32 + hunter[84:]), c.DAMAGED), (text(leader[:1] + bytes(4) + leader[5:]), c.DAMAGED),
-        (text(hunter[:86] + hunter[85:86] + hunter[87:]), c.DAMAGED), (text(leader[:9] + b"\10" + leader[10:]), c.DAMAGED),
+        (text(hunter[:86] + hunter[85:86] + hunter[87:]), c.DAMAGED), (text(leader[:9] + b"\10" + leader[10:]), c.DAMAGED), (text(leader[:-1] + b"\3"), c.DAMAGED),
         *((with_address(start, rest), c.DAMAGED) for start, rest in (
             (4, b"scouts/x"), (4, b"example."), (2, b"/x"), (4, b"WWW.example.org"), (3, b"example.org"))))]
 

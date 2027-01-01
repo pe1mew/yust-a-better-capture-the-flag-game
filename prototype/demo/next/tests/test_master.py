@@ -357,6 +357,21 @@ def test_visits(folder, packets=(), rest=True):
     sequence = team()["leaders"][0]["sequence"]
     chief.visit(air, tokens=False)
     expect("and not when the Game Master knows it", team()["leaders"][0]["sequence"] == sequence)
+    start = game.master.state["start"]
+    choose = lambda kind, now: answer(h.app.ask("choosekind", chief.path, kind, now))  # noqa: E731
+    expect("D4: until the start, a leader can choose another kind", choose(x.HUNTED, start - 1) == "true" and chief.state()[:2] == (x.HUNTED, False)
+           and choose(x.HUNTERS, start - 1) == "true" and chief.visit(air, tokens=False)[1] and chief.state()[:2] == (x.HUNTERS, True))
+    expect("D4: from the start on it is fixed, and a refused choice changes nothing", choose(x.HUNTED, start) == "false"
+           and choose(x.HUNTED, start + 3600) == "false" and chief.state()[:2] == (x.HUNTERS, True))
+    expect("H6: but the same kind can be told again", choose(x.HUNTERS, start) == "true" and chief.state()[:2] == (x.HUNTERS, False)
+           and chief.visit(air, tokens=False)[1] and chief.state()[1])
+    saved = chief.path.read_text()
+    chief.path.write_text(saved.replace("kind 2 1\n", ""))
+    chief.reopen()
+    first = chief.state()[0] == 0 and choose(x.HUNTED, start + 60) == "true" and chief.state()[:2] == (x.HUNTED, False)
+    expect("D4: after the start, the first choice is still possible, and then it is fixed", first and choose(x.HUNTERS, start + 60) == "false")
+    chief.path.write_text(saved)
+    chief.reopen()
     chief.receive(os.urandom(65), game.token(1, 1))
     game.master.replace_leader(2, NOW)
     said = chief.visit(air)
@@ -695,6 +710,32 @@ def test_window(folder):
         kept = list(home.glob("game-until-*.json"))
         expect("a new game keeps the old one in a file aside", len(kept) == 1 and kept[0].read_text() == old and row(1)[1] == "not joined"
                and window.game.state["start"] == clock[0] + 300 and window.game.state["card_master_key"] == window.stock.key.hex())
+
+        window.buttons["new"].invoke()
+        window.fields["teams"].delete(0, "end")
+        window.fields["teams"].insert(0, "3")
+        expect("a new game asks the kind of every team that takes part", [str(each["state"]) for each in window.kinds] == ["readonly"] * 3 + ["disabled"] * 4
+               and {each.get() for each in window.kinds} == {"leader decides"})
+        window.teams.set(" 2 ")
+        expect("the number of teams is read like the game does", [str(each["state"]) for each in window.kinds[:3]] == ["readonly"] * 2 + ["disabled"])
+        window.teams.set("3")
+        window.kinds[0].set("hunted")
+        window.kinds[1].set("hunters")
+        window.kinds[4].set("hunted")  # takes no part
+        window.start_button.invoke()
+        expect("D4: the Game Master's choice is in the window and in the codes", [row(team)[2] for team in (1, 2, 3)] == ["hunted", "hunters", "unknown"]
+               and [c.read_code(shown(team), clock[0]).team_kind for team in (1, 2, 3)] == [x.HUNTED, x.HUNTERS, 0])
+        with window.game.store.change() as state:
+            state["teams"]["3"].update(kind=x.HUNTED, set=x.HUNTED)
+            state["teams"]["3"]["leaders"][-1]["phone"] = "00"
+        window.refresh()
+        expect("it shows that a leader hasn't confirmed the choice", row(3)[1:3] == ["leader 1", "hunted (not confirmed)"])
+        agrees, changes = Chief(folder), Chief(folder)
+        expect("a leader who agrees is not reported", agrees.join(air, shown(1), True, now=clock[0])[0] and until(lambda: row(1)[1:3] == ["leader 1", "hunted"])
+               and until(lambda: "Red says: we are hunted.\n" in log()) and "CHANGED" not in log())
+        expect("D4: a leader who changes it is, in the log and the table", changes.join(air, shown(2), True, now=clock[0])[0]
+               and until(lambda: row(2)[2] == "hunted (you: hunters)")
+               and "Blue says: we are hunted. CHANGED BY THE LEADER: you chose hunters." in log())
         window.quit_app()
         del closed
 

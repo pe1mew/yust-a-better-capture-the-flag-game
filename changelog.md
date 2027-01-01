@@ -10,8 +10,14 @@ date.
 ### 1 January 2027
 
 - A Huawei that could not receive from hunters could announce itself the next morning, with Quick Share set to hidden. What freed the place isn't
-  proven: with another app, switching Quick Share off didn't help on this type of phone. No hunter has handed in to it yet. The app now
-  advises to let another phone lead, or to try again later, instead of switching off Quick Share. That new advice was not seen on a phone yet.
+  proven: with another app, switching Quick Share off didn't help on this type of phone. In a new game with two real cards
+  a hunter on a Galaxy S9 handed in 2 tokens to it, and it handed them in to the Mac.
+  The app now advises to let another phone lead, or to try again later, instead of switching off Quick Share. That new advice was not seen on a phone yet.
+- In the next version the Game Master chooses for each team whether it is hunted or hunters, when making a game. The leader agrees or changes it when
+  joining, and the Mac shows which teams were changed, and which choices no leader confirmed. After joining, a leader can change it only until the start of the game. The codes have
+  version 7 now, so the Mac and all phones need the new version together. Tried with the
+  Mac and a Huawei: agreeing, changing it, changing it back before the start, and the lock after it.
+  After that the question on the phone got another text, and "(not confirmed)" was added; those were not seen on real devices yet.
 
 ### 31 December 2026
 

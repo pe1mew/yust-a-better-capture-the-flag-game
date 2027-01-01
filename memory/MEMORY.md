@@ -31,7 +31,8 @@ Last audit: never
   Java code, over Bluetooth from hunter to leader. The S23 handed in to the S9 (4 tokens); no broken connection to a leader, Cancel or several hunters tried on phones yet.
   A Mac can announce itself and receive (`next/trial/README.md`), so it is the Game Master over Bluetooth now: `next/mac_master.py`,
   tested with the app's code over a pretended connection. A whole game with the S9, S23 and four real cards gave the right result
-  (the start of the next contract says what was not tried). A leader was replaced in a second game; a Huawei could not announce itself, so not receive, but could the next morning; why isn't proven (gotcha log), and no hunter handed in to it yet. Phones can only hand in while the Mac is on **Receive tokens**. Not built: a phone as Game Master, and the rest of the apps.
+  (the start of the next contract says what was not tried). A leader was replaced in a second game; a Huawei could not announce itself, so not receive, but could the next day, and a hunter handed in 2 tokens to it; why isn't proven (gotcha log).
+  Since 1 January 2027 the Game Master chooses hunted or hunters per team and the leader can change it until the start (D4); codes have version 7. Phones can only hand in while the Mac is on **Receive tokens**. Not built: a phone as Game Master, and the rest of the apps.
   Not tried: a real NTAG213 or 216. Its decisions
   D1 to D8 are made (section 8 of the contract). The hunters' code holds the token file key, for fast joining, and handing in goes to the
   leader. Not solved: a Game Master's phone that breaks.

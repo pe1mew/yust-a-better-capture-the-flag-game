@@ -131,6 +131,50 @@ def test_create(folder):
         ((1, 2), START, END, 0, "http://example.org"), ((3, 3), START, END))) and not new.exists() and not_allowed(rules.GameMaster, new))
 
 
+def test_kinds(folder):
+    """D4: the Game Master can choose, and the leader can change it."""
+    game = Game(folder, kinds=(x.HUNTED, x.HUNTERS, None, x.HUNTED))
+    team = lambda number: game.master.state["teams"][str(number)]  # noqa: E731
+    expect("D4: the Game Master's choice is in the code for the leader", [game.master.leader_code(number, NOW).team_kind for number in range(1, 5)]
+           == [x.HUNTED, x.HUNTERS, 0, x.HUNTED] and [team(number)["kind"] for number in range(1, 5)] == [x.HUNTED, x.HUNTERS, None, x.HUNTED])
+    result = game.master.result()
+    expect("H8: and it places a team that has no tokens", ([place.team for place in result.hunted], [place.team for place in result.hunters],
+                                                          result.unplaced) == ([1, 4], [2], [3]))
+    _, phone = game.join(1)
+    say = lambda kind: phone.send(game.master, x.TeamKind(phone.next(), 1, 0, kind))[0]  # noqa: E731
+    expect("D4: a leader who agrees changes nothing", say(x.HUNTED) == x.KIND_STORED and game.master.set_kind(1) is None)
+    expect("D4: a leader can change it, and the Game Master still sees what it chose", say(x.HUNTERS) == x.KIND_STORED
+           and team(1)["kind"] == x.HUNTERS and game.master.set_kind(1) == x.HUNTED)
+    game.reload()
+    expect("also after closing the app", team(1)["kind"] == x.HUNTERS and game.master.set_kind(1) == x.HUNTED)
+    game.master.replace_leader(1, NOW)
+    expect("a new leader sees the last choice", game.master.leader_code(1, NOW).team_kind == x.HUNTERS)
+    _, phone = game.join(3)
+    phone.send(game.master, x.TeamKind(phone.next(), 3, 0, x.HUNTED))
+    expect("where the Game Master chose nothing, nothing was changed", team(3)["kind"] == x.HUNTED and game.master.set_kind(3) is None)
+    with game.master.store.change() as state:
+        del state["teams"]["1"]["set"]
+    game.reload()
+    expect("a game that was made before this can go on", game.master.set_kind(1) is None and game.master.handed_in(1) is False)
+
+    game = Game(folder, kinds=(x.HUNTED, x.HUNTED, None, None))
+    leader, phone = game.join(1)
+    receiver = Phone().scan(leader.player_code(c.RECEIVER, NOW))
+    receiver.hand_in(game.master)
+    expect("H6: if only the Game Master chose hunted, the leader must still come", not game.master.handed_in(1) and game.master.not_confirmed(1)
+           and 1 in game.master.result().missing)
+    phone.send(game.master, x.TeamKind(phone.next(), 1, 0, x.HUNTED))
+    expect("H6: and not after its phone told the same", game.master.handed_in(1) and not game.master.not_confirmed(1))
+    leader, phone = game.join(2)
+    Phone().scan(leader.player_code(c.RECEIVER, NOW)).hand_in(game.master, game.token(2, 1))
+    expect("H6: nor when delivered tokens came in", game.master.handed_in(2))
+    with game.master.store.change() as state:
+        del state["teams"]["1"]["told"], state["teams"]["1"]["set"]
+    expect("H6: in a game of before this, the kind was always told", game.master.handed_in(1) and not game.master.not_confirmed(1))
+    create = functools.partial(rules.GameMaster.create, game.folder / "kinds.json", (1, 2), START, END, card_master_key=bytes(16))
+    expect("other kinds are refused", all(not_allowed(lambda: create(kinds=kinds)) for kinds in ((1,), (1, 2, 1), (1, 3), (0, 1))))
+
+
 def test_joining(folder):
     game = Game(folder, limit=300, link="https://example.org/ctf")
     first, later = game.master.leader_code(2, NOW), game.master.leader_code(2, NOW + 30)
@@ -695,7 +739,7 @@ def test_damaged(folder):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temporary:
-        for test in (test_create, test_joining, test_team_kind, test_hunters, test_counting, test_limit, test_order, test_replacing,
+        for test in (test_create, test_kinds, test_joining, test_team_kind, test_hunters, test_counting, test_limit, test_order, test_replacing,
                      test_fake_leader, test_repeated_token, test_complete, test_replay, test_real_codes, test_times, test_result,
                      test_large, test_storage, test_at_once, test_damaged):
             test(temporary)

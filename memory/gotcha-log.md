@@ -39,7 +39,8 @@ source; the same request with raw bytes works at once.
 **Problem**: A Huawei SNE-LX1 (Android 10) leads a team, but `onAdvertisingSetStarted` gives status 2, every time on 31 December. Hunters get "not found".
 **Root cause**: This phone has one place to announce from, and it was taken: its log says "no free advertiser instance". The log points to Google Play
 services, which Quick Share is part of: after Bluetooth went off and on, it asked for the place within 2 s, before the app could. Not proven.
-**Fix**: None that is proven. On 1 January 2027 the app could announce itself twice ("announcing" in the log), with Quick Share hidden ("device is visible
+**Fix**: None that is proven. On 1 January 2027 the app could announce itself whenever we looked ("announcing" in the log), also with a new
+version and in a new game, and a hunter handed in 2 tokens to it. That was with Quick Share hidden ("device is visible
 to HIDDEN") and no Bluetooth off and on since the evening before. Against Quick Share as the whole cause: in Zangbundel, on the same type of phone on
 4 December 2026, the place stayed taken with Quick Share off, also after Bluetooth off and on. Google Play services also restarted here at 00:30 on
 1 January, which may have freed the place as well. So don't count on this phone as leader: open **CTF leader** before

@@ -241,6 +241,8 @@ public class AppRunner {
             case "setkind":  // file kind
                 leaders.get(p[1]).setKind(Integer.parseInt(p[2]));
                 return "ok";
+            case "choosekind":  // file kind now
+                return "ok " + leaders.get(p[1]).chooseKind(Integer.parseInt(p[2]), Long.parseLong(p[3]));
             case "leaderstate": {  // file
                 Leader leader = leaders.get(p[1]);
                 return "ok " + leader.kind() + " " + leader.kindTold() + " " + leader.replaced() + " " + leader.toHandIn() + " " + leader.score();
@@ -403,7 +405,7 @@ public class AppRunner {
     private static String describe(Codes.Code code) {
         StringBuilder text = new StringBuilder(code.kind + " " + code.gameId() + " " + code.made + " " + code.team);
         if (code.kind == Codes.LEADER) {
-            text.append(" " + Ntag424.hex(code.invite) + " " + Ntag424.hex(code.masterKey));
+            text.append(" " + Ntag424.hex(code.invite) + " " + Ntag424.hex(code.masterKey) + " " + code.teamKind);
         } else {
             text.append(" " + code.leader + " " + code.start + " " + code.end + " " + Ntag424.hex(code.fileKey) + " "
                     + Ntag424.hex(code.handInKey) + " " + Ntag424.hex(code.animals) + " [" + code.link + "]");

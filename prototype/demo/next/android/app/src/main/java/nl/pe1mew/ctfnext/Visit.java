@@ -118,11 +118,10 @@ final class Visit implements Sender.Work {
                 refused = true;
                 return;
             }
-            leader = Leader.join(file, joined, code.masterKey, folder);
+            leader = Leader.join(file, joined, code.masterKey, folder, hunted ? Leader.HUNTED : Leader.HUNTERS);
         } catch (Codes.CodeException e) {
             throw new GeneralSecurityException("the answer is not valid", e);
         }
-        leader.setKind(hunted ? Leader.HUNTED : Leader.HUNTERS);
     }
 
     @Override

@@ -17,8 +17,8 @@ import java.util.TreeMap;
 public final class Codes {
     public static final int LEADER = 1, HUNTER = 2, RECEIVER = 3;  // kinds of code
     public static final int MAX_TEAMS = 7;
-    private static final int VERSION = 6, MIN_TEAMS = 2, ANIMALS = 12, CLOCK_DIFFERENCE = 120, LINK_ROOM = 36;
-    private static final int LEADER_SIZE = 59, PLAYER_SIZE = 85;
+    private static final int VERSION = 7, MIN_TEAMS = 2, ANIMALS = 12, CLOCK_DIFFERENCE = 120, LINK_ROOM = 36;
+    private static final int LEADER_SIZE = 60, PLAYER_SIZE = 85;
     static final int SMALL_POINT = 33, FILE_KEY = 16, PASS = 23;
     private static final int SECRET = 16;
     private static final String BASE45 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
@@ -45,6 +45,8 @@ public final class Codes {
         final byte[] bytes, game;
         // Only for a leader:
         byte[] invite, masterKey;
+        /** Leader.HUNTED or Leader.HUNTERS: what the Game Master chose, or an earlier leader told. 0 if the leader decides. */
+        public int teamKind;
         // Only for a player:
         public int leader, teams;
         public long start, end;
@@ -116,7 +118,9 @@ public final class Codes {
         code.invite = take(fields, 16);
         code.masterKey = fullPoint(take(fields, SMALL_POINT));
         need(Arrays.equals(gameId(code.masterKey), game), "the game does not belong to the key");
+        code.teamKind = fields.get() & 0xFF;
         need(code.team >= 1 && code.team <= MAX_TEAMS, "the team is not valid");
+        need(code.teamKind <= 2, "the kind of team is not valid");
         return code;
     }
 

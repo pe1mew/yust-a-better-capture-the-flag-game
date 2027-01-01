@@ -47,7 +47,7 @@ def reason(action, *args):
 
 
 def text_of(data):
-    return "CTF6:" + c.to_base45(data)
+    return "CTF7:" + c.to_base45(data)
 
 
 def small(point):
@@ -73,8 +73,8 @@ def test_base45():
 def test_codes():
     master, game = e.public("game master"), hashlib.sha256(e.public("game master")).digest()[:4]
     data = e.leader_code().to_bytes()
-    expect("leader's code: every field is where PROTOCOL.md says", len(data) == 59 and data[0] == 1 and data[1:5] == game
-           and number(data[5:9]) == NOW and data[9] == e.TEAM and data[10:26] == e.INVITE and data[26:] == small(master))
+    expect("leader's code: every field is where PROTOCOL.md says", len(data) == 60 and data[0] == 1 and data[1:5] == game
+           and number(data[5:9]) == NOW and data[9] == e.TEAM and data[10:26] == e.INVITE and data[26:59] == small(master) and data[59] == x.HUNTERS)
 
     secret = hmac.new(e.JOIN_KEY, b"ctf-pass-1" + bytes([2, e.TEAM, e.LEADER]) + NOW.to_bytes(4), hashlib.sha256).digest()[:16]
     data = e.player_code(c.HUNTER).to_bytes()
@@ -95,7 +95,7 @@ def test_codes():
 
     # Most characters of a QR code at level L, alphanumeric (ISO 18004), by its width in modules.
     room = {29: 77, 33: 114, 45: 224, 49: 279, 53: 335, 57: 395, 61: 468, 65: 535}
-    sizes = ((e.leader_code(), 59, 33), (e.player_code(c.RECEIVER, 7, LONGEST), 163, 49), (e.player_code(c.HUNTER, 2, LONGEST), 158, 49),
+    sizes = ((e.leader_code(), 60, 33), (e.player_code(c.RECEIVER, 7, LONGEST), 163, 49), (e.player_code(c.HUNTER, 2, LONGEST), 158, 49),
              (e.player_code(c.HUNTER, 4, LONGEST), 226, 57), (e.player_code(c.HUNTER, 7, ""), 291, 61),
              (e.player_code(c.HUNTER, 7, LONGEST), 328, 65))
     expect("codes: as large as PROTOCOL.md says", all(
@@ -109,10 +109,10 @@ def test_refused_codes():
         reason(c.read_code, c.code_text(code), NOW + sign * 120) is None
         and reason(c.read_code, c.code_text(code), NOW + sign * 121) == c.WRONG_TIME for code in (hunter, leader) for sign in (1, -1)))
     expect("codes: something else is not a code of the game", all(reason(c.read_code, other, NOW) == c.NOT_A_CODE for other in (
-        "", "https://example.org", "CTF6", "CTF:AB", "CTFX:AB", "ctf6:AB", '{"ctfdemo":5}', " " + text)))
+        "", "https://example.org", "CTF7", "CTF:AB", "CTFX:AB", "ctf7:AB", '{"ctfdemo":5}', " " + text)))
     expect("J6: another version or an unknown kind is refused, with its own message", all(
         reason(c.read_code, other, NOW) == c.OTHER_VERSION for other in
-        ("CTF5:AB", "CTF7:AB", "CTF60:AB", "CTF06:AB", text_of(b""), *(text_of(bytes([kind]) + bytes(400)) for kind in (0, 4, 255)))))
+        ("CTF5:AB", "CTF6:AB", "CTF8:AB", "CTF70:AB", "CTF07:AB", text_of(b""), *(text_of(bytes([kind]) + bytes(400)) for kind in (0, 4, 255)))))
 
     ok = True
     for code in (hunter, receiver, leader, e.player_code(c.RECEIVER, 2, "")):
@@ -145,7 +145,7 @@ def test_refused_codes():
         for _ in range(random.randint(1, 4)):
             bad[random.randrange(len(bad))] = random.randrange(256)
         reason(c.read_code, text_of(bytes(bad)), NOW)
-        reason(c.read_code, "CTF6:" + "".join(random.choices(c.BASE45, k=random.randrange(60))), NOW)
+        reason(c.read_code, "CTF7:" + "".join(random.choices(c.BASE45, k=random.randrange(60))), NOW)
     expect("codes: 6000 damaged ones never crash the reader", True)
 
 
@@ -363,7 +363,7 @@ def test_examples():
             "hunter_code_longest_address": e.player_code(c.HUNTER, 7, "https://example.org/".ljust(44, "x"))}
     expect("examples: the codes", all(ex[name] == e.example_code(code) and c.read_code(ex[name]["text"], ex["now"]) == code
                                       for name, code in made.items()))
-    expect("examples: the codes that must be refused, each for its reason", len(ex["refused_codes"]) == 15 and all(
+    expect("examples: the codes that must be refused, each for its reason", len(ex["refused_codes"]) == 16 and all(
         reason(c.read_code, bad["text"], ex["now"]) == bad["why"] for bad in ex["refused_codes"]))
     expect("examples: the passes", all(c.Pass.read(bytes.fromhex(ex[name])).valid(bytes.fromhex(ex["join_key"]))
                                        for name in ("hunter_pass", "receiver_pass")))

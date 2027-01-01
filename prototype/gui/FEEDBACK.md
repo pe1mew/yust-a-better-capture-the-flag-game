@@ -23,6 +23,12 @@ day, and the project owner has not judged them yet.
 - The message about a code that is too old also names a wrong clock.
 - The app never turns with the phone: always portrait (G80). Asked for by the project owner; the GUI app already did this.
 
+## Still to work into the design and the GUI app
+
+- **1 January 2027, from the project owner:** the Game Master sets each team to hunted or hunters in a new game. The leader can change it, and the
+  Game Master sees that. Built in the next version first (D4 in the [next contract](../demo/next/CONTRACT.md)). It changes the rules for
+  **Teams** (unknown until the leader tells it) and for the leader's first choice.
+
 ## Still to design
 
 - The pictures in Help.

@@ -31,6 +31,7 @@ KEYS = Path(__file__).resolve().parents[2] / "keys"
 LINK = "https://example.org/ctf"
 TEAMS = ("", "Red", "Blue", "Green", "Orange", "Yellow", "Purple", "Pink")
 KINDS = {None: "unknown", x.HUNTED: "hunted", x.HUNTERS: "hunters"}
+CHOICES = {"leader decides": None, "hunted": x.HUNTED, "hunters": x.HUNTERS}  # for a new game
 NOBODY, JOINING, RECEIVING = 0, x.MASTER_JOIN, x.MASTER_RECEIVES
 MODES = {JOINING: "Leaders can join", RECEIVING: "Receive tokens", NOBODY: "Bluetooth off"}
 CODE_TIME, LOOK_TIME, CARD_WAIT = 30, 2, 10  # seconds: a new code (J4), looking after Bluetooth, and waiting for a card
@@ -86,7 +87,7 @@ class Window(tk.Tk):
         middle.pack(fill="x")
         left = ttk.Frame(middle)
         left.pack(side="left", anchor="n")
-        columns = {"team": ("Team", 70), "leader": ("Leader", 90), "kind": ("Kind", 80), "tokens": ("Tokens", 60), "done": ("Handed in", 190)}
+        columns = {"team": ("Team", 70), "leader": ("Leader", 90), "kind": ("Kind", 170), "tokens": ("Tokens", 60), "done": ("Handed in", 190)}
         self.table = ttk.Treeview(left, columns=list(columns), show="headings", height=7, selectmode="browse")
         for name, (title, width) in columns.items():
             self.table.heading(name, text=title, anchor="w")
@@ -202,7 +203,9 @@ class Window(tk.Tk):
                     return f"{TEAMS[int(team)]} has a leader now."
             return "A phone could NOT join: its code was used by another phone, or replaced."
         if isinstance(request, x.TeamKind):
-            return f"{TEAMS[request.team]} says: we are {KINDS[request.kind]}."
+            chosen = game.state["teams"][str(request.team)].get("set")
+            return f"{TEAMS[request.team]} says: we are {KINDS[request.kind]}." + (
+                f" CHANGED BY THE LEADER: you chose {KINDS[chosen]}." if chosen and chosen != request.kind else "")
         team, who = (request.entry.team, "A receiver") if isinstance(request, x.HandIn) else (request.team, "The leader")
         counts = [reply.statuses.count(status) for status in (x.ACCEPTED, x.ALREADY_ACCEPTED, x.REFUSED)]
         return (f"{who} of {TEAMS[team]} handed in {sum(counts)}: {counts[0]} accepted" + (f", {counts[1]} already accepted" if counts[1] else "")
@@ -245,6 +248,10 @@ class Window(tk.Tk):
         leader = f"leader {len(leaders)}" if leaders[-1]["phone"] else "not joined"
         kind = KINDS[entry["kind"]] if entry["kind"] or not entry["ever"] else " and ".join(
             {"delivered": "hunted", "captured": "hunters"}[how] for how in entry["ever"])
+        if game.set_kind(team):
+            kind += f" (you: {KINDS[game.set_kind(team)]})"
+        if game.not_confirmed(team):
+            kind += " (not confirmed)"
         done = "yes" if game.handed_in(team) else "no"
         return TEAMS[team], leader, kind, tokens, done + (f", {len(phones)} phones, {unfinished} not finished" if unfinished else "")
 
@@ -336,14 +343,37 @@ class Window(tk.Tk):
             fields[name] = ttk.Entry(dialog, width=32)
             fields[name].insert(0, value)
             fields[name].grid(row=number, column=1, padx=12, pady=4)
+        ttk.Label(dialog, text="Hunted or hunters (a leader can\nchange it until the start)").grid(row=5, column=0, sticky="nw", padx=12, pady=4)
+        box = ttk.Frame(dialog)
+        box.grid(row=5, column=1, sticky="w", padx=12, pady=4)
+        self.kinds = []
+        for number, team in enumerate(TEAMS[1:]):
+            ttk.Label(box, text=team).grid(row=number, column=0, sticky="w", padx=(0, 8))
+            self.kinds.append(ttk.Combobox(box, values=list(CHOICES), state="readonly", width=14))
+            self.kinds[-1].set("leader decides")
+            self.kinds[-1].grid(row=number, column=1, pady=1)
+
+        def only_these(*_):
+            """Choices of teams that don't take part are off."""
+            try:
+                count = int(self.teams.get())
+            except ValueError:
+                count = 0
+            for number, choice in enumerate(self.kinds):
+                choice["state"] = "readonly" if number < count else "disabled"
+        self.teams = tk.StringVar(value=fields["teams"].get())
+        fields["teams"]["textvariable"] = self.teams
+        self.teams.trace_add("write", only_these)
+        only_these()
         if self.game:
             ttk.Label(dialog, wraplength=460, text="This ends the game that is there now. Its tokens can't be counted any more, all leaders "
                       "must join again, and cards must be prepared again.").grid(row=8, column=0, columnspan=2, padx=12, pady=8)
 
         def start():
             try:
-                self.new_game(int(fields["teams"].get()), int(fields["wait"].get()), int(fields["minutes"].get()), int(fields["limit"].get()),
-                              fields["link"].get().strip())
+                teams = int(fields["teams"].get())
+                self.new_game(teams, int(fields["wait"].get()), int(fields["minutes"].get()), int(fields["limit"].get()),
+                              fields["link"].get().strip(), [CHOICES[choice.get()] for choice in self.kinds[:max(teams, 0)]])
                 dialog.destroy()
             except (ValueError, rules.RuleError, OSError) as exc:
                 messagebox.showerror("New game", f"Not possible: {exc}", parent=dialog)
@@ -353,7 +383,7 @@ class Window(tk.Tk):
         dialog.wait_visibility()
         dialog.grab_set()  # nothing else, such as a card, until this is done
 
-    def new_game(self, teams, wait, minutes, limit, link):
+    def new_game(self, teams, wait, minutes, limit, link, kinds=()):
         """The new one is complete before the old one goes, and takes its place in one step."""
         if self.busy:
             raise ValueError("wait until the card is ready")
@@ -361,7 +391,8 @@ class Window(tk.Tk):
             raise ValueError("it must last at least a minute, and can't start in the past")
         begin, fresh = self.now() + 60 * wait, self.folder / "new-game.json"
         fresh.unlink(missing_ok=True)  # never used: the last step below did not happen
-        made = rules.GameMaster.create(fresh, tuple(range(1, teams + 1)), begin, begin + 60 * minutes, limit, link, card_master_key=self.stock.key)
+        made = rules.GameMaster.create(fresh, tuple(range(1, teams + 1)), begin, begin + 60 * minutes, limit, link, card_master_key=self.stock.key,
+                                       kinds=kinds)
         if self.game:  # a message that is being saved now goes first; a later one is refused, and stays on the phone
             self.game.store.give_way(fresh, self.folder / f"game-until-{time.time_ns()}.json")
         else:

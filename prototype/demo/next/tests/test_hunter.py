@@ -223,7 +223,7 @@ def describe(code):
     game = c.game_id(code.master_key) if code.kind == c.LEADER else code.game
     text = f"{code.kind} {game.hex()} {code.made} {code.team}"
     if code.kind == c.LEADER:
-        return f"{text} {code.invite.hex()} {code.master_key.hex()}"
+        return f"{text} {code.invite.hex()} {code.master_key.hex()} {code.team_kind}"
     keys = "".join(f" {team}:{key.hex()}" for team, key in sorted(code.team_keys.items()))
     return (f"{text} {code.entry.leader} {code.start} {code.end} {code.file_key.hex()} {code.hand_in_key.hex()} "
             f"{bytes(code.animals).hex()} [{code.link}]{keys}")
@@ -253,7 +253,7 @@ def test_examples():
     expect("the app reads every example of a code like Python", len(results) == 6 and all(
         python == java and not java.startswith("refused") for python, java in results.values()))
     wrong = [(value["why"], both(value["text"], now)) for value in examples["refused_codes"]]
-    expect("it refuses every wrong example for the same reason", len(wrong) == 15 and all(
+    expect("it refuses every wrong example for the same reason", len(wrong) == 16 and all(
         python == java and java.startswith("refused") for _, (python, java) in wrong))
     keys = [f"{team}:{key}" for team, key in examples["team_public_keys"].items()]
     expect("it reads every example of a token", all(app.ask("token", value["token"], *keys) == (
@@ -284,7 +284,7 @@ def test_changed_codes():
             different.append((text, python, java))
 
     for source in sources:
-        coded = lambda data: f"CTF6:{c.to_base45(bytes(data))}"  # noqa: E731
+        coded = lambda data: f"CTF7:{c.to_base45(bytes(data))}"  # noqa: E731
         for position in range(len(source)):
             for value in {source[position] ^ 1 << random.randrange(8), random.randrange(256), 0, 255, 2, 3, 4}:
                 check(coded(source[:position] + bytes([value]) + source[position + 1:]))
@@ -304,16 +304,16 @@ def test_changed_codes():
                         (4, "a.b/" + "x" * 32), (4, "a.b/" + "x" * 33), (4, "."), (4, "..."), (4, "/a.b"), (3, "example.org"),
                         (4, "example.org\x7f"), (4, "ex\xe9.org")):
         data = bytes([first]) + rest.encode("latin-1")
-        check(f"CTF6:{c.to_base45(player[:link_at] + bytes([len(data)]) + data)}")
+        check(f"CTF7:{c.to_base45(player[:link_at] + bytes([len(data)]) + data)}")
     small = next(number for number in range(1, 100) if valid(number.to_bytes(32)))
     key_at, prime = c.PLAYER_FIELDS.size - 34, 2 ** 256 - 2 ** 224 + 2 ** 192 + 2 ** 96 - 1
     for x_of_key in (small, small + prime, prime, 0, 2 ** 256 - 1):
-        check(f"CTF6:{c.to_base45(player[:key_at] + bytes([2]) + x_of_key.to_bytes(32) + player[key_at + 33:])}")
+        check(f"CTF7:{c.to_base45(player[:key_at] + bytes([2]) + x_of_key.to_bytes(32) + player[key_at + 33:])}")
     for later in (-1, 0, 1):  # the end of the game, from its start at byte 11
         end = int.from_bytes(player[11:15]) + later
-        check(f"CTF6:{c.to_base45(player[:15] + end.to_bytes(4) + player[19:])}")
-    for text in ("", ":", "CTF", "CTF:", "CTF6", "CTF6:", "CTF6:0", "CTF6:00", "CTF6:::", "CTF06:00", "CTF-6:00", "CTF٦:00", "ctf6:00",
-                 "XCTF6:00", "CTF66:00", "https://example.org", "CTF6:😀", "CTFx:00"):
+        check(f"CTF7:{c.to_base45(player[:15] + end.to_bytes(4) + player[19:])}")
+    for text in ("", ":", "CTF", "CTF:", "CTF7", "CTF7:", "CTF7:0", "CTF7:00", "CTF7:::", "CTF07:00", "CTF-7:00", "CTF٧:00", "ctf7:00",
+                 "XCTF7:00", "CTF76:00", "https://example.org", "CTF7:😀", "CTFx:00"):
         check(text)
     expect(f"{sum(seen.values())} changed codes give the same answer in both", not different and len(seen) == 5,
            f"{different[:2] or ''}{seen}")

@@ -18,7 +18,7 @@ import found  # noqa: E402
 from messages import INVITE_SIZE, TOKEN_SIZE, decode_point, sign, signature_valid  # noqa: E402,F401
 from ntag424 import CardError  # noqa: E402
 
-PREFIX, VERSION = "CTF", 6
+PREFIX, VERSION = "CTF", 7
 LEADER, HUNTER, RECEIVER = 1, 2, 3  # kinds of code; the last two are also the roles in a pass
 MIN_TEAMS, MAX_TEAMS = 2, 7
 ANIMALS = ("fox", "owl", "frog", "tiger", "bear", "wolf", "bee", "rabbit", "eagle", "hedgehog", "squirrel", "turtle")  # from 1
@@ -27,7 +27,7 @@ KEY_SIZE, SECRET_SIZE = 16, 16  # token file key, secret of a pass
 JOIN_KEY_SIZE = 32
 POINT_SIZE, SMALL_POINT_SIZE = 65, 33
 
-LEADER_FIELDS = struct.Struct(">B4sIB16s33s")  # kind, game ID, made, team, invite, Game Master's key
+LEADER_FIELDS = struct.Struct(">B4sIB16s33sB")  # kind, game ID, made, team, invite, Game Master's key, kind of team
 # kind, game ID, made, team, leader number, start, end, secret of the pass, token file key, key to hand in to, N
 PLAYER_FIELDS = struct.Struct(">B4sIBBII16s16s33sB")
 PASS_FIELDS = struct.Struct(">BBBI16s")  # role, team, leader number, made, secret
@@ -180,6 +180,7 @@ class LeaderCode:
     team: int
     invite: bytes
     master_key: bytes
+    team_kind: int = 0  # 1 = hunted, 2 = hunters: what the Game Master chose, or an earlier leader told; 0 = the leader decides
 
     kind = LEADER
 
@@ -188,18 +189,20 @@ class LeaderCode:
         return game_id(self.master_key)
 
     def to_bytes(self):
-        return LEADER_FIELDS.pack(LEADER, self.game, self.made, self.team, self.invite, small_point(self.master_key))
+        return LEADER_FIELDS.pack(LEADER, self.game, self.made, self.team, self.invite, small_point(self.master_key), self.team_kind)
 
     @classmethod
     def read(cls, data):
         if len(data) != LEADER_FIELDS.size:
             raise CodeError("the code has the wrong length")
-        _, game, made, team, invite, key = LEADER_FIELDS.unpack(data)
-        code = cls(made, team, invite, full_point(key))
+        _, game, made, team, invite, key, team_kind = LEADER_FIELDS.unpack(data)
+        code = cls(made, team, invite, full_point(key), team_kind)
         if code.game != game:
             raise CodeError("the game does not belong to the key")
         if not 1 <= team <= MAX_TEAMS:
             raise CodeError("the team is not valid")
+        if team_kind > 2:
+            raise CodeError("the kind of team is not valid")
         return code
 
 

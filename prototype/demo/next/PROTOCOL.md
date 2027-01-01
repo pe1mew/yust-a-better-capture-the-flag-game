@@ -1,6 +1,6 @@
 # Next protocol (draft)
 
-The formats that go with the [next contract](CONTRACT.md). **Draft, 31 December 2026.** The formats are built in
+The formats that go with the [next contract](CONTRACT.md). **Draft, 1 January 2027.** The formats are built in
 Python and tested: [codes.py](codes.py) for sections 1 and 2, and [exchange.py](exchange.py) for the rest, with worked examples in
 [tests/examples.json](tests/examples.json). The app in [android/](android) has everything for joining and for handing in, by a hunter,
 a receiver or a leader, and for the leader who receives. Bluetooth is built between a hunter and the leader, and to a Game Master on a Mac; the demo follows the current [PROTOCOL.md](../PROTOCOL.md).
@@ -11,7 +11,7 @@ card with a token under `card`. Also the codes, who announces and who connects, 
 
 ## 1. Codes
 
-A code is text: `CTF6:` followed by the bytes below in **base45** (RFC 9285). The 6 is the setup version; the demo uses 5. All these
+A code is text: `CTF7:` followed by the bytes below in **base45** (RFC 9285). The 7 is the setup version; the demo uses 5, and 6 had no kind of team in the leader's code. All these
 characters fit the compact mode of a QR code, so it stays small. Use error correction level L.
 
 Public keys are P-256 points in **compressed** form, 33 bytes, in the codes and in the answer to a leader (section 4). Everywhere else,
@@ -19,7 +19,7 @@ they are the full 65 bytes. Times are Unix seconds.
 
 The **game ID** is the first 4 bytes of SHA-256 of the Game Master's public message key (65 bytes).
 
-### Leader's code (59 bytes)
+### Leader's code (60 bytes)
 
 For one phone. Shown by the Game Master.
 
@@ -31,10 +31,12 @@ For one phone. Shown by the Game Master.
 | 9 | Team |
 | 10–25 | One-time invite, random |
 | 26–58 | Game Master's public message key |
+| 59 | Kind of team: 1 = hunted, 2 = hunters, as the Game Master chose or an earlier leader told; 0 = the leader decides |
 
 The invite stays the same while the code is refreshed, until a phone uses it or the leader is replaced.
 
-The app checks that the team is 1 to 7 and that the game ID belongs to the key, and then joins over Bluetooth (section 4).
+The app checks that the team is 1 to 7, that the kind of team is 0 to 2, and that the game ID belongs to the key. It asks the leader whether
+the kind is right, or which it is if that is 0, and then joins over Bluetooth (section 4).
 
 ### Hunters' and receivers' code
 
@@ -75,7 +77,7 @@ scan that from a computer screen.
 
 | Code | Bytes | Modules |
 |---|--:|--:|
-| Leader | 59 | 33 |
+| Leader | 60 | 33 |
 | Receiver, 7 teams, longest web address | 163 | 49 |
 | Hunter, 2 teams, longest web address | 158 | 49 |
 | Hunter, 4 teams, longest web address | 226 | 57 |
@@ -261,8 +263,9 @@ code.
 - *content* = `07` || sequence number (4) || team (1) || leader number (1) || 1 = hunted, 2 = hunters
 - *plain answer* = `07` || 1
 
-Signed with the leader's phone key, which the Game Master knows. The leader's phone sends it after the choice and after every change, as long
-as it finds the Game Master's announcement. If that fails, nothing is wrong: the Game Master shows the kind as unknown.
+Signed with the leader's phone key, which the Game Master knows. The leader's phone sends it after joining, also if the leader agrees
+with the kind in the code, and after every change, which the app allows until the start (D4), as long as it finds the Game Master's announcement. If that fails, nothing is wrong: the Game
+Master goes by its own choice, or shows the kind as unknown.
 
 ## 5. Handing in
 

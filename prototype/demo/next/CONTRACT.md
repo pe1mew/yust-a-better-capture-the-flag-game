@@ -3,7 +3,7 @@
 What changes in the [contract](../CONTRACT.md) so that the app of the [GUI design](../../gui/GUI-DESIGN.md) can work for real: up to seven
 teams, a phone as Game Master, one join code for all hunters, and handing in to the leader. [PROTOCOL.md](PROTOCOL.md) has the formats.
 
-**Status:** draft, 31 December 2026. **Built in Python:** the formats; the rules for
+**Status:** draft, 1 January 2027. **Built in Python:** the formats; the rules for
 joining, handing in, counting and replacing a leader ([rules.py](rules.py)); and preparing and restoring cards, adding them to a team, and
 loading and taking tokens ([cards.py](cards.py)). On the reader this ran
 on a real NTAG424 and a real NTAG215: the whole chain, every command that changes the card with the connection broken off before and after
@@ -32,7 +32,12 @@ S23 could not read its messages, and took nothing. The Huawei also took over red
 S9 as leader of red handed them in: 4 accepted. The result was 2 for the hunted and 6 for the hunters. The Huawei joined, and handed in to the Mac
 with nothing to hand in, but **could not receive**: Android gave error 2, because no announcement was free any more. Google Play
 services, which Quick Share is part of, probably held the place. On 1 January 2027, with Quick Share hidden, the Huawei did announce itself; that this was
-the reason isn't proven, and no hunter has handed in to it yet. Not tried with the Mac and phones: several phones at the same time, closing
+the reason isn't proven. In a third game, on 1 January with two real cards, the S23 led red and the Huawei blue. The S9, as hunter of blue, captured 2 tokens and
+handed them in to the Huawei (0.2 s after it had connected), which handed them in to the Mac (1.8 s). The Mac counted 2 for the hunters,
+and restored both cards. The **choice between hunted and hunters** (D4) was tried that day too, with the Mac and the Huawei. In one game the Huawei led red and another phone blue.
+Both leaders agreed with the Game Master, and after the start the Huawei could not change it any more. In the next one the Huawei changed blue from hunters to hunted while joining,
+and the Mac showed that. It changed it back before the start, and after the start it could only tell the same again. Not tried: joining after
+the start with another choice than the Game Master's, and a team that the Game Master leaves to its leader. Also not tried with the Mac and phones: several phones at the same time, closing
 a team, a token that reaches the Mac from two phones, more than 4 tokens at once, Bluetooth that goes off, and a greater distance. **Not built:** a Game Master who also
 leads a team, a phone as Game Master, a leader who hunts, and the rest of the apps. **Handing in** is built for both sides in Android's Java
 code and compared with Python. Between a hunter and the leader it goes over Bluetooth, with a button for the hunter and automatic receiving
@@ -212,16 +217,17 @@ tokens bounds it (T12), and the Game Master sees how many were delivered.
   be handed in again.
 - **H6** A phone has finished when its last message says that nothing follows, also if it had no tokens. A team has handed in when **every
   phone that sent something has finished** (a replaced leader no longer counts), and the phones that must come have come:
-  - the current leader, if the team hunts: its leader's phone told so, or it handed in captured tokens;
+  - the current leader, if the team hunts: its leader's phone told so, the Game Master chose so (D4), or it handed in captured tokens;
   - at least one receiver, if the team is hunted: it handed in delivered tokens, or its leader's phone told so. That no longer counts
-    if the team handed in its first captured tokens after that.
+    if the team handed in its first captured tokens after that. The Game Master's own choice is not enough here, because the leader can have
+    chosen otherwise and still have tokens.
 
   If neither is known, only the leader's own message will do. The Game Master can't know of a receiver that never came.
 - **H7** A phone hears "already accepted" when another phone handed in the token before, or when a delivered token had been captured. The
   answer to a phone doesn't change later, also not when a token that it delivered turns out to be captured.
 - **H8** In the result a team is ranked by what it handed in: delivered tokens put it among the hunted teams, captured tokens among the
   hunters. That includes tokens that count for another team in the end, so a team can be in a ranking with 0. Only a team without tokens is
-  placed by what its leader's phone told (D4). If that is unknown too, the result names the team separately.
+  placed by what its leader's phone told, or else by what the Game Master chose (D4). If that is unknown too, the result names the team separately.
 - **H9** The Game Master can close a team by hand, for example when a phone broke halfway, and sees how many phones haven't finished. What was
   received stays counted. If a phone of that team sends a message after which more follows, or its leader is replaced, the
   team is open again, and H6 decides.
@@ -258,8 +264,11 @@ When the Game Master replaces a leader (G47):
   more tokens than the others.
 - **D6** A replaced leader with a modified app must not be able to spoil the new leader's tokens. That is why a token has a mark and a new
   version (T10, T11).
-- **D4** The leader's phone tells the Game Master whether the team is hunted or hunters, when it is near. Until then the Game Master sees
-  "unknown". This keeps the order of the GUI design.
+- **D4** The **Game Master chooses** for each team, when making the game, whether it is hunted or hunters, or leaves it to the leader. The choice
+  is in the leader's code; after **Replace leader** that is the last one that a leader told. When joining, the **leader agrees or changes it**, and the phone tells the Game Master, who sees which teams were
+  changed, and what the choice was. After that another kind can be chosen **until the start**. Who joins after the start can still choose once, while joining. The same kind can always be told again (H6). The
+  Game Master doesn't check that time, because a choice from before the start may arrive later. What a team hands in still says more than either
+  (H8). Changed by the project owner on 1 January 2027; before that, only the leader chose.
 - **D5** Hunters scan the code of a new leader (N3), because that phone has another key. They keep their tokens.
 - **D7** On Android, the app lets **Android look for the receiver**, and the player confirms it on Android's own screen. Google asks this of
   apps with children among their players, and on the S9 it worked without the location permission. It costs one tap more at each
