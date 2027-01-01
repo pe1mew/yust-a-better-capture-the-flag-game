@@ -74,6 +74,9 @@ public final class Ports {
         /** The player confirmed it. */
         void chosen();
 
+        /** The phones are connected, and are going to exchange something (G87). */
+        void connected();
+
         /** The player pressed Cancel there. */
         void cancelled();
 

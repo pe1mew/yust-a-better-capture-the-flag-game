@@ -5,7 +5,9 @@ import nl.pe1mew.ctfgui.engine.Game.Kind;
 import nl.pe1mew.ctfgui.engine.Game.Role;
 import nl.pe1mew.ctfgui.engine.Game.Screen;
 import nl.pe1mew.ctfgui.engine.Link;
+import nl.pe1mew.ctfgui.engine.Message;
 import nl.pe1mew.ctfgui.engine.Message.Key;
+import nl.pe1mew.ctfgui.engine.Message.Move;
 import nl.pe1mew.ctfgui.engine.Ports;
 import nl.pe1mew.ctfgui.engine.Ports.CodeState;
 import nl.pe1mew.ctfgui.engine.Ports.Outcome;
@@ -277,6 +279,9 @@ public class EngineTest {
         otherPhones();
         kinds();
         reviewed();
+        movements();
+        countdown();
+        exceptions();
         masterTeams();
         reusedAndLost();
         joiningAgain();
@@ -660,6 +665,327 @@ public class EngineTest {
         game.scanned(new Ports.Code(CodeState.OK, Role.LEADER, team, HELP, code, leader, kind));
     }
 
+    static boolean moves(Move move, String discs) {
+        return game.message != null && game.message.move == move && game.message.discs.equals(discs);
+    }
+
+    /** What moves, and what of it (G84 to G87). */
+    static void movements() {
+        join(Role.HUNTER, 1);
+        expect("joining fills the screen with the team's colour", moves(Move.JOIN, ""));
+        scan(Role.HUNTER, 1, 2);
+        expect("a new leader of the same team doesn't", said(Key.NEW_LEADER) && moves(Move.NONE, ""));
+        to(game.startAt);
+        game.show(Screen.HUNT);
+        game.present(token(2));
+        expect("G85 a captured token has the other team's colour", moves(Move.CARD_IN, "2"));
+        game.present(empty(2));
+        expect("G84 a warning doesn't move", moves(Move.NONE, ""));
+        game.present(new Card(What.TOKEN, 4, Outcome.HALF));
+        expect("half taken: the card keeps moving", moves(Move.SAME_CARD, "4"));
+        game.present(empty(2));
+        game.dismiss();
+        expect("also when that message comes back", moves(Move.SAME_CARD, "4"));
+        game.present(token(4));
+        hold = true;
+        game.handInHeld();
+        expect("G87 looking for the other phone", game.busy && !game.linked);
+        waiting.connected();
+        expect("G87 connected, and nothing is handed in yet", game.busy && game.linked && game.held == 2 && game.message == null);
+        Ports.Answer old = waiting;
+        game.stopTalking();
+        old.connected();
+        expect("after Stop, a late answer changes nothing", !game.linked && !game.busy);
+        hold = false;
+        game.handInHeld();
+        expect("handed in: one disc for each token, each with its team", moves(Move.PHONE_OUT, "24") && !game.linked);
+        for (int i = 2; i < 8; i++) {
+            game.present(token(i));
+        }
+        game = open();
+        game.handInHeld();
+        expect("at most five discs, also after opening the app again", game.message.number == 6 && moves(Move.PHONE_OUT, "34567"));
+        game.leave();
+
+        join(Role.LEADER, 1);
+        game.joinAs(Kind.HUNTERS);
+        expect("joining as a leader fills the screen too", moves(Move.JOIN, ""));
+        to(game.startAt);
+        game.hunterHandsIn(3, "25");
+        expect("received: a disc without an animal if the team isn't known", moves(Move.PHONE_IN, "025"));
+        to(game.endAt);
+        game.handInReceived();
+        expect("and on to the Game Master", moves(Move.PHONE_OUT, "025"));
+        game.leave();
+        join(Role.RECEIVER, 2);
+        to(game.startAt);
+        game.show(Screen.RECEIVE);
+        game.present(token(2));
+        expect("G85 a delivered token has the own colour", moves(Move.CARD_IN, "2"));
+        to(game.endAt);
+        game.handInReceived();
+        expect("and so it has when it is handed in", moves(Move.PHONE_OUT, "2"));
+        game.leave();
+        join(Role.LEADER, 2);
+        game.joinAs(Kind.HUNTED);
+        game.start();
+        game.show(Screen.HAND_OUT);
+        game.present(empty(2));
+        expect("a loaded token goes to the card", moves(Move.CARD_OUT, "2"));
+        game.present(new Card(What.EMPTY, 2, Outcome.HALF));
+        expect("half loaded: a card without a token", moves(Move.SAME_CARD, ""));
+        game.leave();
+    }
+
+    static String seconds = "";
+    static int starts;
+    static boolean shows;
+
+    /** As tick is called on the phone. */
+    static void listen() {
+        seconds = "";
+        starts = 0;
+        game.listen(new Game.Listener() {
+            public void changed() { }
+            public void message(Message message) { }
+            public void ask(Game.Question question) { }
+            public void second(int left) { seconds += left; }
+            public boolean started() { starts++; return shows; }
+        });
+    }
+
+    static void countTo(long time) {
+        while (now < time) {
+            to(Math.min(time, now + 250));
+        }
+    }
+
+    /** The countdown to the start (G91 to G94). */
+    static void countdown() {
+        shows = true;
+        join(Role.HUNTER, 1);
+        game.show(Screen.HUNT);
+        game.dismiss();
+        listen();
+        to(game.startAt - 10_001);
+        expect("G92 not yet the last 10 seconds", game.countsDown() && game.lastSeconds() == 0);
+        to(game.startAt - 10_000);
+        expect("G92 10", game.lastSeconds() == 10);
+        countTo(game.startAt - 1);
+        expect("G92 down to 1, with a vibration at 3, 2 and 1", game.lastSeconds() == 1 && seconds.equals("321") && starts == 0);
+        to(game.startAt);
+        expect("G93 Start! on the screen, and no message over it", starts == 1 && game.message == null && !game.countsDown() && game.lastSeconds() == 0);
+        expect("but it is in the list of events", game.events.get(0).message.key == Key.STARTED);
+        game.present(token(2));
+        expect("G93 cards work from 0", game.held == 1);
+        game.leave();
+
+        join(Role.HUNTER, 1);
+        game.show(Screen.CHECK);
+        listen();
+        countTo(game.startAt);
+        expect("G93 on another screen a message says it", starts == 0 && said(Key.STARTED) && seconds.equals("321"));
+        game.leave();
+        shows = false;
+        join(Role.HUNTER, 1);
+        game.show(Screen.HUNT);
+        listen();
+        countTo(game.startAt);
+        expect("G93 and also if something covers the screen", starts == 1 && said(Key.STARTED));
+        game.leave();
+        shows = true;
+        join(Role.HUNTER, 1);
+        game.show(Screen.HUNT);
+        listen();
+        to(game.startAt + 5000);
+        expect("G93 not if the clock is suddenly well past it", starts == 0 && seconds.isEmpty() && said(Key.STARTED));
+        game.leave();
+
+        join(Role.LEADER, 2);
+        game.joinAs(Kind.HUNTED);
+        game.show(Screen.TEAM);
+        listen();
+        countTo(game.startAt);
+        expect("G93 a leader of a hunted team has to press Start", starts == 1 && game.screen() == Screen.HAND_OUT && !game.handingOut());
+        game.leave();
+        join(Role.LEADER, 2);
+        game.joinAs(Kind.HUNTED);
+        game.start();
+        listen();
+        expect("G93 no countdown after an early start", !game.countsDown());
+        countTo(game.startAt);
+        expect("nor its vibrations", seconds.isEmpty() && starts == 0);
+        game.leave();
+        game.createGame();
+        expect("nothing counts while making a game", !game.countsDown() && game.lastSeconds() == 0);
+        game.ready();
+        game.show(Screen.GAME);
+        listen();
+        countTo(game.startAt);
+        expect("G91 the Game Master's Game screen counts down too", starts == 1 && seconds.equals("321"));
+        game.leave();
+        game.listen(null);
+    }
+
+    /** The exceptions to the movements and the countdown, which a review of 1 January 2027 found. */
+    static void exceptions() {
+        shows = true;
+        game.createGame();
+        game.ready();
+        game.lead(2);
+        game.chooseKind(Kind.HUNTED);
+        game.moveEnd(-600);
+        expect("a game of 10 minutes", game.endAt - game.startAt == 600_000);
+        game.show(Screen.GAME);
+        listen();
+        countTo(game.startAt);
+        expect("G93 it starts as any other game", starts == 1 && game.screen() == Screen.HAND_OUT && !said(Key.TEN_MINUTES));
+        game.leave();
+        game.createGame();
+        game.ready();
+        game.show(Screen.CARDS);
+        game.present(new Card(What.EMPTY, 2, Outcome.HALF));
+        expect("a card is half prepared", said(Key.HALF));
+        game.show(Screen.GAME);
+        listen();
+        countTo(game.startAt);
+        expect("G18 the start doesn't take that message away", starts == 0 && said(Key.STARTED) && game.askHalf());
+        game.dismiss();
+        expect("G18 it is there again after the one about the start", said(Key.HALF));
+        game.leave();
+
+        join(Role.LEADER, 2);
+        game.joinAs(Kind.HUNTED);
+        game.chooseKind(Kind.HUNTERS);
+        game.chooseKind(Kind.HUNTED);
+        refuse = true;
+        game.tellMaster();
+        refuse = false;
+        listen();
+        expect("G91 a replaced leader sees no countdown", game.replaced && !game.countsDown() && game.lastSeconds() == 0);
+        countTo(game.startAt);
+        expect("G93 and nothing to start", starts == 0 && seconds.isEmpty() && game.screen() != Screen.HAND_OUT && said(Key.STARTED));
+        game.leave();
+        join(Role.LEADER, 2);
+        game.joinAs(Kind.HUNTED);
+        game.show(Screen.HAND_OUT);
+        listen();
+        countTo(game.startAt - 3000);
+        game.present(empty(2));
+        expect("too early", said(Key.NOT_STARTED));
+        countTo(game.startAt);
+        expect("G93 that doesn't cover the button Start", starts == 1 && game.message == null);
+        game.leave();
+        join(Role.LEADER, 2);
+        game.joinAs(Kind.HUNTED);
+        listen();
+        to(game.startAt + 3000);
+        expect("G93 three seconds late: Start without the signal", starts == 0 && game.screen() == Screen.HAND_OUT);
+        game.leave();
+        join(Role.HUNTER, 1);
+        game.show(Screen.HUNT);
+        listen();
+        to(game.startAt + 3000);
+        expect("G93 and for a hunter only the message", starts == 0 && said(Key.STARTED));
+        game.leave();
+
+        join(Role.RECEIVER, 2);
+        game.show(Screen.RECEIVE);
+        listen();
+        to(game.startAt - 5000);
+        expect("G91 a receiver sees the countdown", game.countsDown() && game.lastSeconds() == 5);
+        countTo(game.startAt);
+        expect("G93 and Start!", starts == 1 && seconds.equals("321") && game.message == null);
+        game.leave();
+        join(Role.LEADER, 1);
+        game.joinAs(Kind.HUNTERS);
+        listen();
+        countTo(game.startAt);
+        expect("G93 a leader of hunters, who has no Receive tab before the start, gets the message", starts == 0 && said(Key.STARTED));
+        game.leave();
+        join(Role.LEADER, 1);
+        game.joinAs(Kind.HUNTERS);
+        game.chooseKind(Kind.HUNTED);
+        game.chooseKind(Kind.HUNTERS);
+        game.alsoHunts = true;
+        game.show(Screen.HUNT);
+        hold = true;
+        game.tellMaster();
+        listen();
+        countTo(game.startAt);
+        expect("G93 nothing jumps over a talk with another phone", game.busy && starts == 0);
+        hold = false;
+        game.stopTalking();
+        game.present(token(3));
+        game.present(token(4));
+        game.handInHeld();
+        expect("the own catch of a leader changes the number, without another phone", moves(Move.NONE, "") && game.message.number(game));
+        game = open();
+        to(game.endAt);
+        hold = true;
+        game.handInReceived();
+        game.hunterHandsIn(2, "56");
+        waiting.done();
+        hold = false;
+        expect("G85 only the tokens that were sent go over, also after opening the app again", said(Key.HANDED_IN) && moves(Move.PHONE_OUT, "34"));
+        expect("G86 and the number of received tokens stays", !game.message.number(game) && game.toDo() == 4);
+        game.handInReceived();
+        game.leave();
+        again();
+        expect("handing in again: nobody knows any more where they came from", moves(Move.PHONE_OUT, "0000"));
+
+        join(Role.LEADER, 1);
+        game.joinAs(Kind.HUNTERS);
+        to(game.startAt);
+        game.show(Screen.RECEIVE);
+        game.hunterHandsIn(3, "2 9");
+        expect("G85 what another phone sends can't be trusted", moves(Move.PHONE_IN, "200") && game.message.number(game));
+        game.hunterHandsIn(2, null);
+        expect("G85 or can be missing", moves(Move.PHONE_IN, "00"));
+        game.show(Screen.TEAM);
+        expect("G86 on another screen no number changes", !game.message.number(game));
+        game = open();
+        expect("and what was saved can be read", game.role == Role.LEADER && game.received == 5);
+        game.leave();
+
+        join(Role.HUNTER, 1);
+        to(game.startAt);
+        game.show(Screen.HUNT);
+        game.present(token(2));
+        game.present(new Card(What.TOKEN, 4, Outcome.HALF) {
+            public What look() { return written > 0 ? What.NOT_GAME : What.TOKEN; }
+        });
+        expect("half taken: what was on the card before it went away", moves(Move.SAME_CARD, "4"));
+        Game before = game;
+        game = open();
+        game.goOnFrom(before);
+        expect("G18 in another theme that card still moves", moves(Move.SAME_CARD, "4") && game.askHalf());
+        hold = true;
+        game.handInHeld();
+        Ports.Answer old = waiting;
+        game.stopTalking();
+        expect("G18 after Stop it is asked for again", said(Key.HALF) && moves(Move.SAME_CARD, "4"));
+        game.handInHeld();
+        old.connected();
+        expect("G87 a late answer doesn't connect the next exchange", game.busy && !game.linked);
+        waiting.asks();
+        waiting.connected();
+        expect("G87 connected, so the window of Android is gone", game.linked && !game.asking);
+        waiting.cancelled();
+        expect("G18 and after Cancel", said(Key.HALF));
+        hold = false;
+        game.dismiss();
+        before = game;
+        game = open();
+        game.goOnFrom(before);
+        game.show(Screen.HUNT);
+        game.setDimmed(true);
+        game.setDimmed(false);
+        expect("G18 tapped away stays so in another theme", game.message == null && game.halfOpen() && !game.askHalf());
+        game.leave();
+        game.listen(null);
+    }
+
     /** What the reviews of 1 January 2027 found. */
     static void reviewed() {
         join(Role.LEADER, 1);
@@ -709,7 +1035,8 @@ public class EngineTest {
         game.joinAs(Kind.HUNTERS);
         to(game.startAt);
         game.hunterHandsIn(4);
-        saved = saved.replaceAll("," + code + "$", ",");
+        saved = saved.replaceAll("," + code + ",[0-9]*,[0-9]*$", ",");
+        expect("(that name is really gone)", !saved.contains(code));
         game = open();
         leaderCode(1, 2, Kind.HUNTERS);
         expect("tokens of an older version stay with a new leader", game.leader == 2 && game.received == 4);
@@ -728,12 +1055,21 @@ public class EngineTest {
         expect("G18 a message goes on with another theme or language", said(Key.SAME_LEADER) && game.halfOpen());
         game.dismiss();
         expect("G18 then the same card is asked for again", said(Key.HALF));
-        game.dismiss();
-        expect("G18 and a tap closes that one", game.message == null);
         game.show(Screen.HUNT);
         game.setDimmed(true);
         game.setDimmed(false);
-        expect("G18 after hunting mode it is asked for again", said(Key.HALF));
+        expect("G18 it comes back after hunting mode if it wasn't tapped away", said(Key.HALF));
+        game.dismiss();
+        expect("G18 and a tap closes it", game.message == null && game.halfOpen());
+        game.setDimmed(true);
+        game.setDimmed(false);
+        expect("G18 after that, hunting mode doesn't bring it back", game.message == null);
+        scan(Role.HUNTER, 1, 1);
+        game.dismiss();
+        expect("G18 and nor does another message", game.message == null && game.halfOpen());
+        game.show(Screen.HUNT);
+        game.present(new Card(What.TOKEN, 2, Outcome.HALF));
+        expect("G18 but the next half taken card is asked for", said(Key.HALF) && game.askHalf());
         game.leave();
 
         game.createGame();

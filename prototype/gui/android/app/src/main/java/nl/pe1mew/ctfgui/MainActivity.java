@@ -1,5 +1,6 @@
 package nl.pe1mew.ctfgui;
 
+import android.animation.ValueAnimator;
 import android.app.AlertDialog;
 import android.app.Activity;
 import android.app.UiModeManager;
@@ -24,11 +25,13 @@ import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.view.animation.OvershootInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -59,6 +62,9 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
     private static final int MATCH = LinearLayout.LayoutParams.MATCH_PARENT, WRAP = LinearLayout.LayoutParams.WRAP_CONTENT;
     private static final long CODE_MS = 30_000, HOLD_MS = 1000, HINT_MS = 5000, HALF_AGAIN_MS = 5000;
     private static final int HALF_TIMES = 6;
+
+    /** Pretends that the phone is set to remove animations (G90). */
+    public static boolean still;
 
     private SharedPreferences settings;
     private World world;
@@ -263,6 +269,24 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         return true;
     }
 
+    /** What moves can be seen, so it has to go on. */
+    private boolean seen() {
+        return visible && !game.dimmed() && overlay.getChildCount() == 0;
+    }
+
+    /** The same for a message: the settings leave it on top. */
+    private boolean messageSeen() {
+        return visible && !game.dimmed() && (overlay.getChildCount() == 0 || settingsScreen != null);
+    }
+
+    private static double since(long moment) {
+        return (SystemClock.uptimeMillis() - moment) / 1000.0;
+    }
+
+    private Motion.Pieces pieces(int line, int team) {
+        return new Motion.Pieces(look, line, team, this::animalOf);
+    }
+
     private final Runnable clock = new Runnable() {
         @Override
         public void run() {
@@ -270,13 +294,20 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             for (Runnable update : new ArrayList<>(everySecond)) {
                 update.run();
             }
-            handler.postDelayed(this, 500);
+            // While counting down exactly when a second has passed, for the number and the vibration
+            handler.postDelayed(this, game.countsDown() ? Math.min(500, game.timeLeft() % 1000 + 1) : 500);
         }
     };
 
     // --- the engine tells us something ---
 
     private boolean waitingToDraw;
+    /** When something began, in the time of SystemClock.uptimeMillis, or 0. */
+    private long busySince, linkedSince, messageSince, swellSince, startedSince, shownSince;
+    /** The message that is on the screen. */
+    private Message shown;
+    /** "Start!" is on the screen. */
+    private boolean startShown;
 
     @Override
     public void changed() {
@@ -285,6 +316,17 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             return;
         }
         waitingToDraw = false;
+        long now = SystemClock.uptimeMillis();
+        busySince = game.busy ? busySince == 0 ? now : busySince : 0;
+        linkedSince = game.linked ? linkedSince == 0 ? now : linkedSince : 0;
+        if (game.message == null && shown != null && !game.dimmed() && shown.number(game)) {
+            swellSince = now;  // the message is gone: now the number can be seen (G86)
+        }
+        if (shown != game.message) {
+            shownSince = now;
+        }
+        shown = game.message;
+        startShown = false;
         everySecond.clear();
         drawTop();
         pager.show(build(game.screen()));
@@ -309,18 +351,58 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
                 : VibrationEffect.createWaveform(new long[]{0, 80, 100, 80}, -1));
             handler.postDelayed(halfAgain, HALF_AGAIN_MS);  // if a card is still only half taken
         }
+        sound(message.kind == Message.Kind.SUCCESS);
+        handler.removeCallbacks(fade);
+        counting = false;
+        messageSince = SystemClock.uptimeMillis();
+        startedSince = 0;  // a message ends "Start!" (G88)
+        messageLeft = message.seconds() * 1000L + (fills(message) ? (long) (Motion.JOINED * 1000) : 0);
+        countMessage();
+    }
+
+    private void sound(boolean success) {
         if (!game.dimmed() && settings.getBoolean("sound", false)) {
             try {
-                new ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80).startTone(message.kind == Message.Kind.SUCCESS
-                        ? ToneGenerator.TONE_PROP_ACK : ToneGenerator.TONE_PROP_NACK, 200);
+                new ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80).startTone(success ? ToneGenerator.TONE_PROP_ACK
+                        : ToneGenerator.TONE_PROP_NACK, 200);
             } catch (RuntimeException e) {
                 // No sound available; the vibration is enough.
             }
         }
-        handler.removeCallbacks(fade);
-        counting = false;
-        messageLeft = message.seconds() * 1000L;
-        countMessage();
+    }
+
+    /** First the colour of the team fills the screen, and then the message is there. */
+    private static boolean fills(Message message) {
+        return message.move == Message.Move.JOIN && Motion.allowed();
+    }
+
+    /** One short, at 3, 2 and 1 (G92). */
+    @Override
+    public void second(int left) {
+        signal(VibrationEffect.createOneShot(80, VibrationEffect.DEFAULT_AMPLITUDE));
+    }
+
+    private static final long START_MS = 2000, SWELL_MS = 300;
+
+    @Override
+    public boolean started() {
+        boolean button = game.leads() && game.kind == Kind.HUNTED;  // that leader has to press Start
+        if (!seen() && !button) {
+            return false;
+        }
+        signal(VibrationEffect.createOneShot(400, VibrationEffect.DEFAULT_AMPLITUDE));
+        sound(true);
+        startedSince = SystemClock.uptimeMillis();
+        handler.postDelayed(() -> {
+            if (startShown) {  // and otherwise not: a finger can be on the button Start
+                changed();
+            }
+        }, START_MS);
+        return true;
+    }
+
+    private boolean starting() {
+        return startedSince != 0 && SystemClock.uptimeMillis() - startedSince < START_MS && game.phase() == Phase.RUNNING;
     }
 
     /** About a code that was scanned during a game (G71), or to join as a leader (G82). */
@@ -387,7 +469,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
     private final Runnable halfAgain = new Runnable() {
         @Override
         public void run() {
-            if (!game.halfOpen() || halfTimes >= HALF_TIMES || (halfTimes > 0 && !game.dimmed())) {
+            if (!game.askHalf() || halfTimes >= HALF_TIMES || (halfTimes > 0 && !game.dimmed())) {
                 return;
             }
             halfTimes++;
@@ -405,8 +487,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
     private View messageBar;
 
     private void countMessage() {
-        boolean covered = overlay.getChildCount() > 0 && settingsScreen == null;  // the settings leave messages on top
-        boolean run = visible && !covered && !game.dimmed() && game.message != null && game.message.seconds() > 0;
+        boolean run = messageSeen() && game.message != null && game.message.seconds() > 0;
         if (run == counting) {
             return;
         }
@@ -668,6 +749,10 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             if (!stripes) {
                 outer.addView(footer, new LinearLayout.LayoutParams(MATCH, WRAP));
             }
+            for (LinearLayout part : new LinearLayout[]{body, footer, outer}) {  // what swells may go over the edge
+                part.setClipChildren(false);
+                part.setClipToPadding(false);
+            }
             scroll.addView(outer, new FrameLayout.LayoutParams(MATCH, MATCH));
             view.addView(scroll, new FrameLayout.LayoutParams(MATCH, MATCH));
         }
@@ -697,6 +782,11 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             TextView number = bold(String.valueOf(value), 150, 0);
             number.setIncludeFontPadding(false);
             look.oneLine(number, 150);
+            if (swellSince != 0 && Motion.allowed() && SystemClock.uptimeMillis() - swellSince < SWELL_MS) {
+                number.setScaleX(1.14f);
+                number.setScaleY(1.14f);
+                number.animate().scaleX(1).scaleY(1).setDuration(SWELL_MS);
+            }
             bold(getString(label), 24, 0);
         }
 
@@ -705,8 +795,10 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         }
 
         /** The one large button, at the bottom, near the thumb. */
-        void mainButton(CharSequence label, Runnable action) {
-            footer.addView(onPage(MainActivity.this.button(label, action)), second == null ? -1 : footer.indexOfChild(second), gap(MATCH, WRAP, 16));
+        TextView mainButton(CharSequence label, Runnable action) {
+            TextView button = onPage(MainActivity.this.button(label, action));
+            footer.addView(button, second == null ? -1 : footer.indexOfChild(second), gap(MATCH, WRAP, 16));
+            return button;
         }
 
         private TextView onPage(TextView button) {
@@ -794,7 +886,8 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
     private View build(Screen screen) {
         Page page = new Page(screen);
         if (game.busy && screen == game.screen()) {
-            page.symbol(screen, 72);
+            page.body.addView(new Motion(this, 290, 90, Motion.LOOP, () -> since(busySince), this::seen,
+                    Motion.phones(pieces(page.color, game.team), () -> linkedSince == 0 ? -1 : since(linkedSince))), gap(MATCH, look.dp(100), 0));
             page.bold(getString(game.asking ? R.string.asking : R.string.talking), 26, 16);
             page.mainButton(getString(R.string.stop), game::stopTalking);
             return page.view;
@@ -872,16 +965,94 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
     }
 
     private void countdown(Page page) {
-        TextView left = page.bold("", 34, 16);
-        everySecond.add(() -> left.setText(getString(R.string.starts_at, clockTime(game.startAt)) + "\n" + duration(game.timeLeft())));
+        page.bold(getString(R.string.starts_at, clockTime(game.startAt)), 24, 0);
+        if (game.lastSeconds() > 0) {
+            lastSeconds(page);
+            return;
+        }
+        TextView left = page.bold("", 100, 0);
+        left.setIncludeFontPadding(false);
+        look.oneLine(left, 100);
+        View bar = new View(this);
+        bar.setBackground(look.timeLeft(() -> game.timeLeft() / (double) BAR_MS, page.color));
+        LinearLayout.LayoutParams place = gap(look.dp(240), look.dp(8), 8);
+        place.gravity = Gravity.CENTER;
+        page.body.addView(bar, place);
+        everySecond.add(() -> {
+            if (game.lastSeconds() > 0) {
+                changed();
+                return;
+            }
+            left.setText(duration(game.timeLeft()));
+            bar.setVisibility(game.timeLeft() < BAR_MS ? View.VISIBLE : View.INVISIBLE);
+            bar.invalidate();
+        });
+    }
+
+    /** From here a bar shows the time until the start. */
+    private static final long BAR_MS = 600_000;
+
+    /** Only the number, in a ring that runs empty (G92). */
+    private void lastSeconds(Page page) {
+        FrameLayout both = new FrameLayout(this);
+        Motion ring = new Motion(this, 250, 250, Motion.LOOP, () -> 0, this::seen, Motion.ring(page.color, () -> Math.max(0, game.startAt - game.now()) / 1000.0));
+        both.addView(ring, new FrameLayout.LayoutParams(MATCH, MATCH));
+        TextView number = look.bold("", 130, page.color);  // in dp below: the ring doesn't grow with the letters of the phone
+        number.setIncludeFontPadding(false);
+        both.addView(number, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER));
+        page.body.addView(both, gap(MATCH, look.dp(250), 16));
+        int[] last = {0};
+        everySecond.add(() -> {
+            int seconds = game.lastSeconds();
+            if (seconds == 0 || seconds == last[0]) {
+                return;
+            }
+            last[0] = seconds;
+            number.setText(String.valueOf(seconds));
+            number.setTextSize(TypedValue.COMPLEX_UNIT_DIP, seconds == 10 ? 108 : 130);  // within the ring
+            if (Motion.allowed()) {
+                number.setScaleX(1.16f);
+                number.setScaleY(1.16f);
+                number.animate().scaleX(1).scaleY(1).setDuration(SWELL_MS);
+            }
+            ring.invalidate();
+        });
+    }
+
+    /** The team's animal jumps forward, or the star of the Game Master (G93). */
+    private void start(Page page) {
+        startShown = true;
+        page.body.setOnClickListener(view -> {  // it makes nobody wait (G88)
+            startedSince = 0;
+            changed();
+        });
+        FrameLayout both = new FrameLayout(this);
+        both.addView(new Motion(this, 250, 250, 0.5f, () -> since(startedSince), this::seen, Motion.burst(page.color)),
+                new FrameLayout.LayoutParams(MATCH, MATCH));
+        TextView animal = look.text(game.team > 0 ? animal(game.team) : "★", 130, page.color);
+        animal.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 130);
+        both.addView(animal, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER));
+        if (since(startedSince) < 0.1 && Motion.allowed()) {
+            animal.setScaleX(0.3f);
+            animal.setScaleY(0.3f);
+            animal.animate().scaleX(1).scaleY(1).setDuration(350).setInterpolator(new OvershootInterpolator());
+        }
+        page.body.addView(both, gap(MATCH, look.dp(250), 0));
+        look.oneLine(page.bold(getString(R.string.go), 76, 0), 76);
     }
 
     private void hunt(Page page) {
+        if (starting()) {
+            start(page);
+            return;
+        }
+        if (game.countsDown()) {
+            countdown(page);
+            return;
+        }
         page.number(game.held, R.string.tokens_held);
         if (over()) {
             page.bold(game.held > 0 ? getString(R.string.go_to_leader, game.held) : getString(R.string.done_back), 22, 16);
-        } else if (game.phase() == Phase.BEFORE) {
-            countdown(page);
         } else {
             page.text(getString(R.string.hold_card), 19, 8);
         }
@@ -892,12 +1063,18 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
     }
 
     private void receive(Page page) {
-        page.number(game.received, R.string.tokens_received);
         boolean receiver = game.role == Role.RECEIVER;
+        if (receiver && starting()) {
+            start(page);
+            return;
+        }
+        if (game.countsDown()) {
+            countdown(page);
+            return;
+        }
+        page.number(game.received, R.string.tokens_received);
         if (over() && game.handedInAll) {
             page.bold(getString(R.string.all_handed_in), 22, 16);
-        } else if (game.phase() == Phase.BEFORE) {
-            countdown(page);
         } else if (receiver && !over()) {
             page.text(getString(R.string.hold_card), 19, 8);
             page.huntingMode();
@@ -913,7 +1090,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
     }
 
     private void handOut(Page page) {
-        if (!over() && !game.started) {
+        if (!over() && !game.started && !game.countsDown()) {
             page.symbol(Screen.HAND_OUT, 40);
         }
         if (over()) {
@@ -930,9 +1107,20 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
                     getString(R.string.start_now), game::start));
         } else {
             page.bold(getString(R.string.its_time), 30, 16);
-            page.mainButton(getString(game.delayed ? R.string.start_now : R.string.start), game::start);
-            if (!game.delayed) {
+            if (!game.delayed) {  // above it: Start comes where the thumb already is (G93)
                 page.mainButton(getString(R.string.wait), game::waitForStart);
+            }
+            TextView start = page.mainButton(getString(game.delayed ? R.string.start_now : R.string.start), game::start);
+            if (startedSince != 0 && since(startedSince) < 3 && !game.delayed && Motion.allowed()) {  // it swells twice (G93)
+                ValueAnimator swell = ValueAnimator.ofFloat(0, 3);
+                swell.setInterpolator(null);
+                swell.addUpdateListener(at -> {
+                    float size = 1 + 0.05f * Math.max(0, (float) Math.sin((Float) at.getAnimatedValue() * 2 * Math.PI / 1.5));
+                    start.setScaleX(size);
+                    start.setScaleY(size);
+                });
+                swell.setDuration(3000).start();
+                swell.setCurrentPlayTime(SystemClock.uptimeMillis() - startedSince);
             }
         }
     }
@@ -991,11 +1179,17 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
 
     private void masterGame(Page page) {
         if (game.configured) {
-            TextView left = page.bold("", 64, 0);
-            left.setTextSize(over() ? 38 : 64);
-            everySecond.add(() -> left.setText(over() ? getString(R.string.game_over) : duration(game.timeLeft())));
-            page.text(over() ? "" : getString(game.phase() == Phase.BEFORE ? R.string.until_start : R.string.time_left), 18, 0);
-            progress(page);
+            if (starting()) {
+                start(page);
+            } else if (game.countsDown()) {
+                countdown(page);
+            } else {
+                TextView left = page.bold("", 64, 0);
+                left.setTextSize(over() ? 38 : 64);
+                everySecond.add(() -> left.setText(over() ? getString(R.string.game_over) : duration(game.timeLeft())));
+                page.text(over() ? "" : getString(game.phase() == Phase.BEFORE ? R.string.until_start : R.string.time_left), 18, 0);
+                progress(page);
+            }
             page.text(game.countJoined() + " / " + game.teamCount + " " + getString(R.string.teams_joined), 17, 24);
             teamsJoined(page);
             page.setting(getString(R.string.lost_found), shown(game.link), this::editLink);
@@ -1384,7 +1578,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         stripView.setBackgroundColor(barColor());
         stripView.setGravity(Gravity.CENTER_HORIZONTAL);
         View handle = new View(this);
-        handle.setBackground(look.rounded(Color.parseColor(look.dark ? "#6A6A6A" : "#607D8B"), 3));
+        handle.setBackground(look.rounded(look.grey(), 3));
         LinearLayout.LayoutParams handlePlace = gap(look.dp(44), look.dp(5), 5);
         stripView.addView(handle, handlePlace);
         LinearLayout line = new LinearLayout(this);
@@ -1538,7 +1732,7 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
         String sign = message.kind == Message.Kind.SUCCESS ? "✓" : message.kind == Message.Kind.WARNING ? "!" : "✕";
         String word = getString(message.kind == Message.Kind.SUCCESS ? R.string.success : message.kind == Message.Kind.WARNING
                 ? R.string.warning : R.string.error);
-        panel.addView(look.bold(sign, 54, color));
+        panel.addView(sign(message, look.bold(sign, 54, color)), gap(MATCH, WRAP, 0));
         panel.addView(look.bold(word, 17, color));
         panel.addView(look.bold(text(message), 24, color), gap(MATCH, WRAP, 8));
         if (message.team > 0) {
@@ -1568,10 +1762,40 @@ public class MainActivity extends Activity implements Game.Listener, Pager.Host 
             panel.addView(bar, gap(MATCH, look.dp(8), 24));
             messageBar = bar;
         }
-        panel.setOnClickListener(view -> game.dismiss());
+        panel.setOnClickListener(view -> {
+            // It can come from under another message, and then the second tap of two was not meant for it
+            if (message.key != Message.Key.HALF || SystemClock.uptimeMillis() - shownSince > 500) {
+                game.dismiss();
+            }
+        });
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER);
         params.leftMargin = params.rightMargin = look.dp(26);
         messages.addView(panel, params);
+        if (fills(message) && since(messageSince) < Motion.JOINED) {
+            Motion[] view = {null};
+            view[0] = new Motion(this, 0, 0, Motion.JOINED, () -> since(messageSince), this::messageSeen,
+                    Motion.joined(pieces(look.textOn(game.team), game.team), view, barColor()));
+            view[0].setOnClickListener(tap -> {  // now the message, which nobody has read yet
+                messageSince = SystemClock.uptimeMillis() - (long) (Motion.JOINED * 1000);
+                view[0].setVisibility(View.GONE);
+            });
+            messages.addView(view[0], new FrameLayout.LayoutParams(MATCH, MATCH));
+        }
+    }
+
+    /** What was just done moves in the place of the sign, and then the sign appears (G86). */
+    private View sign(Message message, TextView sign) {
+        boolean same = message.move == Message.Move.SAME_CARD, tokens = !same && !message.discs.isEmpty();
+        if (game.dimmed() || (!same && !(tokens && Motion.allowed() && since(messageSince) < Motion.DONE))) {  // hunting mode covers it
+            return sign;
+        }
+        Motion.Pieces pieces = pieces(look.messageText(), game.team);
+        FrameLayout both = new FrameLayout(this);
+        both.addView(sign, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER));
+        sign.setVisibility(same ? View.INVISIBLE : View.VISIBLE);  // red, and the word below it, still say that it is wrong
+        both.addView(new Motion(this, 240, 76, same ? Motion.LOOP : Motion.DONE, () -> since(messageSince), this::messageSeen,
+                same ? Motion.sameCard(pieces, message.discs) : Motion.done(pieces, message, sign)), new FrameLayout.LayoutParams(MATCH, look.dp(76), Gravity.CENTER));
+        return both;
     }
 
     // --- panels over the screen ---

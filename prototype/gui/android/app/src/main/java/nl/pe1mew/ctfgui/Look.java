@@ -39,6 +39,9 @@ final class Look {
             R.drawable.animal_bear, R.drawable.animal_wolf, R.drawable.animal_bee, R.drawable.animal_rabbit, R.drawable.animal_eagle,
             R.drawable.animal_hedgehog, R.drawable.animal_squirrel, R.drawable.animal_turtle};
 
+    /** In the dark, a large shape gives more light than text does. */
+    static final int LARGE = Color.parseColor("#A8A8A8");
+
     /** The one corner for buttons, rows and panels. Spaces are 4, 8, 16 or 24. */
     static final int CORNER = 14;
 
@@ -149,7 +152,11 @@ final class Look {
 
     /** The same bar on a message, for the time that is left (G18). */
     Drawable timeLeft(DoubleSupplier part) {
-        int color = messageText();
+        return timeLeft(part, messageText());
+    }
+
+    /** And on the colour of a team, until the start (G91). */
+    Drawable timeLeft(DoubleSupplier part, int color) {
         return progress(part, Color.argb(70, Color.red(color), Color.green(color), Color.blue(color)), color);
     }
 
@@ -221,6 +228,15 @@ final class Look {
     /** An animal as a character in a text: as large as the text, and in its colour. */
     CharSequence animal(int which) {
         return drawing(ANIMALS[which]);
+    }
+
+    /** Neither text nor a team: the handle of the sheet, and a token of an unknown team. */
+    int grey() {
+        return Color.parseColor(dark ? "#6A6A6A" : "#607D8B");
+    }
+
+    Drawable picture(int animal) {
+        return context.getDrawable(ANIMALS[animal]).mutate();
     }
 
     CharSequence drawing(int id) {
@@ -295,8 +311,7 @@ final class Look {
             Paint.FontMetrics font = paint.getFontMetrics();
             int up = Math.round(y + (font.ascent + font.descent) / 2 - size / 2f);
             drawable.setBounds(Math.round(x), up, Math.round(x) + size, up + size);
-            // In the dark, a large shape gives more light than text does.
-            drawable.setTint(dark ? Color.parseColor("#A8A8A8") : paint.getColor());
+            drawable.setTint(dark ? LARGE : paint.getColor());
             drawable.draw(canvas);
         }
     }

@@ -169,7 +169,7 @@ public final class SimulatePanel {
         rows(activity, content, 2,
                 set("they answer: " + world.reply.name().toLowerCase(java.util.Locale.ROOT), () ->
                         world.reply = World.Reply.values()[(world.reply.ordinal() + 1) % World.Reply.values().length]),
-                act("hunter hands in 3", () -> game.hunterHandsIn(3)),
+                act("hunter hands in 3", () -> game.hunterHandsIn(3, "1234567".replace("" + game.team, "").substring(0, 3))),
                 set("game nearby: " + (game.gameNearby ? "yes" : "no"), () -> {
                     game.gameNearby = !game.gameNearby;
                     game.teamsNearby.clear();
@@ -210,10 +210,12 @@ public final class SimulatePanel {
         head("THIS PHONE");
         rows(activity, content, 3, set("NFC " + (game.nfc ? "on" : "off"), () -> game.nfc = !game.nfc),
                 set("BT " + (game.bluetooth ? "on" : "off"), () -> game.bluetooth = !game.bluetooth),
-                set("batt " + game.battery + "%", () -> game.battery = game.battery > 30 ? 15 : 80));
+                set("batt " + game.battery + "%", () -> game.battery = game.battery > 30 ? 15 : 80),
+                set("animations " + (MainActivity.still ? "off" : "on"), () -> MainActivity.still = !MainActivity.still));
 
         head("TIME");
-        rows(activity, content, 2, time("5 s before start", () -> game.startAt - 5000), time("halfway", () -> (game.startAt + game.endAt) / 2),
+        rows(activity, content, 2, time("13 s before start", () -> game.startAt - 13_000), time("10 min before start", () -> game.startAt - 604_000),
+                time("halfway", () -> (game.startAt + game.endAt) / 2),
                 time("5 s before 10 min", () -> game.endAt - 605_000), time("5 s before 1 min", () -> game.endAt - 65_000),
                 time("5 s before the end", () -> game.endAt - 5000), act("a day after the end", () -> {
                     long end = game.role == Role.NONE && game.last() != null ? game.last().end : game.endAt;
@@ -309,7 +311,7 @@ public final class SimulatePanel {
             game.startAt = world.now() - 30 * 60_000;
             game.endAt = game.startAt + length;
         }
-        game.started = kind == Kind.HUNTED;
+        game.started = kind == Kind.HUNTED && role != Role.RECEIVER;  // only a leader presses Start
         game.held = role == Role.HUNTER ? 3 : 0;
         game.received = role == Role.RECEIVER || kind == Kind.HUNTERS && role != Role.HUNTER ? 11 : 0;
         game.handedOut = kind == Kind.HUNTED && role == Role.LEADER ? 17 : 0;

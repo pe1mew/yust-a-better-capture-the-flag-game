@@ -58,7 +58,7 @@ These files are not covered by the licences above:
 
 | Where | Whose | Licence |
 |---|---|---|
-| `prototype/gui/android/app/src/main/res/font/atkinson_next.ttf` | The Atkinson Hyperlegible Next Project Authors | [SIL Open Font License 1.1](prototype/gui/android/app/src/main/assets/atkinson_licence.txt) |
+| `prototype/gui/android/app/src/main/res/font/atkinson_next.ttf`, and the copy inside `prototype/gui/artwork/motion/examples.html` | The Atkinson Hyperlegible Next Project Authors | [SIL Open Font License 1.1](prototype/gui/android/app/src/main/assets/atkinson_licence.txt) |
 | `gradlew` and `gradle/wrapper/` in each Android project | The authors of Gradle | Apache License 2.0 |
 | `documentation/*.pdf` | Advanced Card Systems Ltd., the maker of the card reader | Theirs: all rights stay with them |
 

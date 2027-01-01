@@ -57,8 +57,9 @@ public final class World implements Ports.Clock, Ports.Contact, Ports.Store {
                 .setNegativeButton(android.R.string.cancel, (dialog, which) -> answer.cancelled())
                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
                     answer.chosen();
+                    handler.postDelayed(answer::connected, 900);
                     handler.postDelayed(reply == Reply.REFUSES ? answer::refused : reply == Reply.YES ? answer::done
-                            : joining ? answer::notTold : answer::none, 1800);
+                            : joining ? answer::notTold : answer::none, 2600);
                 }).show();
     }
 

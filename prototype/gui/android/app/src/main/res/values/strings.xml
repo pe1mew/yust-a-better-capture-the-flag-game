@@ -113,6 +113,7 @@
     <string name="starts_at">The game starts at %1$s</string>
     <string name="start_now">Start now</string>
     <string name="start">Start</string>
+    <string name="go">Start!</string>
     <string name="wait">Wait: there is a delay</string>
     <string name="its_time">It is time to start</string>
     <string name="confirm_early">It is not %1$s yet. Start anyway?</string>

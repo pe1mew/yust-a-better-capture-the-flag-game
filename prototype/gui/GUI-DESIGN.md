@@ -1,13 +1,15 @@
 # GUI design
 
-Design of the user interface of **nfCTF** (NFC-Capture The Flag), the phone app. Version 5, 1 January 2027. Version 1 was approved for building the
+Design of the user interface of **nfCTF** (NFC-Capture The Flag), the phone app. Version 6, 1 January 2027. Version 1 was approved for building the
 behavioural app; version 2 added sliding tabs, a Game Master who also leads a team, and what building it brought up. Version 3
 adds hunting mode, copied cards, and lost and found. Version 4 adds what follows from the decisions in the
 [next contract](../demo/next/CONTRACT.md): a new leader's code (G70 to G73), handing in after the game (G74), closing a team (G75), lost cards
 (G76 and G77), and Android's own screen (G78 and G79). G80, always portrait, was added on the same day.
 Version 5 adds that the Game Master chooses hunted or hunters for each team, and that the leader can change it (G81 to G83). Messages now go away by themselves (G18).
+Version 6 adds short movements (G84 to G90) and the countdown to the start (G91 to G94).
 
-**Version 3 is accepted for now** by the project owner, on 31 December 2026. What versions 4 and 5 add is in the app, but not judged yet.
+**Version 3 is accepted for now** by the project owner, on 31 December 2026. What versions 4 to 6 add is in the app, but not judged yet on a phone.
+For the movements the project owner saw [this page](artwork/motion/examples.html) before they were built.
 
 It describes what people see and do, not how it works underneath. After approval, an app is built that behaves as
 described here with nothing real behind it (section 12), to try out and accept.
@@ -87,7 +89,8 @@ purple. That is why G6 and G15 matter.
 - **G18** A message goes away when the user taps it, and otherwise **by itself**: success after 4 seconds, warnings and errors after 10. A bar
   at the bottom of the panel, in the style of the bar on the Game screen, runs empty in that time. The time stands still
   while the message can't be seen: in hunting mode, behind a code, the camera or a question, and with another app open. One message stays until it is tapped or the card is back: "Hold the same card
-  against the phone again!", because a token can be lost there. If another message takes its place, it comes back after that one. (A for the number of seconds, and for that exception)
+  against the phone again!", because a token can be lost there. If another message or hunting mode takes its place, it comes back after that.
+  Once tapped away it doesn't come back; leaving the game still warns about the card. (A for the number of seconds, and for that exception)
 - **G19** A message lies over the middle of the screen. Tabs, menu and strip stay visible. (A)
 
 | Kind | Symbol | Light | Dark | Vibration (A) |
@@ -100,6 +103,36 @@ purple. That is why G6 and G15 matter.
 - Vibrations that say something are marked as an **alarm** on Android. Otherwise it takes them for touch feedback, which people switch off,
   and ignores them when the screen is off.
 - **G20** Vibration by default. Sound is off, and can be switched on in the settings: it gives a hunter away. (A)
+
+### Movement
+
+- **G84** Something moves only if something **happens**, or if the user has to do something now. A screen that waits stands still: that saves the
+  battery, and doesn't draw attention in the dark. (A)
+- **G85** One picture for everything: a token is a **disc** with the colour and animal of the team it came from. This phone is filled and
+  shows its team's animal if it is in a team, another phone is an outline. This phone is always on the right, so what comes in moves to the right.
+  If the phone doesn't know which team a token came from, the disc is grey. (A)
+- **G86** What was **just done** moves inside the message, in the place of the ✓, for at most 1 second. Then the ✓ is there as before. Text and
+  vibration come at once. When the message goes away, the number on the screen swells once if it changed. (A)
+- **G87** What is **being done** repeats calmly, in the place of the icon on the screen with **Stop**. A token is shown as gone over only when it
+  is really stored on the other side. (A)
+- **G88** A movement never makes anyone wait. The next card, a tap or a new message ends it at once. A tap while the team's colour fills the
+  screen only ends that: the message is still there. (A)
+- **G89** In the dark theme the same colours are used as for everything else, so nothing becomes brighter. Nothing flashes, in either theme. In
+  hunting mode nothing moves at all (G55). (A)
+- **G90** If the phone is set to **remove animations** (Android) or **reduce motion** (iPhone), only the last picture is shown, and the countdown
+  goes in steps of a second. The app has no setting of its own for it. (A)
+
+| Moment | What moves (A) |
+|---|---|
+| Token captured, delivered | A disc jumps from the card to this phone |
+| Token loaded | A disc jumps from this phone to the card |
+| Handed in, to the leader or the Game Master | Discs jump to the other phone, one for each token and at most five |
+| Tokens received from a hunter | The same discs come in |
+| Looking for the other phone | Waves leave this phone |
+| Connected | The other phone appears, and dots run to it from this phone |
+| Hold the same card again | The card keeps moving to the phone, in the place of the ✕, until a tap or until the card is back |
+| Joined | The team's colour fills the screen from the middle in half a second, and the animal grows with it. After 0.9 seconds the message is there. Not for a new leader of a team that had one: that message is a warning |
+| Anything else, such as preparing a stack of cards, a team that hands in to the Game Master, and every warning | Nothing |
 
 ## 3. Layout
 
@@ -457,6 +490,22 @@ Opening the app during a game goes straight back to it. (A)
   code of the same game brings the tokens back, for a new leader. The key of the cards is deleted when the game is left, so no card can be
   read any more. (A for the form, and for leaving by hand)
 
+### Countdown to the start
+
+- **G91** Before the start, the **time left** is the large number on Hunt, Receive and Hand out, and on the Game screen of the Game Master. The
+  number of tokens is always 0 then. Above it: "The game starts at 20:00". In the last 10 minutes a bar runs empty below it. (A)
+- **G92** In the **last 10 seconds** the time is one number, in a ring that runs empty. Each number swells for a moment. The phone vibrates
+  briefly at 3, 2 and 1, whichever screen of the app is open. (A)
+- **G93** At 0 the team's animal jumps forward with "**Start!**", with one long vibration. The Game Master sees a star if that phone
+  leads no team. After 2 seconds, or a tap, the normal screen is there. Cards already work from 0. (A)
+  - For the leader of a hunted team it ends with "It is time to start" and the button **Start**, which swells twice: the leader has to
+    press it. It comes where **Start now** was, under the thumb; **Wait** is above it. From any other
+    screen the phone goes there by itself. If the leader started early, there is no countdown any more, only the message of the next line.
+  - On another screen nothing jumps open. The strip counts down as always, and at 0 a message says "The game has started".
+  - Who comes back to the app after the start, only gets that message.
+- **G94** Every phone counts by its own clock, so phones next to each other can differ by some seconds. Whether that is a problem must be
+  tried with several phones. (A)
+
 ## 10. Texts
 
 The most important ones. The rest follows the same style: short, friendly, and always saying what to do.
@@ -503,6 +552,8 @@ The most important ones. The rest follows the same style: short, friendly, and a
 | Nobody answers | ! | No answer. Stand closer together and try again | Geen antwoord. Ga dichter bij elkaar staan en probeer het opnieuw |
 | Bluetooth off | ! | Switch on Bluetooth | Zet bluetooth aan |
 | NFC off | ! | Switch on NFC | Zet NFC aan |
+| Start, large on the screen | – | Start! | Start! |
+| Started, on another screen | ✓ | The game has started | Het spel is begonnen |
 | Almost over | ! | 10 minutes left. Hand in your tokens | Nog 10 minuten. Lever je tokens in |
 | Over | ✓ | The game is over | Het spel is afgelopen |
 
@@ -536,7 +587,7 @@ judge the design, and to be filled with real functions later.
 - **B2** Everything from outside is pretended with a **Simulate** panel, clearly not part of the design: hold a card against the phone
   (token of a chosen team, empty, copied, of another game, used for something else, not a game card, moved too early), scan a code, a phone
   nearby answers, doesn't or refuses, Android's own window, NFC or
-  Bluetooth off, low battery.
+  Bluetooth off, low battery, and a phone that is set to remove animations.
 - **B3** The time can be moved: to just before the start, the 10-minute warning, or the end.
 - **B4** It can switch to any role and state at once, to judge screens separately.
 - **B5** Everything that is pretended is behind one interface per function (cards, codes, contact between phones, storage, clock), so

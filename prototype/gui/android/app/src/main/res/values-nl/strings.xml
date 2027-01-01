@@ -113,6 +113,7 @@
     <string name="starts_at">Het spel begint om %1$s</string>
     <string name="start_now">Start nu</string>
     <string name="start">Start</string>
+    <string name="go">Start!</string>
     <string name="wait">Wacht: het loopt uit</string>
     <string name="its_time">Het is tijd om te beginnen</string>
     <string name="confirm_early">Het is nog geen %1$s. Toch beginnen?</string>

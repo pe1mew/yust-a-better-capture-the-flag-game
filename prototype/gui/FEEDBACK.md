@@ -31,12 +31,18 @@ day, and the project owner has not judged them yet.
 - **1 January 2027, from the project owner:** a message that pops up had to be tapped away. Now it is tapped away or disappears after a time, and an
   indicator in the style of the app shows how much time is left (G18).
 
+- **1 January 2027, from the project owner:** after hunting mode, "Hold the same card against the phone again!" came back every time, also when it
+  had been tapped away. Now a tap closes it for good, until another card is half taken (G18). Seen on a Galaxy S23.
+
+## Worked in, in version 6 of the design, and in the app
+
+- **1 January 2027, from the project owner:** short animations that show what is being done or was just done, such as receiving a token, handing in
+  tokens, and contact with another phone (G84 to G90), and one that counts down to the start of the game (G91 to G94). First shown on
+  [a page](artwork/motion/examples.html) that `artwork/motion.py` makes, then built. Not judged on a phone by the project owner yet.
+
 ## Still to design
 
 - The pictures in Help.
-- **1 January 2027, from the project owner:** short animations that show what is being done or was just done, such as receiving a token, handing in
-  tokens, and contact with another phone. Also one that counts down to the start of the game. To work out: which actions, what they look like in the dark theme, and that nothing lights up in
-  hunting mode (G55).
 - A copy of the Game Master's keys, for when that phone breaks. The contract must first say what is copied, and to where.
 
 ## Artwork
@@ -59,6 +65,8 @@ from them, in which smuggling tokens past the hunters is a fundamental part.
 
 - Hunting mode in the dark: the brightness, whether the vibrations can be told apart through clothing, and what it costs in battery.
 - A real NTAG213; a few will be bought. The NTAG216 stays untested.
+- Version 6 on a small phone (640 dp high) and with large letters. By calculation the ring of the last 10 seconds then leaves too little room, and
+  the button **Start now** is partly below the edge until the user scrolls.
 
 The lost and found link works on an iPhone XR, from both kinds of card. The design is accepted for now (31 December 2026), so the iPhone version
 of this app can be made.
@@ -80,3 +88,15 @@ Seen on a Galaxy S23 on 1 January 2027, version 5:
 - Only in English with the dark theme: the question if the leader decides, and "Hold the same card against the phone again!", which stays.
 - Not viewed: a new leader who is asked again, a Game Master who leads a team with a kind that was set, the connection that breaks
   just after joining, and a message that waits during hunting mode.
+
+And version 6, in recordings of its screen:
+
+- In Dutch with the light theme: the countdown of a hunter with "Start!", a captured token, a half taken card (also in the yellow team), handing in,
+  a leader who receives, and joining as a hunter.
+- In Dutch with the dark theme: joining as a leader, the countdown of a leader of a hunted team and of the Game Master, a loaded token, and a capture and
+  the countdown without animations, with the button in the Simulate panel.
+- In English with the light theme: the countdown of a receiver with "Start!", the message at the start on the Check tab, and a tap while the team's
+  colour fills the screen, after which the message is still there.
+- The phone's own log shows the vibrations in the last seconds and the longer one at the start. Nobody judged how they feel.
+- Not viewed: a message that moves above the settings, **Stop** after a half taken card, a phone that is really set to remove animations, and the
+  countdown on several phones next to each other (G94).

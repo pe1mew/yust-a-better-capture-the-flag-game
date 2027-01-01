@@ -26,6 +26,12 @@ date.
   closes it. Only "Hold the same card against the phone again!" stays (G18).
 - Most of both was looked at on a Galaxy S23, partly in Dutch with the light theme and partly in English with the dark theme; `FEEDBACK.md` says what
   wasn't.
+- In the GUI app, "Hold the same card against the phone again!" no longer comes back after hunting mode once it was tapped away.
+  It does come back after **Stop** while handing in, if it wasn't.
+- Version 6 of the GUI design, and the GUI app, have short movements (G84 to G90): tokens jump between card and phone or between two phones, and the
+  team's colour fills the screen when joining. They also count down to the start (G91 to G94), with a ring for the last 10 seconds. Nothing moves in
+  hunting mode, or if the phone is set to remove animations. Seen in recordings of the screen of a
+  Galaxy S23, mostly in Dutch; `FEEDBACK.md` says what wasn't.
 
 ### 31 December 2026
 

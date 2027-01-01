@@ -22,7 +22,8 @@ Last audit: never
 - **GUI app:** design version 3 is built, and accepted for now by the project owner on 31 December 2026. Final after trying every role,
   both themes and languages, by day and in the dark (`prototype/gui/GUI-DESIGN.md`, section 12). Version 4 of the design adds G70 to G79 from
   the next contract. They are in the app since 31 December, and not judged yet (`prototype/gui/FEEDBACK.md`).
-  Version 5 (G81 to G83, hunted or hunters) is in the app since 1 January 2027, and not judged either.
+  Versions 5 (G81 to G83, hunted or hunters) and 6 (G84 to G94, movements and the countdown) are in the app since 1 January 2027, and not judged
+  either.
 - **Next version of the contract and protocol:** draft of 31 December in `prototype/demo/next/`. The formats
   (`codes.py`, `exchange.py`) and the rules for handing in and counting (`rules.py`) are built and tested in Python, and so is
   everything with cards (`cards.py`), also on a real NTAG424 and NTAG215 (`next/tests/real_card.py`). The hunter's part
