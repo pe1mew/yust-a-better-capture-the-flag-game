@@ -126,7 +126,7 @@
     <string name="key_new">Nieuwe sleutel</string>
     <string name="key_last">Zelfde als vorige keer</string>
     <string name="team_count">Teams</string>
-    <string name="animals">Tik op een team voor een ander dier</string>
+    <string name="animals">Tik op een dier voor een ander dier. Tik op de woorden om gejaagd of jagers te kiezen</string>
     <string name="limit">Max. tokens</string>
     <string name="unlimited">geen</string>
     <string name="start_time">Begin</string>
@@ -179,10 +179,10 @@
     <string name="help_hunt">Heb je een drager gevangen? Houd zijn kaart tegen je telefoon terwijl dit scherm open is. Breng het token daarna naar je leider. Je telefoon vraagt of hij mag koppelen: druk op OK. Een nieuwe leider? Kies Scan een code in de instellingen, en lever alles opnieuw in. Houd deze app open: anders opent de kaart misschien een webpagina.</string>
     <string name="help_receive">Hier komen de tokens van je team binnen. Het getal is de score van je team. Na het einde lever je ze in bij de spelleider. Je telefoon vraagt of hij mag koppelen: druk op OK.</string>
     <string name="help_hand_out">Houd een lege kaart van je team tegen de telefoon. Er komt vanzelf een token op, en de drager kan vertrekken.</string>
-    <string name="help_team">Kies wat voor team jullie zijn, en laat je teamleden je code scannen. Vertel de spelleider wat voor team jullie zijn, als je dicht bij die telefoon bent. Je telefoon vraagt of hij mag koppelen: druk op OK.</string>
-    <string name="help_game">Zet hier het spel klaar. Als je klaar bent, kunnen de teamleiders meedoen.</string>
+    <string name="help_team">Laat je teamleden je code scannen. Tot de start kun je wijzigen of jullie gejaagd worden of jagers zijn. Vertel het dan de spelleider, als je dicht bij die telefoon bent. Je telefoon vraagt of hij mag koppelen: druk op OK.</string>
+    <string name="help_game">Zet hier het spel klaar. Kies voor elk team of het gejaagd wordt of jaagt, of laat de leider kiezen. Als je klaar bent, kunnen de teamleiders meedoen.</string>
     <string name="help_cards">Maak kaarten klaar of herstel ze. Houd ze een voor een tegen de telefoon. Een gekopieerde kaart moet je eerst herstellen. Haal kaarten alleen van de lijst als ze echt kwijt zijn.</string>
-    <string name="help_teams">Zie welke teams meedoen. Tik op een team om de code voor de leider te tonen, een leider te vervangen, of een team af te sluiten als een van de telefoons stuk is.</string>
+    <string name="help_teams">Zie welke teams meedoen, en of een leider jouw keuze voor gejaagd of jagers heeft gewijzigd. Bij \"niet zeker\" heeft de telefoon van de leider het nog niet verteld. Tik op een team om de code voor de leider te tonen, een leider te vervangen, of een team af te sluiten als een van de telefoons stuk is.</string>
     <string name="help_result">De uitslag, als elk team zijn tokens heeft ingeleverd.</string>
     <string name="hunting_mode">Jaagstand</string>
     <string name="hunting_why">De app blijft open, maar je scherm wordt bijna zwart. Er licht niets op: je voelt wat er gebeurt.\n\n• Eén lang: gelukt\n• Twee kort: niet gelukt\n• Drie lang: houd dezelfde kaart nog eens tegen de telefoon\n\nHoud een vinger een seconde op het scherm om terug te gaan. Gebruik de aan-uitknop niet: met het scherm uit wordt geen kaart gelezen. Dit kost meer batterij.</string>
@@ -249,7 +249,7 @@
     <string name="scan_code">Scan een code</string>
     <string name="scan_code_why">Als je team een nieuwe leider heeft</string>
     <string name="tell_master">Vertel het de spelleider</string>
-    <string name="tell_why">De spelleider weet nog niet wat voor team jullie zijn. Ben je in de buurt van de spelleider?</string>
+    <string name="tell_why">De spelleider weet dit nog niet. Ben je in de buurt van de spelleider?</string>
     <string name="later">Later</string>
     <string name="kind_unknown">soort onbekend</string>
     <string name="closed">afgesloten</string>
@@ -263,4 +263,18 @@
     <string name="cards_lost">Deze kaarten zijn kwijt</string>
     <string name="confirm_lost">Herstel eerst de kaarten die je nog hebt. Kaarten die van de lijst gaan: %1$d. Als er een terugkomt, kan die niet meer worden hersteld.</string>
     <string name="confirm_close_none">Van dit team is nog niets binnen. Toch afsluiten?</string>
+    <string name="kind_leader">leider kiest</string>
+    <string name="kind_changed">%1$s (jij: %2$s)</string>
+    <string name="kind_not_confirmed">%1$s (niet zeker)</string>
+    <string name="set_hunted">Jullie team staat op gejaagd. Klopt dat?</string>
+    <string name="set_hunters">Jullie team staat op jagers. Klopt dat?</string>
+    <string name="no_hunted">Nee, wij worden gejaagd</string>
+    <string name="no_hunters">Nee, wij zijn jagers</string>
+    <string name="cancel">Annuleer</string>
+    <string name="confirm_kind_fixed">Na de start kun je dit niet meer wijzigen.</string>
+    <string name="msg_team_now_hunted">%1$s heeft het gewijzigd: dit team wordt gejaagd</string>
+    <string name="msg_team_now_hunters">%1$s heeft het gewijzigd: dit team jaagt</string>
+    <string name="change_to_hunted">Jullie team wijzigen in gejaagd?</string>
+    <string name="change_to_hunters">Jullie team wijzigen in jagers?</string>
+    <string name="msg_kind_fixed">Het spel is begonnen. Je kunt niet meer wisselen tussen gejaagd en jagers</string>
 </resources>

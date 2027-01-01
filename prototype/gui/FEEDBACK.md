@@ -23,15 +23,20 @@ day, and the project owner has not judged them yet.
 - The message about a code that is too old also names a wrong clock.
 - The app never turns with the phone: always portrait (G80). Asked for by the project owner; the GUI app already did this.
 
-## Still to work into the design and the GUI app
+## Worked in, in version 5 of the design, and in the app
 
 - **1 January 2027, from the project owner:** the Game Master sets each team to hunted or hunters in a new game. The leader can change it, and the
-  Game Master sees that. Built in the next version first (D4 in the [next contract](../demo/next/CONTRACT.md)). It changes the rules for
-  **Teams** (unknown until the leader tells it) and for the leader's first choice.
+  Game Master sees that (G81 to G83, and D4 in the [next contract](../demo/next/CONTRACT.md)). Not judged in the app yet.
+
+- **1 January 2027, from the project owner:** a message that pops up had to be tapped away. Now it is tapped away or disappears after a time, and an
+  indicator in the style of the app shows how much time is left (G18).
 
 ## Still to design
 
 - The pictures in Help.
+- **1 January 2027, from the project owner:** short animations that show what is being done or was just done, such as receiving a token, handing in
+  tokens, and contact with another phone. Also one that counts down to the start of the game. To work out: which actions, what they look like in the dark theme, and that nothing lights up in
+  hunting mode (G55).
 - A copy of the Game Master's keys, for when that phone breaks. The contract must first say what is copied, and to where.
 
 ## Artwork
@@ -64,3 +69,14 @@ button with the screen off, were played according to the phone's own log; nobody
 
 Seen on a Galaxy S9 on 31 December 2026: the new screens of version 4 in Dutch with the light theme, and a few in English with the dark theme.
 Not viewed: the message for a receiver whom the Game Master refuses, and two roles to hand in again on the Join screen.
+
+Seen on a Galaxy S23 on 1 January 2027, version 5:
+
+- In Dutch with the light theme and in English with the dark theme: choosing the kinds for seven teams, the Teams screen with "(you: ...)" and
+  "(not confirmed)", the question to a leader, and a warning with its bar.
+- Only in Dutch with the light theme: changing the kind, the lock after the start, a message that is tapped away, its time that stands still
+  with another app or a panel in front, a message that goes on in another theme, and "Hold the same card against the phone again!" that comes back
+  after another message.
+- Only in English with the dark theme: the question if the leader decides, and "Hold the same card against the phone again!", which stays.
+- Not viewed: a new leader who is asked again, a Game Master who leads a team with a kind that was set, the connection that breaks
+  just after joining, and a message that waits during hunting mode.

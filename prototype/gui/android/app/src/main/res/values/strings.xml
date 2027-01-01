@@ -126,7 +126,7 @@
     <string name="key_new">New key</string>
     <string name="key_last">Same as last time</string>
     <string name="team_count">Teams</string>
-    <string name="animals">Tap a team for another animal</string>
+    <string name="animals">Tap an animal for another one. Tap the words to choose hunted or hunters</string>
     <string name="limit">Max. tokens</string>
     <string name="unlimited">none</string>
     <string name="start_time">Start</string>
@@ -179,10 +179,10 @@
     <string name="help_hunt">Did you catch a carrier? Hold their card against your phone while this screen is open. Then bring the token to your leader. Your phone asks whether it may connect: press OK. A new leader? Choose Scan a code in the settings, and hand in everything again. Keep this app open: otherwise the card may open a web page.</string>
     <string name="help_receive">This is where your team\'s tokens come in. The number is the score of your team. After the end you hand them in to the Game Master. Your phone asks whether it may connect: press OK.</string>
     <string name="help_hand_out">Hold an empty card of your team against the phone. It gets a token by itself, and the carrier can go.</string>
-    <string name="help_team">Choose what kind of team you are, and let your team members scan your code. Tell the Game Master what kind of team you are, when you are close to that phone. Your phone asks whether it may connect: press OK.</string>
-    <string name="help_game">Set up the game here. When you are ready, the team leaders can join.</string>
+    <string name="help_team">Let your team members scan your code. Until the start you can change whether you are hunted or hunters. Then tell the Game Master, when you are close to that phone. Your phone asks whether it may connect: press OK.</string>
+    <string name="help_game">Set up the game here. Choose for each team whether it is hunted or hunters, or let its leader decide. When you are ready, the team leaders can join.</string>
     <string name="help_cards">Prepare or restore cards. Hold them against the phone one by one. A copied card has to be restored before you can prepare it. Take cards off the list only if they are really lost.</string>
-    <string name="help_teams">See which teams have joined. Tap a team to show the code for its leader, to replace a leader, or to close a team when one of its phones broke.</string>
+    <string name="help_teams">See which teams have joined, and whether a leader changed your choice of hunted or hunters. With \"not confirmed\" the leader\'s phone hasn\'t told it yet. Tap a team to show the code for its leader, to replace a leader, or to close a team when one of its phones broke.</string>
     <string name="help_result">The result, when every team has handed in its tokens.</string>
     <string name="hunting_mode">Hunting mode</string>
     <string name="hunting_why">The app stays open, but your screen goes almost black. Nothing lights up: you feel what happens.\n\n• One long: done\n• Two short: it did not work\n• Three long: hold the same card against the phone again\n\nHold a finger on the screen for a second to go back. Do not use the power button: with the screen off, no card is read. This uses more battery.</string>
@@ -249,7 +249,7 @@
     <string name="scan_code">Scan a code</string>
     <string name="scan_code_why">For when your team has a new leader</string>
     <string name="tell_master">Tell the Game Master</string>
-    <string name="tell_why">The Game Master doesn\'t know yet what kind of team you are. Are you near the Game Master?</string>
+    <string name="tell_why">The Game Master doesn\'t know this yet. Are you near the Game Master?</string>
     <string name="later">Later</string>
     <string name="kind_unknown">kind unknown</string>
     <string name="closed">closed</string>
@@ -263,4 +263,18 @@
     <string name="cards_lost">These cards are lost</string>
     <string name="confirm_lost">Restore the cards that you still have first. Cards to take off the list: %1$d. If one turns up, it can\'t be restored any more.</string>
     <string name="confirm_close_none">Nothing came in from this team yet. Close it anyway?</string>
+    <string name="kind_leader">leader decides</string>
+    <string name="kind_changed">%1$s (you: %2$s)</string>
+    <string name="kind_not_confirmed">%1$s (not confirmed)</string>
+    <string name="set_hunted">Your team is set to hunted. Is that right?</string>
+    <string name="set_hunters">Your team is set to hunters. Is that right?</string>
+    <string name="no_hunted">No, we are hunted</string>
+    <string name="no_hunters">No, we are hunters</string>
+    <string name="cancel">Cancel</string>
+    <string name="confirm_kind_fixed">After the start this can\'t be changed any more.</string>
+    <string name="msg_team_now_hunted">%1$s changed it: this team is hunted</string>
+    <string name="msg_team_now_hunters">%1$s changed it: this team hunts</string>
+    <string name="change_to_hunted">Change your team to hunted?</string>
+    <string name="change_to_hunters">Change your team to hunters?</string>
+    <string name="msg_kind_fixed">The game has started. Hunted or hunters can\'t be changed any more</string>
 </resources>

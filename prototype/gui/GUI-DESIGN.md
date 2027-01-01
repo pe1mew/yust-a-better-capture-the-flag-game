@@ -1,12 +1,13 @@
 # GUI design
 
-Design of the user interface of **nfCTF** (NFC-Capture The Flag), the phone app. Version 4, 31 December 2026. Version 1 was approved for building the
+Design of the user interface of **nfCTF** (NFC-Capture The Flag), the phone app. Version 5, 1 January 2027. Version 1 was approved for building the
 behavioural app; version 2 added sliding tabs, a Game Master who also leads a team, and what building it brought up. Version 3
 adds hunting mode, copied cards, and lost and found. Version 4 adds what follows from the decisions in the
 [next contract](../demo/next/CONTRACT.md): a new leader's code (G70 to G73), handing in after the game (G74), closing a team (G75), lost cards
 (G76 and G77), and Android's own screen (G78 and G79). G80, always portrait, was added on the same day.
+Version 5 adds that the Game Master chooses hunted or hunters for each team, and that the leader can change it (G81 to G83). Messages now go away by themselves (G18).
 
-**Version 3 is accepted for now** by the project owner, on 31 December 2026. What version 4 adds is in the app, but not judged yet.
+**Version 3 is accepted for now** by the project owner, on 31 December 2026. What versions 4 and 5 add is in the app, but not judged yet.
 
 It describes what people see and do, not how it works underneath. After approval, an app is built that behaves as
 described here with nothing real behind it (section 12), to try out and accept.
@@ -83,8 +84,10 @@ purple. That is why G6 and G15 matter.
   from the background, so these may be team colours too.
 - **G17** Outside the white edge is a thin dark line: white alone is hard to see on yellow, pink and orange. In the dark theme
   the edge is light grey, `#9E9E9E`. (A)
-- **G18** Success disappears after 4 seconds. Warnings and errors stay until the user taps them, or until what they ask for
-  has been done. (A)
+- **G18** A message goes away when the user taps it, and otherwise **by itself**: success after 4 seconds, warnings and errors after 10. A bar
+  at the bottom of the panel, in the style of the bar on the Game screen, runs empty in that time. The time stands still
+  while the message can't be seen: in hunting mode, behind a code, the camera or a question, and with another app open. One message stays until it is tapped or the card is back: "Hold the same card
+  against the phone again!", because a token can be lost there. If another message takes its place, it comes back after that one. (A for the number of seconds, and for that exception)
 - **G19** A message lies over the middle of the screen. Tabs, menu and strip stay visible. (A)
 
 | Kind | Symbol | Light | Dark | Vibration (A) |
@@ -223,7 +226,7 @@ card, so the mode helps less there.
 | Game Master | Game · Cards · Teams · Check |
 | Game Master, after the end | Game · Cards · Teams · Result · Check |
 | Game Master who also leads a team | The same, with the leader's tabs before Check |
-| Leader, before choosing a kind | Team · Check |
+| Game Master who leads a team, before choosing its kind | The tabs of the Game Master · Team · Check |
 | Leader of a hunted team | Hand out · Team · Check |
 | Leader of a hunters' team, before the start | Team · Check |
 | Leader of a hunters' team, from the start | Receive · Team · Check |
@@ -252,7 +255,7 @@ Hand out is there before the start too, because a leader may start early.
 | Who | What they see |
 |---|---|
 | **Hunter**, **receiver** | Scan, and at once the screen turns to the team colour: "You are a hunter – Red, Fox". No waiting |
-| **Team leader** | Scan, "Joining, stay close", and then: "You are the leader of Red – Fox" |
+| **Team leader** | Scan, the question whether the team is hunted or hunters (G82), "Joining, stay close", and then: "You are the leader of Red – Fox" |
 
 - **G42** All hunters of a team scan the **same code**, at the same time if they like. The leader gets no feedback on the phone, but
   sees it: every phone turns to the team colour.
@@ -291,7 +294,8 @@ set up nearby: "There is already a game being set up nearby". After a clear warn
 
 **Game**, before the start, step by step: (A for the order)
 1. A new key, or go on with the last one. An old key is kept until all cards made with it are restored, or lost (G77).
-2. The number of teams, 2 to 7, and an animal for each.
+2. The number of teams, 2 to 7, and for each an animal and **G81**: **hunted**, **hunters** or **leader decides**. It starts at "leader decides",
+   and a tap gives the next one. It is in the code for the leader.
 3. The kind of game: with or without a limit on the number of tokens.
 4. Start and end time.
 
@@ -324,8 +328,11 @@ row. A team that hasn't joined yet is grey. (A)
   on the card is in section 9 of the [contract](../demo/CONTRACT.md).
 
 **Teams**
-- A row for each team: colour, animal, joined or not, handed in or not, and hunted, hunters or **unknown**. It is unknown until the leader's
-  phone has told it (see Team leader), or until the team hands in.
+- A row for each team: colour, animal, joined or not, handed in or not, and hunted, hunters or **unknown**. It is unknown if the
+  Game Master left it to the leader, until the leader's phone has told it (G82) or the team hands in. Before that team joins, its row names no kind.
+- **G83** The Game Master sees what became of the choice: "hunted (you: hunters)" if the leader changed it, with a message at that moment, or
+  if what the team handed in shows it. "Hunted (not confirmed)" if the leader has joined but no leader of this team has told it yet. What a team
+  hands in says more than either. (A for the texts)
 - Tapping a team that hasn't joined shows the code for its leader.
 - **G46a** **The Game Master can lead a team too:** tapping a team without a leader also offers **I lead this team myself**. That is
   possible for one team. Its tokens count without sending anything. In the list that team has a star. (A for all but the first
@@ -360,9 +367,17 @@ row. A team that hasn't joined yet is grey. (A)
 ### Team leader (team colour)
 
 **Team**
-- First, once: **We are hunted** or **We are hunters**, with a confirmation. It can be changed until the start. (A)
-- After that the phone offers **Tell the Game Master**, for when that phone is near. It may be skipped: the Game Master then sees
-  "unknown", and nothing is blocked. It stays on the Team screen as a quieter button until it is done. (A)
+- **G82** The leader answers once **while joining**, after scanning the code and before the phones connect: "Your team is set to hunted. Is that
+  right?" with **Yes** and **No, we are hunters**. If the Game Master left it open: **We are hunted** or **We are hunters**. The phone tells
+  the Game Master while joining. Who presses Cancel hasn't joined. (A for the texts)
+  - **Change** on the Team screen gives the other kind, after a confirmation, until the start, also if the leader started early. Then the button is gone.
+    If the confirmation was still open at the start, the app says: "The game has started. Hunted or hunters can't be changed any more". Who joins
+    after the start can still answer once.
+  - After a change, or if the connection broke just after joining, the phone offers **Tell the Game Master**, for when that phone is near. It may be skipped: nothing is blocked. It stays on the
+    Team screen as a quieter button until it is done. (A)
+  - A new leader is asked too, with the kind that was told last. A phone that still has tokens from hunters of this team isn't asked:
+    those show that the team hunts. That also counts for a token that comes in while the question is open. (A)
+  - A Game Master who leads a team isn't asked, because the choice was theirs. If it was left open, the Team screen asks. (A)
 - **G49** The leader picks the role, and then shows the code for it: **Add hunters** in a hunters' team, **Add receiver** in a hunted team.
 - **G50** There is no button to stop accepting players. Who doesn't show the code, accepts nobody.
 - Hunted team: **Add cards**. Hold the carriers' cards against the phone one by one. (A)
@@ -477,6 +492,8 @@ The most important ones. The rest follows the same style: short, friendly, and a
 | A code that was used, or refused | ✕ | This code was already used. Ask the Game Master for a new one | Deze code is al gebruikt. Vraag de spelleider om een nieuwe |
 | The Game Master's phone refuses | ✕ | The Game Master's phone doesn't accept this. Go to the Game Master with this phone | De telefoon van de spelleider accepteert dit niet. Ga met deze telefoon naar de spelleider |
 | Kind told | ✓ | The Game Master knows what kind of team you are | De spelleider weet wat voor team jullie zijn |
+| Leader joins, kind is set | Question | Your team is set to hunted. Is that right? | Jullie team staat op gejaagd. Klopt dat? |
+| Leader changed the kind | ! | Red changed it: this team is hunted | Rood heeft het gewijzigd: dit team wordt gejaagd |
 | Before Android's window | – | Your phone asks if it may connect. Press OK | Je telefoon vraagt of hij mag koppelen. Druk op OK |
 | Card used for something else | Question | This card was used for something else. Overwrite it? | Deze kaart is voor iets anders gebruikt. Overschrijven? |
 | Cards that are lost | Question | Take 3 cards off the list? If one turns up, it can't be restored any more | 3 kaarten van de lijst halen? Als er een terugkomt, kan die niet meer worden hersteld |

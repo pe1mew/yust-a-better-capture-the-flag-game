@@ -48,7 +48,7 @@ public class EngineTest {
         return new Game(() -> now, new Ports.Contact() {
             public void handIn(int toTeam, int tokens, Ports.Answer a) { sentTo = toTeam; sent = tokens; answer(a); }
             public void tellKind(Kind kind, Ports.Answer a) { told = kind; answer(a); }
-            public void joinAsLeader(Ports.Answer a) { answer(a); }
+            public void joinAsLeader(Kind kind, Ports.Answer a) { told = kind; answer(a); }
             public void stop() { }
             public void sendScore(int team, int tokens) { score = tokens; }
             void answer(Ports.Answer a) { if (hold) waiting = a; else if (refuse) a.refused(); else if (answers) a.done(); else a.none(); }
@@ -117,6 +117,7 @@ public class EngineTest {
         expect("not a game card", said(Key.NOT_GAME_CARD));
         game.present(new Card(What.TOKEN, 2, Outcome.HALF));
         expect("half taken", said(Key.HALF) && game.held == 2);
+        expect("G18 that message stays, because a token can be lost", game.message.seconds() == 0);
         game.present(new Card(What.TOKEN, 2, Outcome.INVALID));
         expect("not valid", said(Key.INVALID_TOKEN) && game.held == 2);
         game.nfc = false;
@@ -166,8 +167,8 @@ public class EngineTest {
         expect("handing in still works, and then it leaves", game.role == Role.NONE);
 
         join(Role.LEADER, 4);
-        expect("a leader chooses a kind first", tabs(Screen.TEAM, Screen.CHECK) && game.kind == Kind.UNDECIDED);
-        game.chooseKind(Kind.HUNTED);
+        expect("G82 a leader says what kind of team it is before joining", game.question == Game.Question.KIND && game.role == Role.NONE);
+        game.joinAs(Kind.HUNTED);
         expect("hunted: Hand out", tabs(Screen.HAND_OUT, Screen.TEAM, Screen.CHECK));
         game.addingCards = true;
         game.present(empty(4));
@@ -191,7 +192,7 @@ public class EngineTest {
 
         game.leave();
         join(Role.LEADER, 1);
-        game.chooseKind(Kind.HUNTERS);
+        game.joinAs(Kind.HUNTERS);
         expect("hunters, before the start", tabs(Screen.TEAM, Screen.CHECK));
         game.setAlsoHunts(true);
         to(game.startAt);
@@ -274,6 +275,8 @@ public class EngineTest {
         newLeader();
         afterTheGame();
         otherPhones();
+        kinds();
+        reviewed();
         masterTeams();
         reusedAndLost();
         joiningAgain();
@@ -322,7 +325,7 @@ public class EngineTest {
         game.leave();
         expect("leaving the game ends it", !game.dimmed());
         join(Role.LEADER, 2);
-        game.chooseKind(Kind.HUNTED);
+        game.joinAs(Kind.HUNTED);
         game.show(Screen.HAND_OUT);
         game.setDimmed(true);
         expect("G55 not before handing out has started", !game.dimmed());
@@ -332,7 +335,7 @@ public class EngineTest {
         expect("G55 a leader who hands out too, also after an early start", game.dimmed() && game.handedOut == 1);
         game.leave();
         join(Role.LEADER, 1);
-        game.chooseKind(Kind.HUNTERS);
+        game.joinAs(Kind.HUNTERS);
         to(game.startAt);
         game.show(Screen.RECEIVE);
         game.setDimmed(true);
@@ -355,7 +358,7 @@ public class EngineTest {
         expect("G61 after joining, Check shows a copy", game.checked == What.COPY && game.checkedTeam == 0 && game.takeChecked() == null);
         game.leave();
         join(Role.LEADER, 2);
-        game.chooseKind(Kind.HUNTED);
+        game.joinAs(Kind.HUNTED);
         game.addingCards = true;
         game.present(card);
         expect("G60 a copy can't be added to a team", said(Key.COPIED) && game.myCards == 0);
@@ -439,6 +442,7 @@ public class EngineTest {
         for (Role role : new Role[]{Role.HUNTER, Role.RECEIVER, Role.LEADER}) {
             game.leave();
             join(role, 1);
+            game.joinAs(Kind.HUNTED);  // only a leader is asked
             expect("G64 the address comes with the code: " + role, game.gameLink().equals(HELP));
         }
         game = open();
@@ -592,14 +596,15 @@ public class EngineTest {
         again();
         expect("G74 a receiver hands in to the Game Master again", sentTo == 0 && sent == 1);
         join(Role.LEADER, 2);
-        game.chooseKind(Kind.HUNTED);
+        game.joinAs(Kind.HUNTED);
         game.leave();
         expect("G74 a leader of a hunted team has nothing to hand in", kept() == 0);
     }
 
     static void otherPhones() {
         join(Role.LEADER, 1);
-        expect("nothing to tell before the kind is chosen", !game.canTell());
+        game.joinAs(Kind.HUNTED);
+        expect("G82 the phone tells it while joining", told == Kind.HUNTED && game.told && !game.canTell());
         game.chooseKind(Kind.HUNTERS);
         hold = true;
         game.tellMaster();
@@ -642,10 +647,215 @@ public class EngineTest {
         game.leave();
         refuse = true;
         join(Role.LEADER, 3);
+        game.joinAs(Kind.HUNTERS);
         expect("a leader who is refused hasn't joined", said(Key.CODE_USED) && game.role == Role.NONE);
         refuse = false;
         join(Role.LEADER, 3);
+        game.joinAs(Kind.HUNTERS);
         expect("the first leader gets no extra message", said(Key.JOINED_LEADER));
+        game.leave();
+    }
+
+    static void leaderCode(int team, int leader, Kind kind) {
+        game.scanned(new Ports.Code(CodeState.OK, Role.LEADER, team, HELP, code, leader, kind));
+    }
+
+    /** What the reviews of 1 January 2027 found. */
+    static void reviewed() {
+        join(Role.LEADER, 1);
+        game.joinAs(Kind.HUNTERS);
+        expect("G18 a success goes away after 4 seconds", game.message.seconds() == 4);
+        to(game.startAt);
+        leaderCode(1, 2, Kind.HUNTERS);
+        game.hunterHandsIn(3);
+        game.joinAs(Kind.HUNTED);
+        expect("G82 a token that came in during the question shows the kind", game.kind == Kind.HUNTERS && told == Kind.HUNTERS && game.toDo() == 3);
+        game.handInReceived();
+        leaderCode(1, 3, Kind.HUNTERS);
+        expect("a new leader hands in everything again", !game.handedInAll && game.toDo() == 3);
+        game.leave();
+        join(Role.LEADER, 2);
+        game.joinAs(Kind.HUNTERS);
+        to(game.startAt);
+        leaderCode(2, 2, Kind.HUNTERS);
+        hold = true;
+        game.joinAs(Kind.HUNTED);
+        game.hunterHandsIn(2);
+        waiting.done();
+        hold = false;
+        expect("G82 and so does one while the phones connect", game.kind == Kind.HUNTERS && game.toDo() == 2 && game.canTell());
+        game.leave();
+
+        join(Role.LEADER, 2);
+        hold = true;
+        game.joinAs(Kind.HUNTED);
+        waiting.notTold();
+        hold = false;
+        expect("G82 joined, but the kind wasn't told: it can be told again", game.role == Role.LEADER && game.kind == Kind.HUNTED && game.canTell());
+        game.tellMaster();
+        game.start();
+        game.chooseKind(Kind.HUNTERS);
+        expect("G82 no change after an early start", game.now() < game.startAt && !game.canChangeKind() && game.kind == Kind.HUNTED);
+        scan(Role.LEADER, 3, 1);
+        expect("G71 first the question about leaving", game.question == Game.Question.OTHER_GAME);
+        game.answer(true);
+        expect("G82 and then the one about the kind", game.question == Game.Question.KIND && game.team == 2);
+        game.answer(false);
+        expect("G82 Cancel: still in the old team", game.role == Role.LEADER && game.team == 2);
+        game.leave();
+
+        // as an older version saved it, without the name of the game
+        join(Role.LEADER, 1);
+        game.joinAs(Kind.HUNTERS);
+        to(game.startAt);
+        game.hunterHandsIn(4);
+        saved = saved.replaceAll("," + code + "$", ",");
+        game = open();
+        leaderCode(1, 2, Kind.HUNTERS);
+        expect("tokens of an older version stay with a new leader", game.leader == 2 && game.received == 4);
+        game.leave();
+
+        join(Role.HUNTER, 1);
+        to(game.startAt);
+        game.show(Screen.HUNT);
+        game.present(new Card(What.TOKEN, 2, Outcome.HALF));
+        scan(Role.HUNTER, 1, 1);
+        expect("another message comes over it", said(Key.SAME_LEADER) && game.halfOpen());
+        Game before = game;
+        game = open();
+        game.goOnFrom(before);
+        game.setDimmed(false);  // as the screen does when it is built again
+        expect("G18 a message goes on with another theme or language", said(Key.SAME_LEADER) && game.halfOpen());
+        game.dismiss();
+        expect("G18 then the same card is asked for again", said(Key.HALF));
+        game.dismiss();
+        expect("G18 and a tap closes that one", game.message == null);
+        game.show(Screen.HUNT);
+        game.setDimmed(true);
+        game.setDimmed(false);
+        expect("G18 after hunting mode it is asked for again", said(Key.HALF));
+        game.leave();
+
+        game.createGame();
+        game.setTeamCount(4);
+        game.nextKind(1);
+        game.nextKind(2);
+        game.nextKind(4);
+        game.ready();
+        game.teamJoins(1);
+        game = open();
+        expect("G83 not confirmed, also after opening the app again", game.teams[1].notConfirmed());
+        game.lead(2);
+        expect("G83 the Game Master's own choice needs no confirming", game.kind == Kind.HUNTED && !game.teams[2].notConfirmed());
+        game.replaceLeader(2);
+        game.lead(3);
+        game.chooseKind(Kind.HUNTERS);
+        expect("G83 nor does one on the Team screen", !game.teams[3].notConfirmed());
+        game.replaceLeader(3);
+        game.teamJoins(4);
+        game.teamTells(4, Kind.HUNTERS);
+        game.replaceLeader(4);
+        game.lead(4);
+        expect("G83 leading a team that was changed, the Game Master goes along", game.kind == Kind.HUNTERS && !game.teams[4].changed());
+        to(game.endAt);
+        game.setMasterReceiving(true);
+        game.teamHandsIn(1, Kind.HUNTERS, 4, 1, 1);
+        expect("G83 what a team hands in can show another kind too", game.teams[1].changed());
+        game.teamTells(1, Kind.HUNTED);
+        expect("G83 and says more than its leader", game.teams[1].kind == Kind.HUNTERS && said(Key.TEAM_KIND));
+        game.leave();
+    }
+
+    /** The Game Master chooses hunted or hunters, and the leader can change it (G81 to G83). */
+    static void kinds() {
+        code = "g" + ++games;
+        leaderCode(2, 1, Kind.HUNTED);
+        expect("G82 the question has the choice of the Game Master", game.question == Game.Question.KIND && game.askedKind() == Kind.HUNTED
+                && game.askedTeam() == 2);
+        told = null;
+        game.answer(false);
+        game.joinAs(Kind.HUNTED);
+        expect("G82 Cancel: not joined, and nothing is told", game.role == Role.NONE && told == null);
+        leaderCode(2, 1, Kind.HUNTED);
+        answers = false;
+        game.joinAs(Kind.HUNTED);
+        answers = true;
+        expect("G82 no answer: not joined", said(Key.NO_ANSWER) && game.role == Role.NONE);
+        leaderCode(2, 1, Kind.HUNTED);
+        game.joinAs(Kind.HUNTERS);
+        expect("G82 the leader says something else", game.kind == Kind.HUNTERS && told == Kind.HUNTERS && game.told && game.question == Game.Question.NONE);
+        game.chooseKind(Kind.HUNTERS);
+        expect("G82 the same kind again changes nothing", game.told);
+        game.chooseKind(Kind.HUNTED);
+        expect("G82 it can be changed until the start, and told again", game.kind == Kind.HUNTED && game.canChangeKind() && game.canTell());
+        to(game.startAt);
+        game.chooseKind(Kind.HUNTERS);
+        expect("G82 but not after the start", game.kind == Kind.HUNTED && !game.canChangeKind() && said(Key.KIND_FIXED));
+        game.tellMaster();
+        expect("G82 a choice from before the start can still be told", told == Kind.HUNTED && game.told);
+        leaderCode(2, 2, Kind.HUNTED);
+        expect("G82 a new leader is asked too, also after the start", game.question == Game.Question.KIND && game.leader == 1);
+        game.chooseKind(Kind.HUNTERS);
+        game.joinAs(Kind.HUNTERS);
+        expect("G82 and can choose once", game.leader == 2 && game.kind == Kind.HUNTERS && tabs(Screen.RECEIVE, Screen.TEAM, Screen.CHECK));
+        game.hunterHandsIn(3);
+        leaderCode(2, 3, Kind.HUNTED);
+        expect("G82 tokens from hunters show the kind, so there is no question", game.question == Game.Question.NONE && game.leader == 3
+                && game.kind == Kind.HUNTERS && game.received == 3);
+        game.leave();
+        leaderCode(3, 1, Kind.HUNTERS);
+        scan(Role.HUNTER, 1, 1);
+        game.joinAs(Kind.HUNTERS);
+        expect("G82 another code ends the question", game.role == Role.HUNTER);
+        game.leave();
+
+        game.createGame();
+        game.setTeamCount(4);
+        game.nextKind(1);
+        game.nextKind(2);
+        game.nextKind(2);
+        game.nextKind(4);
+        game.nextKind(4);
+        game.nextKind(4);
+        expect("G81 hunted, hunters, or the leader decides", game.teams[1].set == Kind.HUNTED && game.teams[2].set == Kind.HUNTERS
+                && game.teams[3].set == Kind.UNDECIDED && game.teams[4].set == Kind.UNDECIDED);
+        game.ready();
+        game.nextKind(1);
+        expect("G81 only while making the game", game.teams[1].set == Kind.HUNTED && game.teams[1].kind == Kind.HUNTED);
+        expect("a team that hasn't joined is not in the result", game.ranking(Kind.HUNTED).isEmpty() && !game.teams[1].notConfirmed());
+        game.teamJoins(1);
+        expect("G83 joined, but not confirmed", game.teams[1].notConfirmed() && !game.teams[1].changed());
+        game.teamTells(1, Kind.HUNTED);
+        expect("G83 the leader agrees", !game.teams[1].notConfirmed() && !game.teams[1].changed() && said(Key.TEAM_KIND));
+        game.teamJoins(2);
+        game.teamTells(2, Kind.HUNTED);
+        expect("G18 a warning goes away later than a success", game.message.seconds() == 10);
+        expect("G83 the leader changed it", game.teams[2].changed() && game.teams[2].kind == Kind.HUNTED && said(Key.TEAM_NOW_HUNTED));
+        game = open();
+        expect("G83 also after opening the app again", game.teams[2].changed() && game.teams[2].told && game.teams[1].set == Kind.HUNTED);
+        game.teamTells(2, Kind.HUNTERS);
+        expect("G83 and changed it back", !game.teams[2].changed() && said(Key.TEAM_KIND));
+        game.teamJoins(3);
+        game.teamTells(3, Kind.HUNTERS);
+        expect("G83 a team that was left to its leader is not changed", !game.teams[3].changed() && said(Key.TEAM_KIND));
+        game.replaceLeader(1);
+        game.lead(1);
+        expect("G82 the Game Master isn't asked for the own team", game.kind == Kind.HUNTED && !game.teams[1].notConfirmed());
+        game.chooseKind(Kind.HUNTERS);
+        expect("and can change it", game.teams[1].kind == Kind.HUNTERS && !game.teams[1].changed());
+        to(game.startAt);
+        game.chooseKind(Kind.HUNTED);
+        expect("but not after the start", game.kind == Kind.HUNTERS && game.teams[1].kind == Kind.HUNTERS);
+        game.leave();
+        // as the version before this one saved a team
+        game.createGame();
+        game.ready();
+        game.teamJoins(1);
+        game.teamTells(1, Kind.HUNTED);
+        saved = saved.replaceAll(",(UNDECIDED|HUNTED|HUNTERS),(true|false)(?= )", "");
+        game = open();
+        expect("a game of the previous version goes on", game.role == Role.MASTER && game.teams[1].kind == Kind.HUNTED
+                && !game.teams[1].notConfirmed() && !game.teams[1].changed());
         game.leave();
     }
 
@@ -737,7 +947,7 @@ public class EngineTest {
 
     static void joiningAgain() {
         join(Role.LEADER, 1);
-        game.chooseKind(Kind.HUNTERS);
+        game.joinAs(Kind.HUNTERS);
         game.setAlsoHunts(true);
         to(game.startAt);
         game.hunterHandsIn(4);
@@ -764,7 +974,8 @@ public class EngineTest {
         game.leave();
 
         join(Role.LEADER, 2);
-        game.chooseKind(Kind.HUNTED);
+        game.joinAs(Kind.HUNTERS);
+        game.chooseKind(Kind.HUNTED);  // so there is something to tell
         hold = true;
         game.tellMaster();
         to(game.endAt + 3_600_000);
@@ -773,7 +984,7 @@ public class EngineTest {
         hold = false;
         game.leave();
         join(Role.LEADER, 1);
-        game.chooseKind(Kind.HUNTERS);
+        game.joinAs(Kind.HUNTERS);
         to(game.endAt + 3_600_000);
         expect("a leader without tokens stays until that is handed in too", game.role == Role.LEADER);
         game.handInReceived();
@@ -811,7 +1022,7 @@ public class EngineTest {
 
         game.leave();
         join(Role.LEADER, 2);
-        game.chooseKind(Kind.HUNTED);
+        game.joinAs(Kind.HUNTED);
         game.limit = 10;
         to(game.startAt);
         game.start();
@@ -821,16 +1032,19 @@ public class EngineTest {
         scan(Role.LEADER, 2, 1);
         expect("the same leader goes on counting", game.handedOut == 1 && game.limit == 10 && game.handingOut());
         scan(Role.LEADER, 2, 2);
+        game.joinAs(Kind.HUNTED);
         expect("a new leader has the full limit", game.handedOut == 0 && game.limit == 10);
         scan(Role.LEADER, 2, 1);
         expect("an older code is no reason to stop", said(Key.CODE_USED) && !game.replaced && game.leader == 2);
         refuse = true;
+        game.told = false;
         game.tellMaster();
         refuse = false;
         Card card = empty(2);
         game.present(card);
         expect("G47 a replaced leader loads no cards", tabs(Screen.TEAM, Screen.CHECK) && card.written == 0 && !game.handingOut());
         game.scanned(new Ports.Code(CodeState.OK, Role.LEADER, 2, "https://example.org/new", code, 3));
+        game.joinAs(Kind.HUNTED);
         expect("G64 a new code brings its own address", game.gameLink().equals("https://example.org/new"));
         game.leave();
     }

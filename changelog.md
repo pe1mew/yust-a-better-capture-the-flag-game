@@ -19,6 +19,14 @@ date.
   Mac, a Huawei and a Galaxy S23: agreeing, changing it, changing it back before the start, the lock after it, another choice when joining after the
   start, and a team that is left to its leader. "(not confirmed)" on the Mac was not seen with a real phone yet.
 
+- Version 5 of the GUI design, and the GUI app, have the same rule (G81 to G83): the Game Master chooses while making a game, the leader answers
+  while joining, and the Teams screen shows what was changed or not confirmed. A leader no longer has to tell the Game Master separately after
+  joining, only after a change or if the connection broke.
+- In the GUI app every message now goes away by itself, success after 4 seconds and the rest after 10, with a bar that shows the time left. A tap still
+  closes it. Only "Hold the same card against the phone again!" stays (G18).
+- Most of both was looked at on a Galaxy S23, partly in Dutch with the light theme and partly in English with the dark theme; `FEEDBACK.md` says what
+  wasn't.
+
 ### 31 December 2026
 
 - The next app shows its team in a coloured band at the top, because one phone can be in two teams. A code or the camera is no

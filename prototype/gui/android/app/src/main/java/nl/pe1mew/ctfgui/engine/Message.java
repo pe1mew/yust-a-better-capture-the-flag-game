@@ -12,7 +12,7 @@ public final class Message {
         CODE_OLD, CODE_WRONG, NOT_STARTED, NO_ANSWER, BLUETOOTH_OFF, NFC_OFF, NONE_LEFT,
         TEN_MINUTES, ONE_MINUTE, STARTED, OVER, ONE_KIND, NOT_COMPLETE,
         NEW_LEADER, SAME_LEADER, REFUSED, NO_ANSWER_AGAIN, REFUSED_MASTER, CODE_USED, REPLACED, LEADER_REPLACED, KIND_TOLD,
-        TEAM_KIND, TEAM_CLOSED, CARDS_LOST
+        TEAM_KIND, KIND_FIXED, TEAM_NOW_HUNTED, TEAM_NOW_HUNTERS, TEAM_CLOSED, CARDS_LOST
     }
 
     public final Kind kind;
@@ -21,6 +21,11 @@ public final class Message {
     public final int team;
     /** Number in the text, or 0. */
     public final int number;
+
+    /** After this time the message goes away by itself. 0: it stays until it is tapped, or the card is back (G18). */
+    public int seconds() {
+        return key == Key.HALF ? 0 : kind == Kind.SUCCESS ? 4 : 10;
+    }
 
     Message(Kind kind, Key key, int team, int number) {
         this.kind = kind;

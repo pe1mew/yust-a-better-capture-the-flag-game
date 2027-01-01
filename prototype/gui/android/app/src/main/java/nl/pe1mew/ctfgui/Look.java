@@ -144,7 +144,17 @@ final class Look {
 
     /** A bar that fills from left to right; the supplier gives the part from 0 to 1. */
     Drawable progress(DoubleSupplier part) {
-        Drawable track = rounded(Color.parseColor(dark ? "#383838" : "#DDE3E7"), 5), done = rounded(quiet(), 5);
+        return progress(part, Color.parseColor(dark ? "#383838" : "#DDE3E7"), quiet());
+    }
+
+    /** The same bar on a message, for the time that is left (G18). */
+    Drawable timeLeft(DoubleSupplier part) {
+        int color = messageText();
+        return progress(part, Color.argb(70, Color.red(color), Color.green(color), Color.blue(color)), color);
+    }
+
+    private Drawable progress(DoubleSupplier part, int empty, int full) {
+        Drawable track = rounded(empty, 5), done = rounded(full, 5);
         return new Plain() {
             @Override
             public void draw(Canvas canvas) {

@@ -168,7 +168,7 @@ public final class SimulatePanel {
         head("OTHER PHONES");
         rows(activity, content, 2,
                 set("they answer: " + world.reply.name().toLowerCase(java.util.Locale.ROOT), () ->
-                        world.reply = World.Reply.values()[(world.reply.ordinal() + 1) % 3]),
+                        world.reply = World.Reply.values()[(world.reply.ordinal() + 1) % World.Reply.values().length]),
                 act("hunter hands in 3", () -> game.hunterHandsIn(3)),
                 set("game nearby: " + (game.gameNearby ? "yes" : "no"), () -> {
                     game.gameNearby = !game.gameNearby;
@@ -192,8 +192,15 @@ public final class SimulatePanel {
                 }
             }), act("next leader tells kind", () -> {
                 for (int i = 1; i <= game.teamCount; i++) {
-                    if (game.teams[i].joined && game.teams[i].kind == Kind.UNDECIDED && !(game.leading && game.team == i)) {
-                        game.teamTells(i, usual(i));
+                    if (untold(i)) {
+                        game.teamTells(i, likely(game.teams[i], i));
+                        return;
+                    }
+                }
+            }), act("next leader changes it", () -> {
+                for (int i = 1; i <= game.teamCount; i++) {
+                    if (untold(i)) {
+                        game.teamTells(i, likely(game.teams[i], i) == Kind.HUNTED ? Kind.HUNTERS : Kind.HUNTED);
                         return;
                     }
                 }
@@ -227,11 +234,26 @@ public final class SimulatePanel {
         return team % 2 == 1 ? Kind.HUNTERS : Kind.HUNTED;
     }
 
+    /** What the Game Master chose, or a guess. */
+    private static Kind likely(Game.Team team, int number) {
+        return team.kind == Kind.UNDECIDED ? usual(number) : team.kind;
+    }
+
+    private boolean untold(int team) {
+        return game.teams[team].joined && !game.teams[team].told && !(game.leading && game.team == team);
+    }
+
+    /** A leader who agrees with the Game Master. */
+    public static void leaderJoins(Game game, int team) {
+        game.teamJoins(team);
+        game.teamTells(team, likely(game.teams[team], team));
+    }
+
     private void handIn(int phones, int finished) {
         for (int i = 1; i <= game.teamCount; i++) {
             Game.Team team = game.teams[i];
             if (team.plays() && !team.handedIn() && !(game.leading && game.team == i && game.kind != Kind.HUNTED) && (finished == phones || !team.halfway())) {
-                game.teamHandsIn(i, team.kind == Kind.UNDECIDED ? usual(i) : team.kind, 6 + (i * 7) % 13, phones, finished);
+                game.teamHandsIn(i, likely(team, i), 6 + (i * 7) % 13, phones, finished);
                 return;
             }
         }
@@ -278,6 +300,7 @@ public final class SimulatePanel {
             game.team = team;
             game.animal = team - 1;
             game.kind = kind;
+            game.told = role == Role.LEADER;
             game.startAt = world.now() - 30 * 60_000;
             game.endAt = world.now() + 42 * 60_000;
         }
@@ -311,6 +334,8 @@ public final class SimulatePanel {
                 code(activity, game, close, "hunter, Green", CodeState.OK, Role.HUNTER, 3),
                 code(activity, game, close, "receiver, Blue", CodeState.OK, Role.RECEIVER, 2),
                 code(activity, game, close, "leader, Orange", CodeState.OK, Role.LEADER, 4),
+                setCode(activity, game, close, "leader, Blue: set to hunted", 2, Kind.HUNTED),
+                setCode(activity, game, close, "leader, Red: set to hunters", 1, Kind.HUNTERS),
                 code(activity, game, close, "code too old", CodeState.OLD, Role.HUNTER, 1),
                 code(activity, game, close, "another code", CodeState.WRONG, Role.HUNTER, 1));
     }
@@ -325,7 +350,16 @@ public final class SimulatePanel {
     private static TextView code(MainActivity activity, Runnable close, Game game, String label, Role role, int team, int leader) {
         return small(activity, label, () -> {
             close.run();
-            game.scanned(new Ports.Code(CodeState.OK, role, team, "https://example.org/ctf", game.lastGame(), leader));
+            game.scanned(new Ports.Code(CodeState.OK, role, team, "https://example.org/ctf", game.lastGame(), leader,
+                    role == Role.LEADER ? game.kind : Kind.UNDECIDED));
+        });
+    }
+
+    /** For a leader, with a choice of the Game Master in it (G81). */
+    private static TextView setCode(MainActivity activity, Game game, Runnable close, String label, int team, Kind kind) {
+        return small(activity, label, () -> {
+            close.run();
+            game.scanned(new Ports.Code(CodeState.OK, Role.LEADER, team, "https://example.org/ctf", newGame(), 1, kind));
         });
     }
 

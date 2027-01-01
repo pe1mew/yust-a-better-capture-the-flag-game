@@ -49,14 +49,21 @@ public final class Ports {
         public final String game;
         /** The first leader of a team is 1, and each new one gets the next number. */
         public final int leader;
+        /** Only for a leader: what the Game Master chose, or an earlier leader told. UNDECIDED if the leader decides (G81). */
+        public final Game.Kind kind;
 
         public Code(CodeState state, Game.Role role, int team, String link, String game, int leader) {
+            this(state, role, team, link, game, leader, Game.Kind.UNDECIDED);
+        }
+
+        public Code(CodeState state, Game.Role role, int team, String link, String game, int leader, Game.Kind kind) {
             this.state = state;
             this.role = role;
             this.team = team;
             this.link = link;
             this.game = game;
             this.leader = leader;
+            this.kind = kind;
         }
     }
 
@@ -72,6 +79,9 @@ public final class Ports {
 
         void done();
 
+        /** Only when joining as a leader: joined, but the connection broke before the kind of team was told (G82). */
+        void notTold();
+
         void none();
 
         /** The other phone answered, but doesn't accept this one. */
@@ -83,9 +93,10 @@ public final class Ports {
         /** To the leader of a team, or with 0 to the Game Master. */
         void handIn(int toTeam, int tokens, Answer answer);
 
-        void joinAsLeader(Answer answer);
+        /** Joins, and tells in the same contact whether the team is hunted or hunters (G82). */
+        void joinAsLeader(Game.Kind kind, Answer answer);
 
-        /** Tells the Game Master whether the team is hunted or hunters. */
+        /** Tells the Game Master later that the team is hunted or hunters. */
         void tellKind(Game.Kind kind, Answer answer);
 
         void stop();
