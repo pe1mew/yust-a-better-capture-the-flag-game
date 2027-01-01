@@ -30,8 +30,9 @@ twice: the S23 by the Huawei, and that by the S23 again. The S23 had 2 tokens of
 The hunter, on the S9, scanned the new leader's code, handed in the same 2 tokens again, and they counted once. Before it had scanned that code, the
 S23 could not read its messages, and took nothing. The Huawei also took over red's four cards for blue. A hunter of red captured their tokens, and the
 S9 as leader of red handed them in: 4 accepted. The result was 2 for the hunted and 6 for the hunters. The Huawei joined, and handed in to the Mac
-with nothing to hand in, but **could not receive**: Android gave error 2, because no announcement was free any more. Quick Share, which announces itself too,
-is the likely cause; that isn't proven. Not tried with the Mac and phones: several phones at the same time, closing
+with nothing to hand in, but **could not receive**: Android gave error 2, because no announcement was free any more. Google Play
+services, which Quick Share is part of, probably held the place. On 1 January 2027, with Quick Share hidden, the Huawei did announce itself; that this was
+the reason isn't proven, and no hunter has handed in to it yet. Not tried with the Mac and phones: several phones at the same time, closing
 a team, a token that reaches the Mac from two phones, more than 4 tokens at once, Bluetooth that goes off, and a greater distance. **Not built:** a Game Master who also
 leads a team, a phone as Game Master, a leader who hunts, and the rest of the apps. **Handing in** is built for both sides in Android's Java
 code and compared with Python. Between a hunter and the leader it goes over Bluetooth, with a button for the hunter and automatic receiving

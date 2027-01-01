@@ -36,10 +36,14 @@ source; the same request with raw bytes works at once.
 `Chooser.java` in the trial app.
 
 ### [OPEN] A leader's phone can't announce itself, so hunters never find it (2026-12-31)
-**Problem**: A Huawei SNE-LX1 (Android 10) leads a team, but `onAdvertisingSetStarted` gives status 2, every time. Hunters get "not found".
-**Root cause**: The phone has no free announcement: its log says "no free advertiser instance". Google's Quick Share also announces itself there. Which
-app holds it is not proven.
-**Fix**: None yet. The app says it large, and what to try. Try next: Quick Share off, then Bluetooth off and on, and look for "announcing" in the log.
+**Problem**: A Huawei SNE-LX1 (Android 10) leads a team, but `onAdvertisingSetStarted` gives status 2, every time on 31 December. Hunters get "not found".
+**Root cause**: This phone has one place to announce from, and it was taken: its log says "no free advertiser instance". The log points to Google Play
+services, which Quick Share is part of: after Bluetooth went off and on, it asked for the place within 2 s, before the app could. Not proven.
+**Fix**: None that is proven. On 1 January 2027 the app could announce itself twice ("announcing" in the log), with Quick Share hidden ("device is visible
+to HIDDEN") and no Bluetooth off and on since the evening before. Against Quick Share as the whole cause: in Zangbundel, on the same type of phone on
+4 December 2026, the place stayed taken with Quick Share off, also after Bluetooth off and on. Google Play services also restarted here at 00:30 on
+1 January, which may have freed the place as well. So don't count on this phone as leader: open **CTF leader** before
+the game, and let another phone lead if it says that hunters can't hand in. Try next: Quick Share visible again, and see if it fails.
 
 ## Promoted
 

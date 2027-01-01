@@ -181,7 +181,7 @@ Removing an app doesn't restore cards. The Master does that, with its own keys: 
 | "Tap this card again!" | The token is only half taken | Hold the **same** card against the phone |
 | "Your leader's phone is not found" while handing in | CTF leader isn't open on the leader's screen, Bluetooth is off, or it leads another team | The leader's screen must say "Hunters can hand in now". Nothing is lost; try again |
 | "Your leader's phone can't read this" | The team has another leader now, and this phone still has the old code | Scan the code on the new leader's phone, and hand in again. Nothing is lost |
-| "Hunters can't hand in to this phone: other apps keep Bluetooth busy" | The phone can't announce itself: Bluetooth error 2. Seen on a Huawei SNE-LX1 (Android 10), probably because of Quick Share | Switch off Quick Share (or Nearby Share), then Bluetooth off and on. Otherwise restart the phone, or let another phone lead. Not proven that this helps |
+| "Hunters can't hand in to this phone: other apps keep Bluetooth busy" | The phone can't announce itself: Bluetooth error 2. Seen on a Huawei SNE-LX1 (Android 10), which has one place to announce from; probably Google Play services, which Quick Share is part of, held it | Let another phone lead. First hand in to the Game Master what this phone received. The Game Master then chooses **Replace leader**, and the hunters scan the new leader's code and hand in everything again. Or try: in Settings, Google, Quick Share (or Nearby Share), choose that nobody can see this phone, then open **CTF leader** again. With that the Huawei could announce itself the next morning, but it isn't proven that this helped: Google Play services had also restarted, and with another app, switching Quick Share off didn't help. Bluetooth off and on didn't help. Check this before a game |
 | "The Game Master is not found" | While handing in: the Mac isn't on **Receive tokens**. Or its window isn't open, is on **Bluetooth off**, or says NOT READY | Choose the right one in the Mac's window, and try again. Nothing is lost |
 | "Wrong card" | Not an NTAG424 DNA or NTAG213, 215 or 216 | Use a game card |
 | Joining or handing in gets no answer | Bluetooth off, permission refused, too far away, or the Master isn't receiving | Check those four and try again; nothing is lost |
@@ -190,7 +190,7 @@ Removing an app doesn't restore cards. The Master does that, with its own keys: 
 | The code is "too old, or a clock is wrong" in the hunter's app | The clocks differ by more than 2 minutes, or it is an old code | Set both clocks to automatic, and scan the code on the screen |
 
 Tested phones: the Galaxy S23 (Android 17) and S9 (Android 10) with the demo, the S9 with the trial app, and both
-with the apps for hunters and leaders. A Huawei SNE-LX1 (Android 10) could lead a team, but not receive from hunters. The READMEs say what was and wasn't tested on them, and for the last two the
+with the apps for hunters and leaders. A Huawei SNE-LX1 (Android 10) could lead a team, but not receive from hunters; the next morning it could announce itself, but no hunter has handed in to it yet. The READMEs say what was and wasn't tested on them, and for the last two the
 [draft contract](../prototype/demo/next/CONTRACT.md).
 
 # Part 2: the road to Google Play

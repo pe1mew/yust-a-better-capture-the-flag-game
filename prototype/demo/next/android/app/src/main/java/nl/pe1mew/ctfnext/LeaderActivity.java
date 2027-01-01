@@ -233,7 +233,7 @@ public class LeaderActivity extends CardActivity {
 
     private static String largeProblem(String problem) {
         return "Hunters can't hand in to this phone: " + problem + "."
-                + (problem.equals(BluetoothReceiver.BUSY) ? "\n\nSwitch off Quick Share, then Bluetooth off and on." : "");
+                + (problem.equals(BluetoothReceiver.BUSY) ? "\n\nLet another phone lead, or try again later." : "");
     }
 
     private void stopReceiving() {

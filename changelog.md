@@ -7,11 +7,17 @@ date.
 
 ## [Unreleased]
 
+### 1 January 2027
+
+- A Huawei that could not receive from hunters could announce itself the next morning, with Quick Share set to hidden. What freed the place isn't
+  proven: with another app, switching Quick Share off didn't help on this type of phone. No hunter has handed in to it yet. The app now
+  advises to let another phone lead, or to try again later, instead of switching off Quick Share. That new advice was not seen on a phone yet.
+
 ### 31 December 2026
 
 - The next app shows its team in a coloured band at the top, because one phone can be in two teams. A code or the camera is no
   longer cut off at the bottom. A hunter hears after two attempts that the leader can't read the message, instead of after a minute, and a leader's phone
-  says large why hunters can't hand in; those two messages were not seen on a phone yet. A leader was replaced twice in a game with a Galaxy S9, a Galaxy S23, a Huawei and four real cards.
+  says large why hunters can't hand in; the first of those messages was not seen on a phone yet, the second was, on a Huawei, with its first advice. A leader was replaced twice in a game with a Galaxy S9, a Galaxy S23, a Huawei and four real cards.
 - The Game Master of the next version on a Mac (`prototype/demo/next/mac_master.py`): it prepares and restores cards, lets leaders join, receives
   tokens over Bluetooth, and shows the result. A game stays when the window closes. The leader's app joins, tells whether the team is hunted, and hands in
   over Bluetooth instead of a USB cable, and receivers can hand in too. Tested on a computer with a pretended connection
