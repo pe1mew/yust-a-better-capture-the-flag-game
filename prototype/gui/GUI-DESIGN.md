@@ -8,8 +8,9 @@ adds hunting mode, copied cards, and lost and found. Version 4 adds what follows
 Version 5 adds that the Game Master chooses hunted or hunters for each team, and that the leader can change it (G81 to G83). Messages now go away by themselves (G18).
 Version 6 adds short movements (G84 to G90) and the countdown to the start (G91 to G94).
 
-**Version 3 is accepted for now** by the project owner, on 31 December 2026. What versions 4 to 6 add is in the app, but not judged yet on a phone.
-For the movements the project owner saw [this page](artwork/motion/examples.html) before they were built.
+**Version 3 is accepted for now** by the project owner, on 31 December 2026. What version 6 adds, the movements and the
+countdown, was accepted on 1 January 2027, on a Galaxy S23; how the vibrations of the countdown feel is not judged yet. What versions 4 and 5 add
+is in the app, but not judged yet. [This page](artwork/motion/examples.html) shows the movements as they were proposed.
 
 It describes what people see and do, not how it works underneath. After approval, an app is built that behaves as
 described here with nothing real behind it (section 12), to try out and accept.

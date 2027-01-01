@@ -38,7 +38,8 @@ day, and the project owner has not judged them yet.
 
 - **1 January 2027, from the project owner:** short animations that show what is being done or was just done, such as receiving a token, handing in
   tokens, and contact with another phone (G84 to G90), and one that counts down to the start of the game (G91 to G94). First shown on
-  [a page](artwork/motion/examples.html) that `artwork/motion.py` makes, then built. Not judged on a phone by the project owner yet.
+  [a page](artwork/motion/examples.html) that `artwork/motion.py` makes, then built. **Accepted** by the project owner on the same day, on a
+  Galaxy S23. How the vibrations of the countdown feel is not judged yet.
 
 ## Still to design
 
@@ -63,6 +64,7 @@ from them, in which smuggling tokens past the hunters is a fundamental part.
 
 ## To test
 
+- How the vibrations of the countdown feel: short at 3, 2 and 1, and long at the start.
 - Hunting mode in the dark: the brightness, whether the vibrations can be told apart through clothing, and what it costs in battery.
 - A real NTAG213; a few will be bought. The NTAG216 stays untested.
 - Version 6 on a small phone (640 dp high) and with large letters. By calculation the ring of the last 10 seconds then leaves too little room, and
