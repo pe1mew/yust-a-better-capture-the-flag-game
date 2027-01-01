@@ -36,8 +36,10 @@ the reason isn't proven. In a third game, on 1 January with two real cards, the 
 handed them in to the Huawei (0.2 s after it had connected), which handed them in to the Mac (1.8 s). The Mac counted 2 for the hunters,
 and restored both cards. The **choice between hunted and hunters** (D4) was tried that day too, with the Mac and the Huawei. In one game the Huawei led red and another phone blue.
 Both leaders agreed with the Game Master, and after the start the Huawei could not change it any more. In the next one the Huawei changed blue from hunters to hunted while joining,
-and the Mac showed that. It changed it back before the start, and after the start it could only tell the same again. Not tried: joining after
-the start with another choice than the Game Master's, and a team that the Game Master leaves to its leader. Also not tried with the Mac and phones: several phones at the same time, closing
+and the Mac showed that. It changed it back before the start, and after the start it could only tell the same again. In a third
+game, which had started already, the first leader of red said hunted and was replaced. The S23 joined as the new leader and changed it to hunters, which
+the Mac showed. The Game Master had left blue to its leader, and the Huawei chose hunted. Not seen with a real phone: "(not confirmed)", for a
+leader whose phone joined but didn't tell the kind. Not tried with the Mac and phones: several phones at the same time, closing
 a team, a token that reaches the Mac from two phones, more than 4 tokens at once, Bluetooth that goes off, and a greater distance. **Not built:** a Game Master who also
 leads a team, a phone as Game Master, a leader who hunts, and the rest of the apps. **Handing in** is built for both sides in Android's Java
 code and compared with Python. Between a hunter and the leader it goes over Bluetooth, with a button for the hunter and automatic receiving

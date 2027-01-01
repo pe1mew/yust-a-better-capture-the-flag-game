@@ -16,8 +16,8 @@ date.
 - In the next version the Game Master chooses for each team whether it is hunted or hunters, when making a game. The leader agrees or changes it when
   joining, and the Mac shows which teams were changed, and which choices no leader confirmed. After joining, a leader can change it only until the start of the game. The codes have
   version 7 now, so the Mac and all phones need the new version together. Tried with the
-  Mac and a Huawei: agreeing, changing it, changing it back before the start, and the lock after it.
-  After that the question on the phone got another text, and "(not confirmed)" was added; those were not seen on real devices yet.
+  Mac, a Huawei and a Galaxy S23: agreeing, changing it, changing it back before the start, the lock after it, another choice when joining after the
+  start, and a team that is left to its leader. "(not confirmed)" on the Mac was not seen with a real phone yet.
 
 ### 31 December 2026
 
